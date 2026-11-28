@@ -1,14 +1,26 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import sharp from "sharp";
+import satori from "satori";
 import { videosPreferees, noteImage, fondVideo, resetFondVideo } from "../lib/fondVideo.js";
+import { lignesDeTexte } from "../lib/texte.js";
 
 beforeEach(() => resetFondVideo());
 
 const uni = (w, h, v) => sharp({ create: { width: w, height: h, channels: 3, background: { r: v, g: v, b: v } } }).jpeg().toBuffer();
 // une « scène » : de grandes taches claires et sombres, sans rien qui ressemble à des lettres
 const scene = (w = 1280, h = 720) => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="#556"/><circle cx="${w * 0.3}" cy="${h * 0.45}" r="${h * 0.3}" fill="#dcb"/><rect x="${w * 0.6}" y="${h * 0.1}" width="${w * 0.3}" height="${h * 0.8}" fill="#123"/></svg>`)).jpeg().toBuffer();
-const texte = () => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720"><rect width="1280" height="720" fill="#556"/><circle cx="400" cy="300" r="200" fill="#dcb"/><text x="80" y="640" font-family="Arial" font-size="56" fill="#fff">IN THEATERS OCTOBER THIRTY ONE</text></svg>`)).jpeg().toBuffer();
+// Une image de bande-annonce avec un carton de texte, écrit avec la police du projet (satori, comme test/texte.test.js) :
+// une police de la machine (Arial) peut manquer sur le serveur, et l'image n'aurait alors plus de texte.
+const INTER = readFileSync(new URL("../fonts/Inter-SemiBold.ttf", import.meta.url));
+const h = (type, style, children) => ({ type, props: { style, children } });
+async function texte() {
+  const fond = h("div", { width: 1280, height: 720, display: "flex", alignItems: "flex-end", padding: 80, color: "#fff", fontFamily: "Inter", fontSize: 56,
+    background: "radial-gradient(circle at 30% 40%, #dcb 0%, #dcb 25%, #556 26%)" }, "IN THEATERS OCTOBER THIRTY ONE");
+  const svg = await satori(fond, { width: 1280, height: 720, fonts: [{ name: "Inter", data: INTER, weight: 600, style: "normal" }] });
+  return sharp(Buffer.from(svg)).jpeg().toBuffer();
+}
 
 test("bandes-annonces YouTube d'abord, officielles d'abord, jamais un making-of", () => {
   const r = videosPreferees([
@@ -26,7 +38,9 @@ test("note d'une image : trop petite, trop sombre, unie ou avec du texte = écar
   assert.equal(await noteImage(await scene(480, 360)), null);
   assert.equal(await noteImage(await uni(1280, 720, 10)), null);
   assert.equal(await noteImage(await uni(1280, 720, 128)), null);
-  assert.equal(await noteImage(await texte()), null);
+  const carton = await texte();
+  assert.ok((await lignesDeTexte(carton)) > 0, "le carton a bien du texte");
+  assert.equal(await noteImage(carton), null);
   assert.ok((await noteImage(await scene())) > 0);
 });
 
