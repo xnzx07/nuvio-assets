@@ -500,7 +500,8 @@ async function calquesBarreVerre(flouDe, content, taille, m) {
 
 // Adresses des images d'une affiche : le fond (w780 suffit pour 800 px de large), le logo, la plateforme.
 // Image du film recadrée en portrait (fondLarge) : un fond 16:9 dont on ne garde qu'un tiers, demandé en w1280.
-const urlFond = (content) => IMG + (content.fondLarge ? "w1280" : content.shape === "landscape" ? "w780" : "w500") + content.image;
+// Une image de bande-annonce (lib/fondVideo.js) a déjà son adresse complète.
+const urlFond = (content) => /^https:\/\/i\.ytimg\.com\//.test(content.image) ? content.image : IMG + (content.fondLarge ? "w1280" : content.shape === "landscape" ? "w780" : "w500") + content.image;
 const urlLogo = (content) => (content.full && content.logo ? IMG + (/\.svg$/i.test(content.logo) ? "original" : "w500") + content.logo : null);
 const cheminsPlateforme = (content) => [content.line && content.line.plateforme, content.coin].filter(Boolean);
 const urlPlateforme = (chemin) => IMG + "w92" + chemin;
@@ -662,6 +663,18 @@ function fondAnnonce(w, h) {
   return sharp(Buffer.from(svg)).png({ compressionLevel: 0 }).toBuffer();
 }
 
+/**
+ * Paysage fait d'une affiche portrait (aucune image de fond, lib/contenu.js fondAffiche) : l'affiche agrandie,
+ * floutée et assombrie en fond, et l'affiche nette sur toute la hauteur, contre le bord droit, détachée par une ombre.
+ */
+async function fondDeLAffiche(affiche, w, h) {
+  const flou = await sharp(affiche).resize(w, h, { fit: "cover", position: "centre" }).blur(w / 32).modulate({ brightness: 0.55, saturation: 1.15 }).toBuffer();
+  const pw = Math.round(h * 2 / 3), left = w - pw;
+  const nette = await sharp(affiche).resize(pw, h, { fit: "cover" }).toBuffer();
+  const ombre = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><defs><filter id="f" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="14"/></filter></defs><rect x="${left - 6}" y="-20" width="${pw + 12}" height="${h + 40}" fill="#000" opacity="0.7" filter="url(#f)"/></svg>`);
+  return sharp(flou).composite([{ input: ombre, left: 0, top: 0 }, { input: nette, left, top: 0 }]).toBuffer();
+}
+
 /** JPEG d'une affiche (400×600 en portrait, 800×450 en paysage). Lève une erreur si l'image de base manque. */
 export async function draw(content, fetchImpl = fetch) {
   content = { ...content, styles: { ...STYLES_DEFAUT, ...(content.styles || {}) } };
@@ -685,7 +698,7 @@ export async function draw(content, fetchImpl = fetch) {
   // Place pour un bloc de trois badges au-dessus du titre ? (sinon les blocs du bas restent en haut)
   m.basOk = hgt - m.basBlocs - m.haut >= 3.6 * m.texte * (Number(st.haut) || 1);
   // Pas encore sorti : l'image en noir et blanc ; les badges, posés ensuite, gardent leurs couleurs.
-  let image = sharp(fond).resize(w, hgt, { fit: "cover", position: "attention" });
+  let image = content.fondAffiche ? sharp(await fondDeLAffiche(fond, w, hgt)) : sharp(fond).resize(w, hgt, { fit: "cover", position: "attention" });
   if (content.gris) image = image.grayscale().toColourspace("srgb");
   let base = await image.toBuffer();
   // Le doute (VFQ possible) : une moitié de l'image en noir et blanc ; les badges, posés ensuite, gardent leurs couleurs.

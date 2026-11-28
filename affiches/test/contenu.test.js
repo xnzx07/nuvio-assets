@@ -53,7 +53,28 @@ test("paysage : images de fond", () => {
 
 test("sans image du tout : null", () => {
   assert.equal(contenu({ ...facts, poster: null, textlessPoster: null, textlessBackdrop: null }), null);
-  assert.equal(contenu({ ...facts, backdrop: null, textlessBackdrop: null }, extra, "landscape"), null);
+  assert.equal(contenu({ ...facts, backdrop: null, textlessBackdrop: null, poster: null, textlessPoster: null }, extra, "landscape"), null);
+});
+
+test("paysage sans image de fond : l'affiche floutée en fond (Hansel & Gretel's Halloween)", () => {
+  // une affiche sans texte : le logo est posé dessus, comme d'habitude
+  const sansTexte = contenu({ ...facts, backdrop: null, textlessBackdrop: null }, extra, "landscape");
+  assert.equal(sansTexte.fondAffiche, true);
+  assert.equal(sansTexte.image, "/nu.jpg");
+  assert.equal(sansTexte.full, true);
+  assert.equal(sansTexte.logo, "/fr.png");
+  assert.deepEqual(sansTexte.line, { genre: "SF", note: "8,4", annee: "2024" });
+  // seulement l'affiche officielle : elle porte son titre, rien d'écrit par-dessus, la ligne du bas reste
+  const officielle = contenu({ ...facts, titre: "Dune", backdrop: null, textlessBackdrop: null, textlessPoster: null }, extra, "landscape");
+  assert.equal(officielle.fondAffiche, true);
+  assert.equal(officielle.image, "/fr.jpg");
+  assert.equal(officielle.logo, null);
+  assert.equal(officielle.titreTexte, undefined);
+  assert.deepEqual(officielle.line, { genre: "SF", note: "8,4", annee: "2024" });
+  // une image de fond (TMDB ou bande-annonce) : l'affiche habituelle
+  assert.equal(contenu(facts, extra, "landscape").fondAffiche, undefined);
+  // le portrait ne change pas
+  assert.equal(contenu({ ...facts, backdrop: null, textlessBackdrop: null }).fondAffiche, undefined);
 });
 
 test("note TMDB de repli dès le premier vote", () => {

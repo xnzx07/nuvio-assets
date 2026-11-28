@@ -24,6 +24,7 @@ import { filmsDeLaSaga, rangSaga } from "../lib/saga.js";
 import { lireSaison, habillageDe, saisonDu, secondesAvantChangementSaison } from "../lib/saison.js";
 import { draw, imageUrls } from "../lib/dessin.js";
 import { choisirSansTexte } from "../lib/texte.js";
+import { fondVideo } from "../lib/fondVideo.js";
 import { jourParis, secondesAvantMinuitParis, secondesAvantJourParis } from "../lib/jour.js";
 import { disjoncteurDe } from "../lib/disjoncteur.js";
 import { creerBudget } from "../lib/budget.js";
@@ -311,6 +312,13 @@ export function makeHandler({ fetchImpl = fetch, env = process.env } = {}) {
           facts = { ...facts, textlessBackdrop: secours.chemin };
           imageIncertaine = imageIncertaine || secours.incertain;
         }
+      }
+      // Paysage sans aucune image de fond chez TMDB : une image de sa bande-annonce (lib/fondVideo.js) ; sinon
+      // l'affiche floutée (lib/contenu.js).
+      if (shape === "landscape" && !facts.backdrop && !facts.textlessBackdrop) {
+        const { url, incertain } = await chrono.mesure("video", fondVideo(env, type, facts.tmdbId, fetchImpl));
+        if (url) facts = { ...facts, backdrop: url, textlessBackdrop: url };
+        imageIncertaine = imageIncertaine || incertain;
       }
       // Les images ne dépendent que du titre : on les demande tout de suite (sauf pour une revérification
       // par ETag, qui finit presque toujours en 304 sans rien dessiner).

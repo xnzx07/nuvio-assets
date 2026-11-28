@@ -652,3 +652,23 @@ test("annonce_dessinee_sans_image", async () => {
   assert.ok(!urls.some((u) => u.includes("image.tmdb.org/t/p/") && u.endsWith("null")), urls.join("\n"));
   assert.equal(urls.filter((u) => u.includes("image.tmdb.org")).length, 0);
 });
+
+test("paysage fait d'une affiche (fondAffiche) : 800 × 450, l'affiche nette contre le bord droit, le fond flouté", async () => {
+  // une affiche à rayures : nette, elle varie beaucoup ; floutée, presque plus
+  const rayures = () => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="600"><defs><pattern id="p" width="20" height="20" patternUnits="userSpaceOnUse"><rect width="10" height="20" fill="#fff"/><rect x="10" width="10" height="20" fill="#000"/></pattern></defs><rect width="400" height="600" fill="url(#p)"/></svg>`)).jpeg().toBuffer();
+  const fa = images({ "/affiche.jpg": { corps: rayures, type: "image/jpeg" }, "/logo.png": { corps: logoPng, type: "image/png" } });
+  const jpg = await draw({ ...base, shape: "landscape", image: "/affiche.jpg", logo: null, line: null, rank: null, quality: null, full: false, fondAffiche: true }, fa);
+  const m = await sharp(jpg).metadata();
+  assert.deepEqual([m.width, m.height], [800, 450]);
+  const ecart = async (left) => (await sharp(await sharp(jpg).extract({ left, top: 150, width: 100, height: 100 }).toBuffer()).stats()).channels[0].stdev;
+  assert.ok(await ecart(650) > 60, "l'affiche nette à droite");
+  assert.ok(await ecart(100) < 30, "le fond flouté à gauche");
+});
+
+test("image de bande-annonce : téléchargée à son adresse YouTube, pas chez TMDB", async () => {
+  const vues = [];
+  const fy = async (url) => { vues.push(String(url)); return new Response(await gris(1280, 720), { headers: { "Content-Type": "image/jpeg" } }); };
+  const yt = "https://i.ytimg.com/vi/abcdefghijk/maxres1.jpg";
+  await draw({ ...base, shape: "landscape", image: yt, logo: null, full: false }, fy);
+  assert.ok(vues.includes(yt));
+});

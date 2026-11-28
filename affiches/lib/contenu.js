@@ -179,6 +179,18 @@ export function posterContent(facts, { imdbRating, rank, quality, notes, saga, s
       if (facts.fondSaga) { image = facts.fondSaga; fondSaga = true; } else fondUni = true;
     }
   }
+  // Paysage sans aucune image de fond (ni chez TMDB, ni dans sa bande-annonce : api/affiche.js, lib/fondVideo.js) :
+  // l'affiche portrait, floutée en fond et nette contre le bord droit, plutôt qu'aucune affiche maison.
+  let fondAffiche = false;
+  if (!image && !fondUni && paysage && (facts.textlessPoster || facts.poster)) {
+    image = facts.textlessPoster || facts.poster; fondAffiche = true;
+    if (!logo && r.titre.on) logo = logoDe(facts, r.titre.langue);
+    const police = r.titre.on && !logo && facts.titre ? policePour(facts.titre, r.texte.police || "inter") : null;
+    if (police) { titreTexte = facts.titre.normalize("NFC"); titreInter = police !== (r.texte.police || "inter"); }
+    full = !!(r.titre.on && (logo || titreTexte));
+    // L'affiche officielle porte déjà son titre : rien d'écrit par-dessus.
+    if (image === facts.poster && image !== facts.textlessPoster) { logo = null; titreTexte = null; }
+  }
   if (!image && !fondUni) return null;
   // Pas sorti = pas encore chez soi en VF, comme les rangées de l'addon (au cinéma compris).
   // Les sources lues avec la qualité (VF ou pas) décident pour un titre récent ; sinon, les dates.
@@ -355,6 +367,7 @@ export function posterContent(facts, { imdbRating, rank, quality, notes, saga, s
   if (plateforme && r.plateforme.place === "coin") content.coin = plateforme;
   if (!paysage && full && image && image === facts.textlessBackdrop && source !== "officielle") content.fondLarge = true;
   if (fondUni) content.fondUni = true;
+  if (fondAffiche) content.fondAffiche = true;
   if (fondSaga && !paysage) content.fondLarge = true;
   return content;
 }
