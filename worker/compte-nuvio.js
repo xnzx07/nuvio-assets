@@ -24,14 +24,28 @@ export const NUVIO_LIEN = "https://nuvio.tv/link";   // page où l'on approuve u
  * Les addons du compte, avec le nôtre : Nuvio remplace toute sa liste par celle du compte. Le premier addon de ce
  * site (même origine) prend le lien donné, à sa place ; les autres copies du nôtre sont retirées ; sans lui, il passe
  * en tête. Les addons de la personne restent, dans leur ordre (sort_order renuméroté).
+ * Les addons de sources du guide (Lumio, StreamFusion, Torrentio, WAStream, OpenSubtitles) suivent le nôtre, dans
+ * l'ordre reçu : une ancienne version du même addon (même adresse de site) est remplacée, pas doublée.
  */
-export function fusionAddons(distants, lien, origine) {
+export function fusionAddons(distants, lien, origine, sources = []) {
+  const hote = (u) => { try { return new URL(u).host; } catch (e) { return ""; } };
   const deCeSite = (u) => { try { return new URL(u).origin === origine; } catch (e) { return false; } };
-  const tries = (Array.isArray(distants) ? distants : []).filter((a) => a && a.url).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+  const srcs = (Array.isArray(sources) ? sources : []).filter((u, k, l) => hote(u) && !deCeSite(u) && l.findIndex((x) => hote(x) === hote(u)) === k);
+  const hotes = new Set(srcs.map(hote));
+  const tries = (Array.isArray(distants) ? distants : []).filter((a) => a && a.url && !hotes.has(hote(a.url))).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
   const i = tries.findIndex((a) => deCeSite(a.url));
   const liste = tries.filter((a, j) => j === i || !deCeSite(a.url)).map((a) => (deCeSite(a.url) ? { ...a, url: lien, enabled: true } : a));
   if (i < 0) liste.unshift({ url: lien, enabled: true });
+  const ici = liste.findIndex((a) => a.url === lien);
+  liste.splice(ici + 1, 0, ...srcs.map((url) => ({ url, enabled: true })));
   return liste.map((a, n) => ({ url: a.url, sort_order: n, enabled: a.enabled !== false, ...(a.name ? { name: a.name } : {}) }));
+}
+
+/** Un lien d'addon collé (https:// ou stremio://, avec ou sans « /manifest.json ») → son manifest en https, ou "". */
+export function lienSource(brut) {
+  const t = String(brut || "").trim().replace(/^stremio:[/][/]/i, "https://");
+  if (!/^https:[/][/]/i.test(t)) return "";
+  try { const u = new URL(t); if (!/[/]manifest[.]json$/.test(u.pathname)) u.pathname = u.pathname.replace(/[/]?$/, "/manifest.json"); return u.href; } catch (e) { return ""; }
 }
 
 /**
@@ -286,7 +300,7 @@ details.liens .dedans { display: grid; gap: 12px; padding: 0 14px 14px; }
   <header class="ticket">
     <small>Sans rien coller</small>
     <h1>Tout envoyer dans Nuvio</h1>
-    <p>L'addon, les collections, l'ordre de l'accueil et tes affiches arrivent tout seuls sur tes appareils connectés à ton compte Nuvio.</p>
+    <p>L'addon, tes addons de sources, les collections, l'ordre de l'accueil et tes affiches arrivent tout seuls sur tes appareils connectés à ton compte Nuvio.</p>
   </header>
 
   <ol class="etapes" aria-label="Étapes">
@@ -333,6 +347,7 @@ details.liens .dedans { display: grid; gap: 12px; padding: 0 14px 14px; }
     <fieldset>
       <legend class="visually-hidden">Ce qui part dans ton compte</legend>
       <label class="switch"><input type="checkbox" id="e-addon" checked><span><b>L'addon</b><small>Tes autres addons restent ; le nôtre prend ton lien.</small></span></label>
+      <label class="switch" id="l-src" hidden><input type="checkbox" id="e-src" checked><span><b>Les addons de sources</b><small id="src-noms">Ceux du guide, juste après le nôtre ; une ancienne version du même addon est remplacée.</small></span></label>
       <label class="switch"><input type="checkbox" id="e-coll" checked><span><b>Les collections</b><small>Celles que tu as faites toi-même restent ; les nôtres sont remplacées.</small></span></label>
       <label class="switch"><input type="checkbox" id="e-acc" checked><span><b>L'ordre de l'accueil</b><small>Plateformes en haut, puis tes rangées et tes collections dans l'ordre choisi sur le site ; les rangées de tes autres addons suivent.</small></span></label>
       <label class="switch"><input type="checkbox" id="e-aff" checked><span><b>Les affiches</b><small>Custom Poster Source, sur chaque appareil (TV, PC, téléphone) qui a déjà ouvert Nuvio avec ce compte.</small></span></label>
@@ -383,6 +398,7 @@ var __name = function (f) { return f; };
   const fusion = ${fusionCollections.toString()};
   const fusionAcc = ${fusionAccueil.toString()};
   const fusionAddons = ${fusionAddons.toString()};
+  const lienSource = ${lienSource.toString()};
   const avecAffiches = ${avecAffiches.toString()};
   const avecAffichesAppli = ${avecAffichesAppli.toString()};
   const LA = (${creerLienAffiches})();
@@ -390,6 +406,15 @@ var __name = function (f) { return f; };
   // Les liens : dans l'ancre (#lien=…&affiches=…), sinon ce que la salle 2 a gardé sur cet appareil, sinon les
   // derniers utilisés ici.
   const p = new URLSearchParams(location.hash.slice(1));
+  // Les addons de sources du guide (#source=…, dans son ordre) : ils contiennent la clé AllDebrid, donc ils ne restent
+  // pas dans l'adresse ; jamais envoyés à ce site, seulement au compte Nuvio.
+  const SOURCES = p.getAll("source").map(lienSource).filter(Boolean);
+  const NOMS = p.getAll("nom");
+  if (p.has("source")) try { history.replaceState(null, "", location.pathname); } catch (e) {}
+  if (SOURCES.length) {
+    $("l-src").hidden = false;
+    $("src-noms").textContent = (NOMS.length === SOURCES.length ? NOMS.join(", ") : SOURCES.length + " addons") + " : juste après le nôtre, dans l'ordre du guide ; une ancienne version du même addon est remplacée.";
+  }
   const lu = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
   // La dernière programmation de la salle 2 (${DERNIERE} : /<réglages>/configure). Un lien fixe tel quel ; des
   // réglages dans l'adresse seulement sans clé Gemini gardée : elle n'est pas dans ce chemin, l'addon installé
@@ -572,13 +597,14 @@ var __name = function (f) { return f; };
   const bilan = (texte, ok) => { const li = document.createElement("li"); li.textContent = texte; if (!ok) li.className = "ko"; $("bilan").append(li); };
 
   // Chaque partie à son tour : une qui échoue n'empêche pas les autres.
-  const envoiAddon = async (base, profil) => {
+  const envoiAddon = async (base, profil, sources) => {
     const lien = base + "/manifest.json";
     await lireJson(lien);   // le lien répond (pas de lien cassé installé dans Nuvio)
     const avant = await appelCompte("/rest/v1/addons?select=url,name,enabled,sort_order&profile_id=eq." + profil + "&order=sort_order.asc");
-    const liste = fusionAddons(avant, lien, location.origin);
+    const liste = fusionAddons(avant, lien, location.origin, sources);
     await rpc("sync_push_addons", { p_addons: liste, p_profile_id: profil, p_origin_client_id: memo.client });
-    return "L'addon, " + (liste.length - 1 ? "avec tes " + (liste.length - 1) + " autres addons" : "seul");
+    const autres = liste.length - 1 - sources.length;
+    return "L'addon" + (sources.length ? " et " + sources.length + " addon" + (sources.length > 1 ? "s" : "") + " de sources" : "") + (autres ? ", avec tes " + autres + " autres addons" : sources.length ? "" : ", seul");
   };
   const envoiCollections = async (base, profil) => {
     const [nos, toutes] = await Promise.all([base + "/collections.json", location.origin + "/collections.json"].map(lireJson));
@@ -655,7 +681,7 @@ var __name = function (f) { return f; };
             if (c.prog === principalChoisi()) return "L'addon : le même que le profil principal";
             throw new Error("ce profil utilise les addons du profil principal dans Nuvio : désactive-le dans ses réglages Nuvio, puis renvoie.");
           }
-          return envoiAddon(c.base, c.addons);
+          return envoiAddon(c.base, c.addons, !$("l-src").hidden && $("e-src").checked ? SOURCES : []);
         }],
         ["e-coll", "Les collections", () => envoiCollections(c.base, c.profil)],
         ["e-acc", "L'ordre de l'accueil", () => envoiAccueil(c.base, c.profil)],

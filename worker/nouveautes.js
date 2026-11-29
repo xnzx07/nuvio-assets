@@ -10,6 +10,15 @@ import { LOGO_V } from "./reglages.js";
 
 export const NOUVEAUTES = [
   {
+    date: "2026-11-29",
+    titre: "Le guide : plus rien à coller dans Nuvio",
+    points: [
+      "Avec un compte Nuvio, le guide envoie tout d'un coup à la fin de l'étape 8 : Catalogue FR, tes addons de sources (Lumio, StreamFusion, Torrentio, WAStream, OpenSubtitles) dans le bon ordre, les collections, l'ordre de l'accueil et les affiches.",
+      "Les liens de Lumio, StreamFusion et WAStream se collent dans leur carte du guide (étape 6), qui les garde dans ton navigateur. Renvoyer remplace l'ancienne version de chaque addon, sans doublon.",
+      "Sans compte Nuvio, les étapes à la main sont toujours là, dans les volets « Sans compte Nuvio ».",
+    ],
+  },
+  {
     date: "2026-11-13",
     titre: "Une rangée « Sorties en VOSTFR », à cocher",
     points: [

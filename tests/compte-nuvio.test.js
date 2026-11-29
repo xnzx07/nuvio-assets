@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
-import { fusionCollections, fusionAddons, avecAffiches, avecAffichesAppli, compteNuvioPage, associerProfils } from "../worker/compte-nuvio.js";
+import { fusionCollections, fusionAddons, lienSource, avecAffiches, avecAffichesAppli, compteNuvioPage, associerProfils } from "../worker/compte-nuvio.js";
 
 test("fusion_garde_les_collections_perso", () => {
   // Nuvio remplace toute sa liste par celle du compte : celles de la personne restent, les nôtres sont remplacées.
@@ -40,6 +40,32 @@ test("fusion_addons_sans_le_notre_en_tete", () => {
   assert.deepEqual(fusionAddons(null, O + "/manifest.json", O), [{ url: O + "/manifest.json", sort_order: 0, enabled: true }]);
 });
 
+test("fusion_addons_sources_du_guide_apres_le_notre", () => {
+  // Les addons de sources du guide suivent le nôtre, dans l'ordre du guide ; l'ancienne version du même addon
+  // (même site) est remplacée, les autres addons de la personne restent après.
+  const distants = [
+    { url: "https://autre.exemple/manifest.json", sort_order: 0, enabled: true },
+    { url: O + "/ancien/manifest.json", sort_order: 1, enabled: true },
+    { url: "https://torrentio.strem.fun/vieille-cle/manifest.json", sort_order: 2, enabled: true },
+  ];
+  const sources = ["https://lumio.exemple/abc/manifest.json", "https://torrentio.strem.fun/neuve/manifest.json", "https://lumio.exemple/double/manifest.json", O + "/x/manifest.json"];
+  assert.deepEqual(fusionAddons(distants, O + "/manifest.json", O, sources).map((a) => a.url), [
+    "https://autre.exemple/manifest.json", O + "/manifest.json",
+    "https://lumio.exemple/abc/manifest.json", "https://torrentio.strem.fun/neuve/manifest.json",
+  ]);
+  // Compte vide : le nôtre en tête, puis les sources.
+  assert.deepEqual(fusionAddons(null, O + "/manifest.json", O, ["https://lumio.exemple/a/manifest.json"]).map((a) => [a.url, a.sort_order]),
+    [[O + "/manifest.json", 0], ["https://lumio.exemple/a/manifest.json", 1]]);
+});
+
+test("lien_source_colle", () => {
+  assert.equal(lienSource(" stremio://lumio.exemple/abc/manifest.json "), "https://lumio.exemple/abc/manifest.json");
+  assert.equal(lienSource("https://sf.exemple/abc"), "https://sf.exemple/abc/manifest.json");
+  assert.equal(lienSource("https://sf.exemple/abc/"), "https://sf.exemple/abc/manifest.json");
+  assert.equal(lienSource("http://sf.exemple/manifest.json"), "");
+  assert.equal(lienSource("ma clé"), "");
+});
+
 test("affiches_dans_les_reglages_tv", () => {
   const lien = "https://affiches.exemple/maison/{type}/{shape}/{id}.jpg";
   const avant = { version: 1, features: { theme_settings: { t: { type: "string", value: "x" } },
@@ -74,7 +100,13 @@ test("bouton_tout_envoyer_billet_et_guide", async () => {
   const { SALLE2_JS } = await import("../worker/page.js");
   const { GUIDE_JS, guidePage } = await import("../worker/guide.js");
   assert.match(SALLE2_JS, /"[/]compte-nuvio#" \+ new URLSearchParams\(\{ lien: \$\("u-manifest"\)/);
-  assert.match(GUIDE_JS, /"[/]compte-nuvio#" \+ new URLSearchParams\(\{ lien: \$id\("u-cat"\)/);
+  assert.match(GUIDE_JS, /new URLSearchParams\(\{ lien: \$id\("u-cat"\)/);
+  assert.match(GUIDE_JS, /q[.]append\("source", lien\)/);
+  assert.match(GUIDE_JS, /"[/]compte-nuvio#" \+ q/);
+  // L'envoi est au bout de l'étape 8 ; les addons de sources se collent dans leur carte.
+  const html = guidePage({ origin: O });
+  assert.match(html, /id="envoi"/);
+  for (const id of ["lumio", "streamfusion", "wastream"]) assert.match(html, new RegExp('data-source="' + id + '"'));
   assert.match(guidePage({ origin: O }), /data-compte-nuvio/);
 });
 

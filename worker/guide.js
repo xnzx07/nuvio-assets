@@ -77,6 +77,8 @@ const appareilsHTML = () => `<div class="choix-appareil" id="choix-appareil">
       </div>`;
 
 // Ce qu'il faut régler sur le site d'un addon, selon l'appareil choisi à l'étape 6.
+// Lien d'addon de sources collé dans sa carte (étape 6) : gardé dans ce navigateur, envoyé avec le reste à l'étape 8.
+const sourceBox = (id, nom) => `<label class="keyfield src-champ" for="src-${id}"><span>Ton lien ${esc(nom)}</span><input id="src-${id}" data-source="${id}" data-nom="${esc(nom)}" type="url" inputmode="url" placeholder="colle ici le lien d'installation de ${esc(nom)}" autocomplete="off" spellcheck="false" autocapitalize="off"></label><p class="etat-cles" data-etat-source="${id}" role="status"></p>`;
 const consigne = (addon) => `<p class="consigne" data-consigne="${addon}"><b>Pour ton appareil :</b> <span>choisis-le dans l'encadré « Avant tout » plus haut, le guide te dira quoi régler.</span></p>`;
 
 export const NUVIO_TV_APK = LINKS.nuvioTvApk;
@@ -392,14 +394,21 @@ ${secretsHTML("guide")}
   </section>
 
   <section class="act" id="telephone">
-    <header><span class="num">04</span><span class="label">Astuce</span><h2>Piloter depuis le téléphone</h2></header>
-    <p class="lead">Les liens des addons sont longs : on ne les tape jamais à la télécommande.</p>
-    <p class="note">Nuvio est installé sur un téléphone, une tablette ou un ordinateur ? Saute cette étape : tu colles les liens directement dans l'appli.</p>
+    <header><span class="num">04</span><span class="label">Astuce</span><h2>Rien à coller dans Nuvio</h2></header>
+    <p class="lead">Les liens des addons sont longs : on ne les tape jamais à la télécommande. Avec un compte Nuvio (gratuit), tu n'as même pas à les coller : un seul bouton envoie tout, à la fin de l'étape 8.</p>
+    <ol>
+      <li>Connecte Nuvio à ton compte Nuvio, sur la TV comme sur tes autres appareils.</li>
+      <li>Suis le guide sur ton téléphone ou ton ordinateur : ta clé, tes addons de sources, ton catalogue et tes affiches restent dans le guide, au fil des étapes.</li>
+      <li>À la fin de l'étape 8, appuie sur <a href="#envoi">Tout envoyer dans Nuvio</a> : les addons (dans le bon ordre), les collections, l'ordre de l'accueil et les affiches partent dans ton compte. Ouvre Nuvio : il reprend tout seul.</li>
+    </ol>
+    <details class="manual"><summary>Sans compte Nuvio : piloter depuis le téléphone</summary>
+    <p>Nuvio est installé sur un téléphone, une tablette ou un ordinateur ? Tu colles les liens directement dans l'appli. Sur la TV :</p>
     <ol>
       <li>Dans Nuvio sur la TV : <span class="path">Addons → Gérer depuis le téléphone</span>. Un QR code s'affiche.</li>
       <li>Scanne-le avec l'appareil photo du téléphone. Une page s'ouvre avec trois onglets : <b>Addons</b>, <b>Disposition de l'accueil</b> et <b>Collections</b>.</li>
       <li>Ouvre aussi ce guide sur le téléphone. À chaque étape, appuie sur <b>Copier</b>, puis colle le lien dans la page de Nuvio.</li>
     </ol>
+    </details>
   </section>
 
   <section class="act" id="comptes">
@@ -429,7 +438,7 @@ ${secretsHTML("guide")}
 
   <section class="act" id="addons">
     <header><span class="num">06</span><span class="label">Le cœur</span><h2>Ajouter les addons, dans cet ordre</h2></header>
-    <p class="lead">L'ordre compte : Nuvio interroge les addons de haut en bas. Pour chacun : configure-le sur son site, copie le lien d'installation qu'il te donne, puis colle-le dans <span class="path">Addons → Ajouter un addon</span> (ou depuis le téléphone).</p>
+    <p class="lead">L'ordre compte : Nuvio interroge les addons de haut en bas. Pour chacun : configure-le sur son site, copie le lien d'installation qu'il te donne et colle-le dans sa carte, ici. Le guide les garde dans cet ordre et les envoie tous d'un coup avec <a href="#envoi">Tout envoyer dans Nuvio</a>, à la fin de l'étape 8. Sans compte Nuvio, colle-les plutôt dans <span class="path">Addons → Ajouter un addon</span> (ou depuis le téléphone, étape 4).</p>
     <p class="note">Les addons marqués <b>Débrideur</b> (Lumio, StreamFusion, Torrentio, WAStream) donnent les sources : il en faut <b>au moins un</b>. Les autres sont un secours, au cas où le premier ne trouve rien pour un film ou un épisode.</p>
     <div class="compat-box" id="compatibilite">
       <h3>Avant tout : ce que ton appareil sait lire</h3>
@@ -446,7 +455,7 @@ ${secretsHTML("guide")}
       <article class="addon">
         <header><h3>Catalogue FR</h3><span class="role">Accueil, Découvrir, recherche, fiches</span></header>
         <p>Les rangées d'accueil en français (saison, tendances, nouveautés sur tes plateformes…), les catalogues de Découvrir, la recherche (rangées « Films » et « Séries », titres en français, les plus connus d'abord) et les fiches des films et séries (résumé avec la date de dispo des films à venir, casting, saisons, épisodes, bande-annonce en VF quand elle existe). Pas de compte nécessaire, et plus besoin de TMDB Discover Plus.</p>
-        <p>Pour les réglages conseillés, colle simplement ce lien. Pour choisir tes rangées, tes plateformes et tes filtres, personnalise-le sans quitter le guide : ton lien perso arrive ensuite dans cette carte. Astuce : sur ton billet, « Créer mon lien fixe » t'évite de réinstaller l'addon à chaque changement de réglages.</p>
+        <p>Pour les réglages conseillés, rien à faire : il part avec le reste à l'étape 8 (sans compte Nuvio, colle ce lien). Pour choisir tes rangées, tes plateformes et tes filtres, personnalise-le sans quitter le guide : ton lien perso arrive ensuite dans cette carte. Astuce : sur ton billet, « Créer mon lien fixe » t'évite de réinstaller l'addon à chaque changement de réglages.</p>
         <p class="perso-actions"><button type="button" class="perso-btn" data-perso-ouvrir>Personnaliser mon catalogue</button></p>
         ${addonBox("u-cat", manifest)}
         <p class="small perso" data-perso hidden>C'est ton lien perso, repris de ta programmation. <button type="button" class="perso-lien" data-perso-ouvrir>Le modifier</button> · <button type="button" class="perso-lien" data-perso-retour>Revenir au lien conseillé</button></p>
@@ -458,16 +467,18 @@ ${secretsHTML("guide")}
         <ol>
           <li>Ouvre ${link(LINKS.lumio, "la page de Lumio")} et connecte AllDebrid (clé API ou code).</li>
           <li>Règle tes préférences (qualités, formats vidéo et audio) <b>selon ce que ton appareil sait lire</b> : voir <a href="#compatibilite">l'encadré plus haut</a>.</li>
-          <li>Copie le lien d'installation (bouton en bas à droite) et ajoute-le dans Nuvio. Sur l'appareil où Nuvio est installé, son bouton d'installation l'ajoute directement.</li>
+          <li>Copie le lien d'installation (bouton en bas à droite) et colle-le juste en dessous. Sans compte Nuvio : ajoute-le dans Nuvio ; sur l'appareil où Nuvio est installé, son bouton d'installation l'ajoute directement.</li>
         </ol>
         ${consigne("lumio")}
+        ${sourceBox("lumio", "Lumio")}
         <div class="cle-ad" data-cle-ad hidden><p class="small">Ta clé AllDebrid, prête à coller :</p>${copyBox("u-ad-lumio", "")}</div>
       </article>
       <article class="addon">
         <header><h3>StreamFusion Reborn</h3><span class="role need">Débrideur</span></header>
         <p>Sources françaises complémentaires.</p>
-        <ol>${sf}<li>Choisis AllDebrid, colle ta clé API et mets la langue sur Français.</li><li>Exclus les qualités et formats que ton appareil ne gère pas (<a href="#compatibilite">encadré plus haut</a>), puis copie le lien d'installation.</li></ol>
+        <ol>${sf}<li>Choisis AllDebrid, colle ta clé API et mets la langue sur Français.</li><li>Exclus les qualités et formats que ton appareil ne gère pas (<a href="#compatibilite">encadré plus haut</a>), puis copie le lien d'installation et colle-le juste en dessous.</li></ol>
         ${consigne("streamfusion")}
+        ${sourceBox("streamfusion", "StreamFusion")}
         <div class="cle-ad" data-cle-ad hidden><p class="small">Ta clé AllDebrid, prête à coller :</p>${copyBox("u-ad-sf", "")}</div>
       </article>
       <article class="addon">
@@ -475,7 +486,7 @@ ${secretsHTML("guide")}
         <p>Le grand classique, très complet, en complément des sources françaises.</p>
         <p class="note" id="torrentio-attente">Ton lien Torrentio se prépare tout seul : il manque <span id="torrentio-manque">ta clé AllDebrid (<a href="#trousseau">trousseau, étape 5</a>) et ton appareil (<a href="#compatibilite">encadré plus haut</a>)</span>.</p>
         <div id="torrentio-pret" hidden>
-          <p>Ton lien est prêt : français en premier, sans le catalogue AllDebrid sur l'accueil, et sans ce que ton appareil ne sait pas lire. Colle-le dans Nuvio.</p>
+          <p>Ton lien est prêt : français en premier, sans le catalogue AllDebrid sur l'accueil, et sans ce que ton appareil ne sait pas lire. Rien à coller : il part avec le reste à l'étape 8 (sans compte Nuvio, colle-le dans Nuvio).</p>
           ${addonBox("u-torrentio", "")}
         </div>
         <details class="manual"><summary>Régler Torrentio à la main sur son site</summary>
@@ -491,13 +502,15 @@ ${secretsHTML("guide")}
       <article class="addon">
         <header><h3>WAStream <span class="opt">Facultatif</span></h3><span class="role need">Débrideur</span></header>
         <p>Des sources en téléchargement direct converties par ton débrideur, utiles quand les autres ne trouvent rien.</p>
-        <ol>${wa}<li>Choisis AllDebrid et colle ta clé API.</li><li>Exclus les qualités et formats que ton appareil ne gère pas (<a href="#compatibilite">encadré plus haut</a>), puis copie le lien d'installation.</li></ol>
+        <ol>${wa}<li>Choisis AllDebrid et colle ta clé API.</li><li>Exclus les qualités et formats que ton appareil ne gère pas (<a href="#compatibilite">encadré plus haut</a>), puis copie le lien d'installation et colle-le juste en dessous.</li></ol>
         ${consigne("wastream")}
+        ${sourceBox("wastream", "WAStream")}
         <div class="cle-ad" data-cle-ad hidden><p class="small">Ta clé AllDebrid, prête à coller :</p>${copyBox("u-ad-wa", "")}</div>
       </article>
       <article class="addon">
         <header><h3>OpenSubtitles v3 <span class="opt">Facultatif</span></h3><span class="role">Sous-titres</span></header>
-        <p>Les sous-titres français pour tout le reste. Pas de compte nécessaire : colle ce lien.</p>
+        <p>Les sous-titres français pour tout le reste. Pas de compte nécessaire : il part avec le reste à l'étape 8 (sans compte Nuvio, colle ce lien).</p>
+        <label class="src-os"><input type="checkbox" id="src-os" checked> L'envoyer avec le reste</label>
         ${addonBox("u-os", LINKS.opensubtitles)}
         <p>Puis dans le lecteur : <span class="path">Paramètres → Sous-titres → Langue préférée → Français</span>.</p>
       </article>
@@ -515,7 +528,8 @@ ${secretsHTML("guide")}
   <section class="act" id="collections">
     <header><span class="num">07</span><span class="label">Grand écran</span><h2>Importer les collections</h2></header>
     <p class="lead">Les grandes tuiles en haut de l'accueil : Plateformes, Genres, J'ai envie de…, Sagas et Studios.</p>
-    <p class="note"><b>Tu as un compte Nuvio ?</b> <a href="${esc(origin)}/compte-nuvio" data-compte-nuvio target="_blank" rel="noopener">Tout envoyer dans Nuvio</a> : l'addon, ces collections et les affiches de la TV (étape 8) arrivent tout seuls, sans rien coller. Sinon, suis les étapes ci-dessous.</p>
+    <p class="note"><b>Avec un compte Nuvio, rien à faire ici</b> : elles partent avec le reste quand tu appuies sur <a href="#envoi">Tout envoyer dans Nuvio</a>, à la fin de l'étape 8. Si tu as personnalisé ton catalogue à l'étape 6, ce sont les tiennes.</p>
+    <details class="manual"><summary>Sans compte Nuvio : les importer à la main</summary>
     <ol>
       <li>Appuie sur « Copier le contenu (PC/TEL) » sous le lien : il copie tout le contenu du lien.</li>
       <li>Dans Nuvio, sur le téléphone (étape 4) comme sur PC, ouvre l'onglet <b>Collections</b> et appuie sur le <b>bouton presse-papiers</b>, en haut à droite : Nuvio importe ce que tu viens de copier.</li>
@@ -526,18 +540,29 @@ ${secretsHTML("guide")}
     <button type="button" class="contenu" data-copy-contenu="u-coll">Copier le contenu (PC/TEL)</button>
     <textarea class="contenu-txt" id="u-coll-contenu" readonly hidden aria-label="Contenu du lien des collections"></textarea>
     <p class="small perso" data-perso hidden>C'est ton lien perso, repris de ta programmation (étape 6).</p>
+    </details>
   </section>
 
   <section class="act" id="affiches">
     <header><span class="num">08</span><span class="label">Finitions</span><h2>Les affiches maison</h2></header>
     <p class="lead">Le logo du titre, sa note, son genre et son année, et quand il y a lieu son rang dans les tendances du jour et sa qualité (4K, DV, HDR). Le lien est le même pour tout le monde.</p>
     <p class="note">Envie de choisir ce qui s'affiche dessus, et comment ? <a href="${esc(origin)}/configure#regie">Régler mes affiches</a> ouvre la régie de la salle 2 : le lien ci-dessous devient alors le tien, sur cet appareil.</p>
+    <p>Avec un compte Nuvio, rien à coller : le bouton juste en dessous les met sur chaque appareil (TV, PC, téléphone) qui a déjà ouvert Nuvio avec ce compte. Dans Nuvio, vérifie seulement que <span class="path">Paramètres → Disposition → Custom Poster Source → Apply to</span> est tout activé (Home, Collections, Library, Search, Details Screen…).</p>
+    <details class="manual"><summary>Sans compte Nuvio : coller le lien des affiches</summary>
     <div class="copy long"><code id="u-poster">${esc(POSTER_URL)}</code><button type="button" data-copy="u-poster">Copier</button></div>
     <ol>
       <li>Dans Nuvio : <span class="path">Paramètres → Disposition → Custom Poster Source</span>. Le plus simple : <b>Configure via Phone</b>, puis colle le lien depuis ton téléphone.</li>
       <li>En dessous, dans « Apply to », laisse tout activé (Home, Collections, Library, Search, Details Screen…). Les affiches se mettent à jour au fil de la navigation.</li>
     </ol>
     <p class="small">Sur iPhone, le lien se colle souvent abîmé : <code>%7Btype%7D/%7Bshape%7D…</code> au lieu de <code>{type}/{shape}…</code>. Nuvio TV n'applique alors tes affiches qu'en portrait, jamais en paysage. Vérifie les accolades avant d'enregistrer, ou ouvre la page « Configure via Phone » sur ton ordinateur et colle le lien depuis là.</p>
+    </details>
+    <div class="envoi" id="envoi">
+      <h3 class="sub-h">Tout envoyer dans Nuvio</h3>
+      <p>Tout ce que tu as préparé, d'un seul coup, dans ton compte Nuvio : les addons dans l'ordre de l'étape 6, les collections, l'ordre de l'accueil et les affiches. Tes autres addons et tes collections à toi restent.</p>
+      <ul class="envoi-liste" id="envoi-liste" aria-label="Ce qui part dans ton compte Nuvio"></ul>
+      <p><a class="perso-btn envoi-btn" href="${esc(origin)}/compte-nuvio" data-compte-nuvio target="_blank" rel="noopener">Tout envoyer dans Nuvio</a></p>
+      <p class="small">Tu connectes ton compte avec un code, comme une TV. Tes liens d'addons de sources, qui contiennent ta clé AllDebrid, vont directement de ce navigateur à ton compte Nuvio, jamais à ce site. Tu changes un réglage plus tard ? Reviens ici et renvoie : une ancienne version de chaque addon est remplacée, pas doublée.</p>
+    </div>
   </section>
 
 
@@ -881,6 +906,17 @@ html.s2-ouverte, html.s2-ouverte body { overflow: hidden; }
 .installer[hidden] { display: none; }
 .consigne { margin: 0; padding: 10px 14px; border-radius: 10px; background: rgba(255,255,255,.04); border: 1px dashed var(--seat); color: #e6d6c8; font-size: .93rem; }
 .consigne.pret { border-style: solid; border-color: rgba(255,207,107,.45); background: rgba(255,207,107,.07); }
+.src-champ { margin-top: 4px; }
+.src-os { display: flex; align-items: center; gap: 8px; font-weight: 700; cursor: pointer; }
+.src-os input { width: 18px; height: 18px; accent-color: var(--bulb); }
+.envoi { display: grid; gap: 10px; margin-top: 18px; padding: 16px 18px; border-radius: 14px; border: 1px solid rgba(255,207,107,.35); background: linear-gradient(180deg, rgba(255,207,107,.08), rgba(255,207,107,.02)); scroll-margin-top: 16px; }
+.envoi p { margin: 0; }
+.envoi-liste { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.envoi-liste li { display: flex; gap: 8px; align-items: baseline; }
+.envoi-liste li::before { content: "✓"; color: var(--bulb); font-weight: 800; }
+.envoi-liste li.manque { color: var(--dim); }
+.envoi-liste li.manque::before { content: "–"; color: var(--dim); }
+.envoi-btn { display: inline-block; text-decoration: none; }
 .cle-ad { display: grid; gap: 6px; }
 .cle-ad p { margin: 0; }
 .copy[hidden], .cle-ad[hidden] { display: none; }
@@ -1178,6 +1214,7 @@ function appliquerPerso(base) {
   // gardée dans l'onglet (sessionStorage « programmation ») la garde aussi : c'est d'elle que vient ce lien d'addon.
   document.querySelectorAll("a[data-programmation]").forEach((a) => { a.href = sansCle((base || ORIG) + "/configure"); });
   setInstall("u-cat");
+  majEnvoi();
 }
 try { appliquerPerso(basePerso(sessionStorage.getItem("programmation") || "", ORIG)); } catch (e) { appliquerPerso(""); }
 // Fenêtres par-dessus le guide (salle 2, QR code) : le reste de la page devient inerte (le focus reste dans
@@ -1253,12 +1290,52 @@ function majCles() {
   if (brut && !ad) { $id("etat-cles").textContent = "Cette clé AllDebrid paraît incomplète : recopie-la depuis la page des clés API."; $id("etat-cles").classList.add("erreur", "alerte"); }
   else $id("etat-cles").textContent = ad ? "Clé gardée dans ce navigateur ✓" : "";
   $id("oublier-cle").hidden = !brut;
+  majEnvoi();
 }
+// ---------- Tout envoyer dans Nuvio : les addons de sources collés dans leur carte (étape 6), gardés ici ----------
+// Un lien collé (https://, ou le lien d'appli d'un bouton « Installer », avec ou sans « /manifest.json ») → son manifest en https, ou "".
+function lienSrc(brut) {
+  const t = String(brut || "").trim().replace(/^[a-z]+:[/][/]/i, "https://");
+  if (!/^https:[/][/][^/]/i.test(t)) return "";
+  try { const u = new URL(t); if (!/[/]manifest[.]json$/.test(u.pathname)) u.pathname = u.pathname.replace(/[/]?$/, "/manifest.json"); return u.href; } catch (e) { return ""; }
+}
+// Ce qui part, dans l'ordre de l'étape 6 : [nom, lien ou "", pourquoi il manque].
+function envoiSources() {
+  const champ = (id) => { const i = $id("src-" + id); return i ? [i.dataset.nom, lienSrc(i.value), "pas encore collé (étape 6)"] : null; };
+  const t = $id("u-torrentio").textContent.trim();
+  return [champ("lumio"), champ("streamfusion"), ["Torrentio", t, "il attend ta clé et ton appareil (étapes 5 et 6)"], champ("wastream"),
+    ["OpenSubtitles", $id("src-os").checked ? $id("u-os").textContent.trim() : "", "décoché (étape 6)"]].filter(Boolean);
+}
+function majEnvoi() {
+  const ul = $id("envoi-liste"); if (!ul) return;
+  ul.textContent = "";
+  const ligne = (texte, ok) => { const li = document.createElement("li"); li.textContent = texte; if (!ok) li.className = "manque"; ul.append(li); };
+  ligne("Catalogue FR" + (document.querySelector("[data-perso]:not([hidden])") ? ", ton lien perso" : ""), true);
+  envoiSources().forEach(([nom, lien, pourquoi]) => ligne(nom + (lien ? "" : " : " + pourquoi), !!lien));
+  ligne("Les collections et l'ordre de l'accueil", true);
+  ligne("Les affiches", true);
+}
+document.querySelectorAll("[data-source]").forEach((i) => {
+  const cle = "guide-src-" + i.dataset.source, etat = document.querySelector('[data-etat-source="' + i.dataset.source + '"]');
+  const maj = () => {
+    const brut = i.value.trim(), ok = lienSrc(brut);
+    etat.className = "etat-cles" + (brut && !ok ? " erreur alerte" : "");
+    etat.textContent = !brut ? "" : ok ? "Gardé dans ce navigateur : il partira avec le reste ✓" : "Ce n'est pas un lien d'addon : copie le lien d'installation (il commence par https://).";
+  };
+  i.value = lit(cle);
+  maj();
+  i.addEventListener("input", () => { garde(cle, i.value.trim()); maj(); majEnvoi(); });
+});
+$id("src-os").checked = lit("guide-src-os") !== "non";
+$id("src-os").addEventListener("change", () => { garde("guide-src-os", $id("src-os").checked ? "" : "non"); majEnvoi(); });
 adInput.addEventListener("input", () => { garde("ad-key", adInput.value.trim().replace(/[^A-Za-z0-9]/g, "")); majCles(); });
 // Oublier ma clé : effacée de ce navigateur (et des liens préparés par le guide).
 $id("oublier-cle").addEventListener("click", () => {
-  garde("ad-key", ""); adInput.value = ""; majCles(); adInput.focus();
-  toast("Clé oubliée : elle n'est plus gardée sur cet appareil.");
+  garde("ad-key", ""); adInput.value = "";
+  // Les liens des addons de sources collés à l'étape 6 contiennent la clé : oubliés aussi.
+  document.querySelectorAll("[data-source]").forEach((i) => { garde("guide-src-" + i.dataset.source, ""); i.value = ""; i.dispatchEvent(new Event("input")); });
+  majCles(); adInput.focus();
+  toast("Clé oubliée : elle n'est plus gardée sur cet appareil, ni dans tes liens d'addons.");
 });
 // L'appareil : choisi à la main, ou déduit de l'onglet cliqué à l'étape 2 tant qu'on n'a rien choisi
 // (sauf TV et Fire TV : TV ou box, HD ou 4K, Dolby Vision ou non, seule la personne le sait).
@@ -1281,9 +1358,13 @@ document.querySelectorAll("[data-copy]").forEach((btn) => btn.addEventListener("
   const fallback = () => { const r = document.createRange(); r.selectNodeContents(node); const s = getSelection(); s.removeAllRanges(); s.addRange(r); done("Sélectionné"); };
   try { navigator.clipboard.writeText(node.textContent).then(() => done("Copié ✓"), fallback); } catch (e) { fallback(); }
 }));
-// « Tout envoyer dans Nuvio » (compte-nuvio.js) : les liens du guide dans l'ancre, jamais envoyée au serveur.
+// « Tout envoyer dans Nuvio » (compte-nuvio.js) : les liens du guide dans l'ancre, jamais envoyée au serveur ;
+// la page la retire de l'adresse dès qu'elle l'a lue (les addons de sources contiennent la clé AllDebrid).
 document.querySelectorAll("[data-compte-nuvio]").forEach((a) => a.addEventListener("click", () => {
-  a.href = ORIG + "/compte-nuvio#" + new URLSearchParams({ lien: $id("u-cat").textContent.trim(), affiches: $id("u-poster").textContent.trim() });
+  const q = new URLSearchParams({ lien: $id("u-cat").textContent.trim(), affiches: $id("u-poster").textContent.trim() });
+  // Les addons de sources prêts, dans l'ordre de l'étape 6 (avec leur nom, pour la page d'envoi).
+  envoiSources().forEach(([nom, lien]) => { if (lien) { q.append("source", lien); q.append("nom", nom); } });
+  a.href = ORIG + "/compte-nuvio#" + q;
 }));
 // Nuvio importe aussi les collections en collant leur contenu (le JSON) : sur PC, c'est la seule façon.
 document.querySelectorAll("[data-copy-contenu]").forEach((btn) => btn.addEventListener("click", () => {
