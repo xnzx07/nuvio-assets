@@ -227,6 +227,11 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
   let occupe = false, prete = false, premiere = true;
   // Ce qui est en ligne (Map chemin → fichier) : lu au premier passage, puis tenu à jour ici.
   const enLigne = { connu: null };
+  // Les nouveaux essais à moins d'un jour (affiche en retard : 10 min ; titre récent sans VF : 1 h ; ratée) : gardés ici,
+  // pas dans la file D1. Réécrits à chaque passage, ils faisaient 113 000 lignes écrites par jour (le 30 novembre
+  // 2026), plus que le quota gratuit de D1 : l'addon ne pouvait plus rien écrire. Perdus à un redémarrage : la file D1
+  // et la nuit les reprennent. chemin → { essais, apres (ms) }
+  const plusTard = new Map();
   // La liste de ce qui est en ligne, sur le disque (LISTE_DISQUE) après chaque publication : relue au démarrage, sans
   // la base (lib/statiques.js, LISTE). liste : la dernière publiée avec les affiches.
   const disque = env.LISTE_DISQUE || join(homedir(), "liste-affiches.json"), liste = { entree: null, t: 0 };
@@ -245,6 +250,7 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
       // La liste des fichiers en ligne : lue une fois (disque, sinon celle publiée), puis tenue à jour ici.
       const { parChemin, aFaire } = await lireEtat(cf, { tout, connu: enLigne.connu, disque: lireDisque });
       enLigne.connu = parChemin;
+      for (const [c, x] of plusTard) if (x.apres <= horloge() && !aFaire.has(c)) { aFaire.set(c, x.essais); plusTard.delete(c); }
       for (const c of enAttente.keys()) aFaire.delete(c);
       const fait = await dessinerTout([...aFaire], (c) => dessinerStatique(afficheDesPassages, BASE, c), parChemin, { enMemeTemps: Number(env.EN_MEME_TEMPS) || 4 });
       const pris = [...enAttente];
@@ -264,6 +270,13 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
       const renvoi = await renvoieAuServeur();
       const forcer = premiere || (renvoi !== null && renvoi !== !!parServeur);
       if (forcer) console.log(`affiches ${parServeur ? "renvoyées au serveur" : "servies par le Worker"} : republiées`);
+      const enBase = [];
+      for (const [chemin, essais, minutes] of fait.reessais) {
+        if (minutes >= 24 * 60) { enBase.push([chemin, essais, minutes]); continue; }
+        plusTard.set(chemin, { essais, apres: horloge() + minutes * 60000 });
+        fait.faits.push(chemin);
+      }
+      fait.reessais = enBase;
       const pub = await publierEtEnregistrer(cf, parChemin, fait.nouveaux, { ...fait, liaisons, liste, forcer });
       if (pub.publie) {
         premiere = false;
