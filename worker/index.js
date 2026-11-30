@@ -68,7 +68,7 @@ import { routeCpu } from "./cpu.js";
 import { routeReserve, nettoyerReserve } from "./reserve.js";
 import { looksDescriptive, aiTitles, aiMiss, resolveTitles, aiRecap, aiProfile, aiProfiles, aiRenewal, aiEnv, AI_WAIT_MS } from "./ai.js";
 
-const VERSION = "5.67.1";
+const VERSION = "5.67.2";
 // Format des réponses gardées dans le cache Cloudflare (pages de rangées, fiches) : à augmenter seulement quand
 // ce qu'elles contiennent change (champ ajouté, règle d'affichage…). Avec VERSION dans les clés, chaque mise à jour
 // vidait tous les caches d'un coup : pic d'appels TMDB et Gemini. Les réponses de Gemini ont leurs propres clés (ai.js).
@@ -1254,7 +1254,7 @@ async function avisDuJour(env, cles, origine = "affiches", opts = {}) {
     avis.set(cle, d.avis.l === AVIS_FORMAT ? sansFormat(d.avis) : sans);
   }
   // trace : ce qui a été lu, pour les tournées (à lire dans leur réponse)
-  return { avis, plafond: reste.length > nSf && cles.some((c) => !avis.has(c)), trace: { aLire: aLire.length, lumio: choisisLumio.length, sf: nSf, lus: Object.fromEntries(lus) } };
+  return { avis, plafond: reste.length > nSf && cles.some((c) => !avis.has(c)), trace: { erreurPlafond, lumioUrl: !!env.LUMIO_URL, aLire: aLire.length, lumio: choisisLumio.length, sf: nSf, lus: Object.fromEntries(lus) } };
 }
 
 /**
@@ -1359,8 +1359,10 @@ const GARDE_RELECTURES = 0.25;   // part de chaque plafond du jour gardée aux t
 const GARDE_JUSQUA = 20;          // jusqu'à 20 h à Paris ; ensuite, tout le reste du jour à qui le demande
 const reserveRelecturesTenue = () => Number(HEURE_PARIS.format(new Date(Date.now()))) < GARDE_JUSQUA;
 let budgetPret = null;
+let erreurPlafond = null;   // la dernière erreur du compteur (trace des tournées)
 async function reserver(env, source, n, origine = "affiches", garde = 0) {
   if (!env.LIENS || !(n > 0)) return 0;
+  if (!PLAFONDS[source]) { erreurPlafond = `plafond inconnu : ${source}`; return 0; }
   const [variable, defaut, prefixe, partPhoto] = PLAFONDS[source];
   const total = Number(env[variable]) > 0 ? Number(env[variable]) : defaut;
   const base = origine === "photo" || !reservePhotoTenue() ? total : total - Math.floor(total * partPhoto);
@@ -1368,7 +1370,7 @@ async function reserver(env, source, n, origine = "affiches", garde = 0) {
   // sur ce qui reste après la photo, et rendue le soir (GARDE_JUSQUA) pour ne rien perdre de la journée.
   const plafond = garde && reserveRelecturesTenue() ? base - Math.floor(base * garde) : base;
   const jour = prefixe + parisToday(), atteint = `${jour}/${plafond}`;
-  if (plafondsAtteints.has(atteint)) return 0;
+  if (plafondsAtteints.has(atteint)) { erreurPlafond = `${atteint} déjà atteint ici`; return 0; }
   if (await caches.default.match(plafondCache(atteint)).catch(() => null)) { plafondsAtteints.add(atteint); return 0; }
   let accorde = 0;
   try {
@@ -1384,7 +1386,7 @@ async function reserver(env, source, n, origine = "affiches", garde = 0) {
       const libre = Math.min(voulu, plafond - ((r && r.n) || 0));
       if (libre > 0 && await prendre(libre)) accorde = libre;
     }
-  } catch (e) { console.warn(`plafond ${source} : ${e && e.message}`); return 0; }
+  } catch (e) { console.warn(`plafond ${source} : ${e && e.message}`); erreurPlafond = `${source} : ${e && e.message}`; return 0; }
   const compter = (ligne, k) => env.LIENS.prepare("INSERT INTO sf_budget (j, n) VALUES (?1, ?2) ON CONFLICT(j) DO UPDATE SET n = n + ?2")
     .bind(`${jour}:${ligne}`, k).run().catch((e) => console.warn(`compte ${source} : ${e && e.message}`));
   if (accorde) await compter(origine, accorde);
