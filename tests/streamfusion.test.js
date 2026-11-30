@@ -1,6 +1,6 @@
 import { test, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
-import worker, { oublierAvis, lireVfPhoto, avecAvisDuJour, tourneeVfq } from "../worker/index.js";
+import worker, { oublierAvis, lireVfPhoto, avecAvisDuJour, tourneeVfq, joursVffCommuns } from "../worker/index.js";
 import { fakeD1 } from "./support/d1.mjs";
 
 let store, appels, env;
@@ -592,4 +592,24 @@ test("relecture_des_films_vus_sans_vf_gardee", async () => {
     await rangee(["tt951", "tt952"]);
     assert.deepEqual(appels, ["https://lumio.test/p/stream/movie/tt951.json"], "le dernier du jour, pas plus que le total");
   });
+});
+
+// Street Fighter, le 29 novembre 2026 : VFF vue le 28 par un centre de données, le 29 par un autre ; l'Agenda d'AppTV la
+// mettait au 28 sur le PC et au 29 sur l'iPad. Le plus ancien jour, gardé en commun, l'emporte partout.
+test("jour_d_arrivee_de_la_vff_commun_a_tous_les_centres", async () => {
+  const env = { LIENS: fakeD1() };
+  const ici = { vf: true, vff: true, vffVu: "2026-11-28" };
+  assert.deepEqual([...(await joursVffCommuns(env, [["movie/tt1", ici]]))], []);
+  assert.deepEqual(env.LIENS.jours.get("movie/tt1"), { cle: "movie/tt1", vu: "2026-11-28", depuis: null });
+  // l'autre centre l'a vue un jour plus tard : il prend le 28
+  const ailleurs = { vf: true, vff: true, vffVu: "2026-11-29", vffDepuis: "2026-11-29" };
+  assert.deepEqual([...(await joursVffCommuns(env, [["movie/tt1", ailleurs]]))], ["movie/tt1"]);
+  assert.equal(ailleurs.vffVu, "2026-11-28");
+  // son « depuis » (VF d'avant sans VFF) reste : la base n'en avait pas, elle le prend
+  assert.equal(ailleurs.vffDepuis, "2026-11-29");
+  assert.deepEqual(env.LIENS.jours.get("movie/tt1"), { cle: "movie/tt1", vu: "2026-11-28", depuis: "2026-11-29" });
+  // déjà d'accord : rien à écrire
+  const n = env.LIENS.ecritures.length;
+  await joursVffCommuns(env, [["movie/tt1", { vf: true, vff: true, vffVu: "2026-11-28", vffDepuis: "2026-11-29" }]]);
+  assert.equal(env.LIENS.ecritures.length, n);
 });

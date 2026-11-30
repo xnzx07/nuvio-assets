@@ -68,7 +68,7 @@ import { routeCpu } from "./cpu.js";
 import { routeReserve, nettoyerReserve } from "./reserve.js";
 import { looksDescriptive, aiTitles, aiMiss, resolveTitles, aiRecap, aiProfile, aiProfiles, aiRenewal, aiEnv, AI_WAIT_MS } from "./ai.js";
 
-const VERSION = "5.66.0";
+const VERSION = "5.66.1";
 // Format des réponses gardées dans le cache Cloudflare (pages de rangées, fiches) : à augmenter seulement quand
 // ce qu'elles contiennent change (champ ajouté, règle d'affichage…). Avec VERSION dans les clés, chaque mise à jour
 // vidait tous les caches d'un coup : pic d'appels TMDB et Gemini. Les réponses de Gemini ont leurs propres clés (ai.js).
@@ -1099,8 +1099,54 @@ async function lireAvisGardes(env, cles) {
   return lus;
 }
 
+/**
+ * Le jour d'arrivée de la VFF (vffVu, vffDepuis), le même pour tous les centres de données : chacun gardait le sien
+ * dans sa copie (7 jours), et l'Agenda d'AppTV montrait Street Fighter au 28 novembre sur le PC, au 29 sur l'iPad
+ * (le 29 novembre 2026). La table vff_jours garde le plus ancien jour vu, où qu'il ait été vu. avisVff : [[clé, avis]]
+ * avec vff ; leurs dates sont remplacées sur place par les dates communes. Rend les clés dont une date a changé.
+ */
+let joursPrets = null;
+const preparerJours = (env) => (joursPrets = joursPrets || env.LIENS.prepare("CREATE TABLE IF NOT EXISTS vff_jours (cle TEXT PRIMARY KEY, vu TEXT, depuis TEXT)").run()
+  .catch((e) => { joursPrets = null; throw e; }));
+const plusTot = (a, b) => (a && b ? (a < b ? a : b) : a || b || null);
+export async function joursVffCommuns(env, avisVff) {
+  const changes = new Set();
+  if (!env.LIENS || !avisVff.length) return changes;
+  try {
+    await preparerJours(env);
+    const cles = avisVff.map(([cle]) => cle);
+    const { results } = await env.LIENS.prepare(`SELECT cle, vu, depuis FROM vff_jours WHERE cle IN (${cles.map((_, i) => `?${i + 1}`).join(", ")})`)
+      .bind(...cles).all();
+    const base = new Map((results || []).map((r) => [r.cle, r]));
+    const ecrire = [];
+    for (const [cle, a] of avisVff) {
+      const r = base.get(cle) || {};
+      const vu = plusTot(r.vu, a.vffVu), depuis = plusTot(r.depuis, a.vffDepuis);
+      // la base n'a pas encore ce jour-là (ou un plus tardif) : on l'y met
+      if (vu !== (r.vu || null) || depuis !== (r.depuis || null)) ecrire.push(env.LIENS.prepare(
+        "INSERT INTO vff_jours (cle, vu, depuis) VALUES (?1, ?2, ?3) ON CONFLICT(cle) DO UPDATE SET vu = ?2, depuis = ?3").bind(cle, vu, depuis));
+      if (vu !== (a.vffVu || null) || depuis !== (a.vffDepuis || null)) {
+        changes.add(cle);
+        if (vu) a.vffVu = vu; else delete a.vffVu;
+        if (depuis) a.vffDepuis = depuis; else delete a.vffDepuis;
+      }
+    }
+    if (ecrire.length) await env.LIENS.batch(ecrire);
+  } catch (e) { console.warn(`jours de la VFF : ${e && e.message}`); }
+  return changes;
+}
+
 /** Garde les avis neufs ([[clé, { avis, t, depuis }]]) ici et dans la mémoire commune. */
 async function garderAvis(env, neufs) {
+  await joursVffCommuns(env, neufs.filter(([, d]) => d.avis.vff).map(([cle, d]) => [cle, d.avis]));
+  // une VFF perdue : son jour d'arrivée repart de zéro quand elle revient
+  const perdues = neufs.filter(([, d]) => !d.avis.vff).map(([cle]) => cle);
+  if (env.LIENS && perdues.length) {
+    try {
+      await preparerJours(env);
+      await env.LIENS.batch(perdues.map((cle) => env.LIENS.prepare("DELETE FROM vff_jours WHERE cle = ?1").bind(cle)));
+    } catch (e) { console.warn(`jours de la VFF : ${e && e.message}`); }
+  }
   for (const [cle, d] of neufs) await garderAvisIci(cle, d);
   if (!env.LIENS || !neufs.length) return;
   try {
@@ -1139,6 +1185,15 @@ async function avisDuJour(env, cles, origine = "affiches", opts = {}) {
     if (bon(d)) { avis.set(cle, sansFormat(d.avis)); await garderAvisIci(cle, d); }
   }
   for (const [cle, d] of aVerifier) if (!avis.has(cle)) avis.set(cle, sansFormat(d.avis));
+  // Une VFF vue ces 3 derniers jours, prise dans la copie d'ici : son jour d'arrivée est celui de la table commune
+  // (un autre centre de données a pu la voir un jour plus tôt). Plus tard, la copie l'a déjà pris.
+  const recentes = cles.map((cle, i) => [cle, enCache[i]])
+    .filter(([cle, d]) => avis.has(cle) && d && d.avis && d.avis.vff && d.avis.vffVu >= addDays(parisToday(), -3));
+  for (const cle of await joursVffCommuns(env, recentes.map(([cle, d]) => [cle, d.avis]))) {
+    const d = recentes.find(([c]) => c === cle)[1];
+    avis.set(cle, sansFormat(d.avis));
+    await garderAvisIci(cle, d);
+  }
   // Un titre déjà vu sans VF passe avant les titres jamais lus (le plus ancien d'abord), avec sa part du plafond du jour :
   // un film peut sortir en VF plus tôt que prévu (The Social Reckoning, le 24 novembre 2026 : avis « non » du 20, jamais
   // relu, les rangées prenaient tout le plafond chaque jour).
@@ -1178,8 +1233,8 @@ async function avisDuJour(env, cles, origine = "affiches", opts = {}) {
     const vffVu = !a.vff ? null : (avant && avant.vff && avant.vffVu) || vffDepuis || parisToday();
     return [cle, { avis: { ...a, l: AVIS_FORMAT, ...(vffDepuis ? { vffDepuis } : {}), ...(vffVu ? { vffVu } : {}) }, t: now, depuis: a.vf ? null : (v && v.avis && v.avis.vf === false && v.depuis) || now }];
   });
-  for (const [cle, d] of neufs) avis.set(cle, sansFormat(d.avis));
   await garderAvis(env, neufs);
+  for (const [cle, d] of neufs) avis.set(cle, sansFormat(d.avis));
   // Pas relu (plafond, panne) : un avis « VF » d'un ancien format, encore dans ses 7 jours, plutôt que rien ; sans sa
   // VFF, prouvée par une règle plus lâche (L'Odyssée : un seul fichier d'une petite équipe) : le doute plutôt que l'erreur.
   // Un avis « VF » au format du jour (VFF prouvée ou non) : gardé bien au-delà (AVIS_VF_SECOURS_MS), une VF publiée ne
