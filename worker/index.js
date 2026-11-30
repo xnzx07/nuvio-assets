@@ -68,7 +68,7 @@ import { routeCpu } from "./cpu.js";
 import { routeReserve, nettoyerReserve } from "./reserve.js";
 import { looksDescriptive, aiTitles, aiMiss, resolveTitles, aiRecap, aiProfile, aiProfiles, aiRenewal, aiEnv, AI_WAIT_MS } from "./ai.js";
 
-const VERSION = "5.67.0";
+const VERSION = "5.67.1";
 // Format des réponses gardées dans le cache Cloudflare (pages de rangées, fiches) : à augmenter seulement quand
 // ce qu'elles contiennent change (champ ajouté, règle d'affichage…). Avec VERSION dans les clés, chaque mise à jour
 // vidait tous les caches d'un coup : pic d'appels TMDB et Gemini. Les réponses de Gemini ont leurs propres clés (ai.js).
@@ -1253,7 +1253,8 @@ async function avisDuJour(env, cles, origine = "affiches", opts = {}) {
     const { vff, vffDepuis, vffVu, ...sans } = sansFormat(d.avis);
     avis.set(cle, d.avis.l === AVIS_FORMAT ? sansFormat(d.avis) : sans);
   }
-  return { avis, plafond: reste.length > nSf && cles.some((c) => !avis.has(c)) };
+  // trace : ce qui a été lu, pour les tournées (à lire dans leur réponse)
+  return { avis, plafond: reste.length > nSf && cles.some((c) => !avis.has(c)), trace: { aLire: aLire.length, lumio: choisisLumio.length, sf: nSf, lus: Object.fromEntries(lus) } };
 }
 
 /**
@@ -1465,10 +1466,10 @@ async function tourneeBientot(env, lire, garder, opts) {
   }
   const uniques = [...new Set(cles)].slice(0, SF_MAX);
   if (!uniques.length) return { vus: 0, relus: 0, vff: [] };
-  const { avis } = await avisDuJour(env, uniques, opts.budget, opts);
+  const { avis, trace } = await avisDuJour(env, uniques, opts.budget, opts);
   const vff = uniques.filter((c) => avis.get(c) && avis.get(c).vff);
   await noterNouvellesVff(env, vff).catch((e) => console.warn(`nouvelles VFF : ${e && e.message}`));
-  return { vus: uniques.length, relus: avis.size, vff };
+  return { vus: uniques.length, relus: avis.size, vff, trace };
 }
 
 /**
