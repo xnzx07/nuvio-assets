@@ -68,7 +68,7 @@ import { routeCpu } from "./cpu.js";
 import { routeReserve, nettoyerReserve } from "./reserve.js";
 import { looksDescriptive, aiTitles, aiMiss, resolveTitles, aiRecap, aiProfile, aiProfiles, aiRenewal, aiEnv, AI_WAIT_MS } from "./ai.js";
 
-const VERSION = "5.66.1";
+const VERSION = "5.66.2";
 // Format des réponses gardées dans le cache Cloudflare (pages de rangées, fiches) : à augmenter seulement quand
 // ce qu'elles contiennent change (champ ajouté, règle d'affichage…). Avec VERSION dans les clés, chaque mise à jour
 // vidait tous les caches d'un coup : pic d'appels TMDB et Gemini. Les réponses de Gemini ont leurs propres clés (ai.js).
@@ -1065,7 +1065,7 @@ const AVIS_FORMAT = 4;
 /** L'avis sans son format (l), gardé seulement dans la mémoire. */
 const sansFormat = ({ l, ...a }) => a;
 const AVIS_VF_SECOURS_MS = 365 * 86400000;   // un avis « VF », en secours quand on ne peut pas le relire (avisDuJour)
-const AVIS_OUI_MS = 7 * 86400000, AVIS_NON_MS = 3 * 3600000, AVIS_NON_VIEUX_MS = 86400000, AVIS_NON_RECENT_MS = 7 * 86400000;
+const AVIS_OUI_MS = 7 * 86400000, AVIS_NON_MS = 3 * 3600000, AVIS_NON_VIEUX_MS = 6 * 3600000, AVIS_NON_RECENT_MS = 7 * 86400000;
 // /5/ : vidée le 2026-11-04 avec la lecture des drapeaux et de l'année des fichiers de Lumio (The Mongoose, The Isolate
 // Thief : VF à tort) ; la mémoire commune reste.
 const avisCache = (cle) => new Request(`https://avis.cache/5/${cle}`);
@@ -1078,7 +1078,13 @@ function avisFrais(d, now) {
   return now - d.t < (now - (d.depuis || d.t) < AVIS_NON_RECENT_MS ? AVIS_NON_MS : AVIS_NON_VIEUX_MS);
 }
 const garderAvisIci = (cle, d) => caches.default.put(avisCache(cle),
-  new Response(JSON.stringify(d), { headers: { "Cache-Control": `public, max-age=${AVIS_OUI_MS / 1000}` } })).catch(() => {});
+  new Response(JSON.stringify(d), { headers: { "Cache-Control": `public, max-age=${AVIS_ICI_S}` } })).catch(() => {});
+// La copie d'ici ne vit qu'une heure, puis la mémoire commune (D1) est relue : tous les centres de données, donc tous
+// les appareils, ont le même avis et les mêmes dates dans l'Agenda (le 30 novembre 2026, une copie de 7 jours par
+// centre de données donnait des jours différents selon l'appareil). Un « pas de VF » vu depuis plus de 7 jours est
+// relu toutes les 6 heures, pas une fois par jour : Englouti, VFF sortie le 30 novembre, la veille de sa date
+// française, restait « Dispo le 1 déc. » au lieu de « en avance ».
+const AVIS_ICI_S = 3600;
 
 let avisPret = null;
 const preparerAvis = (env) => (avisPret = avisPret || env.LIENS.prepare("CREATE TABLE IF NOT EXISTS avis_vf (cle TEXT PRIMARY KEY, avis TEXT NOT NULL, t INTEGER NOT NULL, depuis INTEGER)").run()
