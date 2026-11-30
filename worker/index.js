@@ -68,7 +68,7 @@ import { routeCpu } from "./cpu.js";
 import { routeReserve, nettoyerReserve } from "./reserve.js";
 import { looksDescriptive, aiTitles, aiMiss, resolveTitles, aiRecap, aiProfile, aiProfiles, aiRenewal, aiEnv, AI_WAIT_MS } from "./ai.js";
 
-const VERSION = "5.67.2";
+const VERSION = "5.67.3";
 // Format des réponses gardées dans le cache Cloudflare (pages de rangées, fiches) : à augmenter seulement quand
 // ce qu'elles contiennent change (champ ajouté, règle d'affichage…). Avec VERSION dans les clés, chaque mise à jour
 // vidait tous les caches d'un coup : pic d'appels TMDB et Gemini. Les réponses de Gemini ont leurs propres clés (ai.js).
@@ -1386,7 +1386,10 @@ async function reserver(env, source, n, origine = "affiches", garde = 0) {
       const libre = Math.min(voulu, plafond - ((r && r.n) || 0));
       if (libre > 0 && await prendre(libre)) accorde = libre;
     }
-  } catch (e) { console.warn(`plafond ${source} : ${e && e.message}`); erreurPlafond = `${source} : ${e && e.message}`; return 0; }
+  } catch (e) { console.warn(`plafond ${source} : ${e && e.message}`); erreurPlafond = `${source} : ${e && e.message}`;
+    // La tournée de la veille lit quand même quelques titres si D1 refuse d'écrire (quota du jour dépassé, le 30 novembre
+    // 2026) : 5 au plus par passage, une fois par heure, bien en dessous de la limite de magnets d'AllDebrid.
+    return source === "veille" && /row write limit/i.test(String(e && e.message)) ? Math.min(n, 5) : 0; }
   const compter = (ligne, k) => env.LIENS.prepare("INSERT INTO sf_budget (j, n) VALUES (?1, ?2) ON CONFLICT(j) DO UPDATE SET n = n + ?2")
     .bind(`${jour}:${ligne}`, k).run().catch((e) => console.warn(`compte ${source} : ${e && e.message}`));
   if (accorde) await compter(origine, accorde);
