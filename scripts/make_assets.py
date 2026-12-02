@@ -240,9 +240,9 @@ def main() -> None:
         wall = tuiles.theme_wall_posters(theme)
         still = tuiles.hero_still(wall, (0, 0, 0), HERO)
         mp4 = ROOT / "sagas" / f"{theme['slug']}-fond.mp4"
-        # Fond inchangé : la vidéo non plus (une autre version de ffmpeg réécrirait 20 Mo de vidéos pour rien).
+        # Fond inchangé et vidéo à la bonne cadence : on la garde (une autre version de ffmpeg réécrirait 20 Mo de vidéos pour rien).
         fond = ROOT / "sagas" / f"{theme['slug']}-fond.jpg"
-        if tuiles.save_if_changed(still, fond, quality=88, optimize=True, progressive=True) or not mp4.exists():
+        if tuiles.save_if_changed(still, fond, quality=88, optimize=True, progressive=True) or tuiles.stale_video(mp4):
             tuiles.encode_mp4(tuiles.hero_frames(wall, (0, 0, 0), HERO), HERO, mp4)
         print(f"ok sagas {theme['slug']} : {size[0]}x{size[1]}, {steps} sagas, {n / 1e6:.1f} Mo ; fond {mp4.stat().st_size / 1e6:.1f} Mo")
         tuiles.clear_caches()   # les affiches d'un thème ne servent plus : mémoire rendue
@@ -261,7 +261,7 @@ def main() -> None:
         mp4 = ROOT / "studios" / f"{slug}-fond.mp4"
         fond = tuiles.hero_still(studio["posters"], dark, HERO)
         if tuiles.save_if_changed(fond, ROOT / "studios" / f"{slug}-fond.jpg", quality=88, optimize=True, progressive=True) \
-                or not mp4.exists():
+                or tuiles.stale_video(mp4):
             tuiles.encode_mp4(tuiles.hero_frames(studio["posters"], dark, HERO), HERO, mp4)
         print(f"ok studios {slug} : {len(studio['posters'])} affiches")
         tuiles.clear_caches()

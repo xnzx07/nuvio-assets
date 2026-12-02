@@ -315,6 +315,16 @@ class Video(unittest.TestCase):
             self.assertEqual(out.read_bytes()[4:8], b"ftyp")
             self.assertEqual(n, out.stat().st_size)
 
+    def test_video_a_refaire_si_absente_ou_pas_a_60_images(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "v.mp4"
+            self.assertTrue(tuiles.stale_video(out))
+            image = Image.new("RGB", (64, 36))
+            tuiles.encode_mp4([image] * 5, (64, 36), out, fps=25)
+            self.assertTrue(tuiles.stale_video(out))
+            tuiles.encode_mp4([image] * 5, (64, 36), out)
+            self.assertFalse(tuiles.stale_video(out))
+
     def test_encode_mp4_arrete_ffmpeg_si_erreur(self):
         def frames():
             yield Image.new("RGB", (64, 36))

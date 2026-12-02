@@ -495,6 +495,17 @@ def encode_mp4(frames, size: tuple[int, int], out: Path, fps: int = HERO_FPS, x2
 
 
 # ---------- encodage ----------
+def stale_video(out: Path, fps: int = HERO_FPS) -> bool:
+    """Vidéo à refaire : absente, ou d'une autre cadence (une image fixe inchangée ne dit rien de la vidéo : des
+    fonds à 25 i/s sont restés ainsi après le passage à 60)."""
+    if not out.exists():
+        return True
+    probe = subprocess.run([os.environ.get("FFPROBE", "ffprobe"), "-v", "error", "-select_streams", "v:0",
+                            "-show_entries", "stream=r_frame_rate", "-of", "csv=p=0", str(out)],
+                           capture_output=True, text=True, check=True)
+    return probe.stdout.strip() != f"{fps}/1"
+
+
 def encode_gif(frames: list[Image.Image], durations: list[int], out: Path, once: bool = False) -> int:
     """GIF par gifski à 50 i/s : une image tenue plus longtemps est répétée (gifski fusionne les doublons).
     once : joué une seule fois, puis arrêté sur la dernière image (arrivée des plateformes et studios)."""
