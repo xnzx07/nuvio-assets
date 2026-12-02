@@ -465,3 +465,27 @@ test("un_film_a_venir_dont_on_parle_est_trouve", async () => {
   // à venir mais dont personne ne parle : toujours écarté
   assert.ok(!names.includes("Beekeeper inconnu"), names.join(", "));
 });
+
+// « l'homme a la hotte » (le 2 décembre 2026) : « homme » la faisait passer pour une description, le film tapé par son
+// nom, trop neuf pour avoir 300 votes, était remplacé par les propositions de Gemini.
+test("addon_titre_neuf_pris_pour_une_description", async () => {
+  oublierInfos();
+  const store = new Map(), urls = [];
+  globalThis.caches = { default: {
+    match: async (req) => (store.has(req.url) ? new Response(store.get(req.url)) : undefined),
+    put: async (req, res) => { store.set(req.url, await res.text()); },
+  } };
+  const HOTTE = film(1000, "L'Homme à la Hotte", 2026, 19, { popularity: 16.6 });
+  globalThis.fetch = async (url) => {
+    const u = new URL(String(url));
+    urls.push(u);
+    if (u.pathname === "/3/search/movie") return new Response(JSON.stringify({ results: norm(u.searchParams.get("query")).includes("hotte") ? [HOTTE] : [], total_pages: 1 }));
+    const m = /^\/3\/movie\/(\d+)$/.exec(u.pathname);
+    if (m) return new Response(JSON.stringify({ id: Number(m[1]), imdb_id: `tt${m[1]}` }));
+    return new Response(JSON.stringify({ results: [] }));
+  };
+  const cfg = Buffer.from(JSON.stringify({ k: "AIzaSyCleDeTest0123456789abcdefghijkl" })).toString("base64url");
+  const res = await worker.fetch(new Request(`https://x/${cfg}/catalog/movie/recherche-films/search=${encodeURIComponent("l'homme a la hotte")}.json`),
+    { TMDB_API_KEY: "tmdb" }, { waitUntil: () => {} });
+  assert.deepEqual((await res.json()).metas.map((m) => m.name), ["L'Homme à la Hotte"]);
+});

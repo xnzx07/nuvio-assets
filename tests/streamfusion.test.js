@@ -1,6 +1,6 @@
 import { test, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
-import worker, { oublierAvis, lireVfPhoto, avecAvisDuJour, tourneeVfq, joursVffCommuns } from "../worker/index.js";
+import worker, { oublierAvis, lireVfPhoto, avecAvisDuJour, tourneeVfq, tourneeVeille, joursVffCommuns } from "../worker/index.js";
 import { fakeD1 } from "./support/d1.mjs";
 
 let store, appels, env;
@@ -612,4 +612,22 @@ test("jour_d_arrivee_de_la_vff_commun_a_tous_les_centres", async () => {
   const n = env.LIENS.ecritures.length;
   await joursVffCommuns(env, [["movie/tt1", { vf: true, vff: true, vffVu: "2026-11-28", vffDepuis: "2026-11-29" }]]);
   assert.equal(env.LIENS.ecritures.length, n);
+});
+
+// Le jour même de sa sortie, un film vu « sans VF » dans la nuit dit « Aucune date » : la tournée de la veille le relit
+// aussi. L'Homme à la Hotte, le 2 décembre 2026 : avis « non » de 5 h, plafonds pris à midi, jamais relu.
+test("tournee_veille_relit_le_film_sorti_du_jour_sans_vf", async () => {
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.startsWith("https://lumio.test/p/stream/")) {
+      appels.push(u);
+      return Response.json({ streams: [{ name: "[AD⚡️] Lumio", description: "4K • WEB-DL | 🇫🇷 ✓ | 🔎 C411 | 🗂️ Film.2026.MULTi.TRUEFRENCH.2160p.WEB.mkv", url: "https://lumio.test/play/x" }] });
+    }
+    return new Response("{}");
+  };
+  const paris = (n) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(new Date(Date.now() - n * 86400000));
+  const film = (id, n) => ({ id, released: `${paris(n)}T00:00:00.000Z`, description: "📅 Aucune date.\nRésumé" });
+  const e = { ...env, LUMIO_URL: "https://lumio.test/p/manifest.json" };
+  const r = await tourneeVeille(e, async () => ({ metas: [film("tt981", 0), film("tt982", 1), film("tt983", 30)] }));
+  assert.deepEqual(r.vff, ["movie/tt981", "movie/tt982"], "sortis aujourd'hui ou hier ; pas un ancien « Aucune date »");
 });

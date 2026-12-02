@@ -68,7 +68,7 @@ import { routeCpu } from "./cpu.js";
 import { routeReserve, nettoyerReserve } from "./reserve.js";
 import { looksDescriptive, aiTitles, aiMiss, resolveTitles, aiRecap, aiProfile, aiProfiles, aiRenewal, aiEnv, AI_WAIT_MS } from "./ai.js";
 
-const VERSION = "5.68.1";
+const VERSION = "5.68.2";
 // Format des réponses gardées dans le cache Cloudflare (pages de rangées, fiches) : à augmenter seulement quand
 // ce qu'elles contiennent change (champ ajouté, règle d'affichage…). Avec VERSION dans les clés, chaque mise à jour
 // vidait tous les caches d'un coup : pic d'appels TMDB et Gemini. Les réponses de Gemini ont leurs propres clés (ai.js).
@@ -1472,10 +1472,14 @@ export async function tourneeVfq(env, lire) {
  * Les films de « Bientôt dispo » qui sortent demain en France (« 📅 Dispo le 1 déc. ») : relus toutes les heures, même
  * avec un « pas de VF » encore frais. La VFF arrive souvent la veille : Englouti, VFF sortie le 30 novembre 2026,
  * la veille de sa date française, restait « Dispo le 1 déc. » au lieu de « en avance ». Plafond à part (veille).
+ * Aussi ceux sortis aujourd'hui ou hier encore « Aucune date » : L'Homme à la Hotte, le 2 décembre 2026, vu sans VF à
+ * 5 h, plafonds des rangées pris à midi, jamais relu alors que la VFF était là.
  */
 export async function tourneeVeille(env, lire) {
   const demain = `📅 Dispo le ${shortDate(addDays(parisToday(), 1))}`;
-  return tourneeBientot(env, lire, (m) => (m.description || "").startsWith(demain), { budget: "veille", forcer: true });
+  const aujourdhui = parisToday(), hier = addDays(aujourdhui, -1);
+  const sortiSansVf = (m) => /^📅 Aucune date/u.test(m.description || "") && [aujourdhui, hier].includes(String(m.released || "").slice(0, 10));
+  return tourneeBientot(env, lire, (m) => (m.description || "").startsWith(demain) || sortiSansVf(m), { budget: "veille", forcer: true });
 }
 async function tourneeBientot(env, lire, garder, opts) {
   const cles = [];
@@ -2489,7 +2493,9 @@ async function runSearch(env, type, query, page, opts, trace) {
   let classic = [];
   if (descriptive) {
     const quick = await search(query, 1);
-    if ((quick.results || []).some((it) => isExact(query, it) && it.vote_count >= 300)) {
+    // Ou un titre tout neuf, encore peu noté mais dont on parle : « l'homme a la hotte » (le 2 décembre 2026, 19 votes),
+    // pris pour une description à cause d'« homme », était remplacé par les propositions de Gemini.
+    if ((quick.results || []).some((it) => isExact(query, it) && (it.vote_count >= 300 || it.popularity >= 5))) {
       if (trace) trace.ai = { descriptive, why: null, titreConnu: true };
       return classicSearch();
     }
