@@ -68,7 +68,7 @@ import { routeCpu } from "./cpu.js";
 import { routeReserve, nettoyerReserve } from "./reserve.js";
 import { looksDescriptive, aiTitles, aiMiss, resolveTitles, aiRecap, aiProfile, aiProfiles, aiRenewal, aiEnv, AI_WAIT_MS } from "./ai.js";
 
-const VERSION = "5.68.0";
+const VERSION = "5.68.1";
 // Format des réponses gardées dans le cache Cloudflare (pages de rangées, fiches) : à augmenter seulement quand
 // ce qu'elles contiennent change (champ ajouté, règle d'affichage…). Avec VERSION dans les clés, chaque mise à jour
 // vidait tous les caches d'un coup : pic d'appels TMDB et Gemini. Les réponses de Gemini ont leurs propres clés (ai.js).
@@ -866,7 +866,25 @@ async function sourcesVf(env, imdbs, lire = lireVf) {
   // tor : les sources de Torrentio elles-mêmes, gardées sous les avis (un « aucun résultat » de Lumio en compte une)
   if (lire === lireVf) for (const [k, x] of lus) if (x && x.sources > 0) lus.set(k, { ...x, tor: x.sources });
   const vus = await avecAvisPhoto(env, "movie", new Map(ids.map((i) => [i, lus.get("movie/" + i)]).filter(([, x]) => x)), lire);
-  return lire === lireVf ? avecAvisDuJour(env, vus, ids.map((i) => [i, "movie/" + i])) : vus;
+  if (lire !== lireVf) return vus;
+  const avecJour = await avecAvisDuJour(env, vus, ids.map((i) => [i, "movie/" + i]));
+  await jourDeLaVffSure(env, avecJour);
+  return avecJour;
+}
+
+/**
+ * Une VFF que Torrentio prouve lui-même (vff) ne passe jamais par l'avis du jour (avecAvisDuJour la saute) : elle n'avait
+ * donc aucun jour d'arrivée, et AppTV la rangeait au premier jour où il la lisait (Englouti : sortie le 30 novembre au
+ * soir, rangée au 1er décembre). Chacune a maintenant son jour dans vff_jours (le plus ancien vu, le même partout),
+ * écrit une seule fois : lus : Map imdb → lu, complétée de vffVu sur place.
+ */
+async function jourDeLaVffSure(env, lus) {
+  const sans = [...lus].filter(([, lu]) => lu && lu.vf && lu.vff && !lu.vffVu);
+  if (!sans.length) return;
+  const jour = parisToday();
+  const avis = sans.map(([imdb, lu]) => [imdb, { vffVu: jour }]);
+  await joursVffCommuns(env, avis.map(([imdb, a]) => ["movie/" + imdb, a]));
+  for (const [i, [imdb, lu]] of sans.entries()) if (avis[i][1].vffVu) lus.set(imdb, { ...lu, vffVu: avis[i][1].vffVu });
 }
 
 /**
