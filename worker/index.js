@@ -2460,11 +2460,28 @@ function searchWords() {
 }
 
 /**
+ * La recherche (chercher), le titre tapé en entier devant : « dans l'ombre » donnait « Dans l'ombre des Tudors »
+ * d'abord, et un titre peu connu pris pour une description (« un homme en fuite ») disparaissait derrière les
+ * propositions de Gemini. Identique en entier, article compris, à partir de deux mots (« nolan » garde ses films) ;
+ * pas pour un genre ni pour une personne reconnue.
+ */
+async function runSearch(env, type, query, page, opts, trace) {
+  const vus = { titres: [], stats: {} };
+  const trouves = await chercher(env, type, query, page, opts, trace, vus);
+  const q = norm(capQuery(query));
+  if (page !== 1 || q.split(" ").length < 2 || vus.stats.personne || genreQuery(query, type)) return trouves;
+  const identiques = vus.titres.filter((it) => it.poster_path && (it.vote_count > 0 || it.popularity >= 2)
+    && [it.title, it.name, it.original_title, it.original_name].some((t) => t && norm(t) === q));
+  const seen = new Set();
+  return [...identiques, ...trouves].filter((it) => !seen.has(it.id) && seen.add(it.id));
+}
+
+/**
  * Recherche tolérante (sigles, fautes, année, suites, personnes, studios) : voir search.js.
  * Avec GEMINI_API_KEY, l'IA prend le relais pour les descriptions (« le film où… ») et les
  * requêtes que la recherche classique ne reconnaît pas : voir ai.js.
  */
-async function runSearch(env, type, query, page, opts, trace) {
+async function chercher(env, type, query, page, opts, trace, vus) {
   // Une requête très longue est coupée (100 caractères) : pour TMDB, Gemini et la correction des fautes.
   query = capQuery(query);
   const endpoint = `/search/${type === "series" ? "tv" : "movie"}`;
@@ -2493,6 +2510,7 @@ async function runSearch(env, type, query, page, opts, trace) {
   let classic = [];
   if (descriptive) {
     const quick = await search(query, 1);
+    vus.titres.push(...(quick.results || []));
     // Ou un titre tout neuf, encore peu noté mais dont on parle : « l'homme a la hotte » (le 2 décembre 2026, 19 votes),
     // pris pour une description à cause d'« homme », était remplacé par les propositions de Gemini.
     if ((quick.results || []).some((it) => isExact(query, it) && (it.vote_count >= 300 || it.popularity >= 5))) {
@@ -2501,7 +2519,9 @@ async function runSearch(env, type, query, page, opts, trace) {
     }
   } else {
     classic = await classicSearch();
+    vus.titres.push(...classic);
   }
+  vus.stats = stats;
   // Titre connu, personne, saga ou studio : la recherche classique suffit, sans attendre Gemini
   // (s'il est déjà parti, il finit en arrière-plan et remplit son cache).
   const strong = stats.strong || new Set();
