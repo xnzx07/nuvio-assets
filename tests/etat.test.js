@@ -202,5 +202,5 @@ test("l'adresse courte est l'instance principale, pas une copie", async () => {
   const { isCopy, addonId } = await import("../worker/hote.js");
   const url = new URL("https://cataloguefr.pages.dev/manifest.json");
   assert.equal(isCopy(url), false);
-  assert.equal(addonId(url), "com.xnzx07.catalogue-fr");
+  assert.equal(addonId(url), "fr.catalogue");
 });

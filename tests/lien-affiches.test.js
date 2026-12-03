@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DEFAUT_REGLAGES, MEMOIRES, MEMOIRES_PAYSAGE, lireReglages, lireReglagesPaysage, ecrireReglages, lienAffiches, dossierDe, memoireDe, reglagesDuLien } from "../worker/lien-affiches.js";
 
-const DEFAUT_LIEN = "https://affiches.xnzxflix.workers.dev/maison/{type}/{shape}/{id}.jpg";
+const DEFAUT_LIEN = "https://affichesfr.pages.dev/maison/{type}/{shape}/{id}.jpg";
 // L'ancien lien (Vercel, réglages dans s et sp) : encore importable dans la régie.
 const ANCIEN_LIEN = "https://affiches-catalogue-fr.vercel.app/{type}/{shape}/{id}.jpg?imdb={imdb_id?}";
 const lire = (q) => lireReglages(new URLSearchParams(q));
@@ -173,17 +173,17 @@ test("memoires", () => {
 
 // Un dossier par style tout prêt (fichiers statiques) ; un réglage perso a le sien, /perso/<code>[-<code du paysage>]/.
 test("lien_avec_reglages", () => {
-  assert.equal(lienAffiches(MEMOIRES.essentiel), "https://affiches.xnzxflix.workers.dev/essentiel/{type}/{shape}/{id}.jpg");
-  assert.equal(lienAffiches(MEMOIRES.noteSeule), "https://affiches.xnzxflix.workers.dev/note/{type}/{shape}/{id}.jpg");
-  assert.equal(lienAffiches(MEMOIRES.signature, MEMOIRES_PAYSAGE.signature), "https://affiches.xnzxflix.workers.dev/signature/{type}/{shape}/{id}.jpg");
-  assert.equal(lienAffiches(lire("s=1.T0")), "https://affiches.xnzxflix.workers.dev/perso/T0/{type}/{shape}/{id}.jpg");
+  assert.equal(lienAffiches(MEMOIRES.essentiel), "https://affichesfr.pages.dev/essentiel/{type}/{shape}/{id}.jpg");
+  assert.equal(lienAffiches(MEMOIRES.noteSeule), "https://affichesfr.pages.dev/note/{type}/{shape}/{id}.jpg");
+  assert.equal(lienAffiches(MEMOIRES.signature, MEMOIRES_PAYSAGE.signature), "https://affichesfr.pages.dev/signature/{type}/{shape}/{id}.jpg");
+  assert.equal(lienAffiches(lire("s=1.T0")), "https://affichesfr.pages.dev/perso/T0/{type}/{shape}/{id}.jpg");
   // Paysage à part : son code après un tiret ; portrait par défaut : « 0 ».
-  assert.equal(lienAffiches(lire("s=1.T0"), lire("s=1.S0T0G0A0")), "https://affiches.xnzxflix.workers.dev/perso/T0-S0T0G0A0/{type}/{shape}/{id}.jpg");
-  assert.equal(lienAffiches(DEFAUT_REGLAGES, lire("s=1.T0")), "https://affiches.xnzxflix.workers.dev/perso/0-T0/{type}/{shape}/{id}.jpg");
+  assert.equal(lienAffiches(lire("s=1.T0"), lire("s=1.S0T0G0A0")), "https://affichesfr.pages.dev/perso/T0-S0T0G0A0/{type}/{shape}/{id}.jpg");
+  assert.equal(lienAffiches(DEFAUT_REGLAGES, lire("s=1.T0")), "https://affichesfr.pages.dev/perso/0-T0/{type}/{shape}/{id}.jpg");
   // Paysage identique au portrait : pas de tiret.
-  assert.equal(lienAffiches(lire("s=1.T0"), lire("s=1.T0")), "https://affiches.xnzxflix.workers.dev/perso/T0/{type}/{shape}/{id}.jpg");
+  assert.equal(lienAffiches(lire("s=1.T0"), lire("s=1.T0")), "https://affichesfr.pages.dev/perso/T0/{type}/{shape}/{id}.jpg");
   // Tout éteint (l'ancien style « Nue », plus dans la régie) : un réglage perso comme un autre.
-  assert.equal(lienAffiches(MEMOIRES.nue), "https://affiches.xnzxflix.workers.dev/perso/S0T0Q0L0B0/{type}/{shape}/{id}.jpg");
+  assert.equal(lienAffiches(MEMOIRES.nue), "https://affichesfr.pages.dev/perso/S0T0Q0L0B0/{type}/{shape}/{id}.jpg");
 });
 
 // Un lien perso collé dans la régie redonne ses réglages.

@@ -131,7 +131,8 @@ export const LOGO_V = 2;
 // Le lien à coller dans Nuvio, Paramètres → Disposition → Custom Poster Source : les affiches maison en fichiers
 // statiques (Worker « affiches » de Cloudflare), style « maison » ; un autre style tout prêt a son propre dossier.
 export const AFFICHES_STATIQUES = "https://affiches.xnzxflix.workers.dev";
-export const POSTER_URL = AFFICHES_STATIQUES + "/maison/{type}/{shape}/{id}.jpg";
+// Donné par l'adresse neutre (relais-affiches/), qui renvoie vers ces fichiers.
+export const POSTER_URL = "https://affichesfr.pages.dev/maison/{type}/{shape}/{id}.jpg";
 // Les réglages de la régie (salle 2) et leur écriture dans ce lien : worker/lien-affiches.js.
 
 

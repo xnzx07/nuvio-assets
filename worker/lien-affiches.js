@@ -212,7 +212,7 @@ export function creerLienAffiches() {
   });
   // Les affiches sont servies en fichiers tout faits (Worker « affiches » de Cloudflare), un dossier par style tout prêt ;
   // un réglage perso a le sien, /perso/<code>/ (dessiné à la demande par le serveur des affiches).
-  const STATIQUES = "https://affiches.xnzxflix.workers.dev";
+  const STATIQUES = "https://affichesfr.pages.dev";
   const DOSSIERS = Object.freeze({ maison: "maison", essentiel: "essentiel", noteSeule: "note", cine: "cine", postersPlus: "postersplus", plateforme: "plateforme", signature: "signature" });
 
   /** Valeur canonique du paramètre s (sans « 1. ») ; "" quand tout est par défaut. */

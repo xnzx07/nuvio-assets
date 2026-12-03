@@ -18,7 +18,7 @@ const salle2 = () => {
 
 // Le lien à coller dans Nuvio (Custom Poster Source) : sans réglage, le même pour tout le monde, à l'octet près.
 test("lien_par_defaut_inchange", () => {
-  assert.equal(POSTER_URL, "https://affiches.xnzxflix.workers.dev/maison/{type}/{shape}/{id}.jpg");
+  assert.equal(POSTER_URL, "https://affichesfr.pages.dev/maison/{type}/{shape}/{id}.jpg");
   assert.equal(lienAffiches(DEFAUT_REGLAGES), POSTER_URL);
 });
 

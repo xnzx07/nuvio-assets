@@ -1,0 +1,7 @@
+# Adresse neutre des affiches, https://affichesfr.pages.dev : seulement une redirection vers le Worker « affiches »
+# (public/_redirects), sans code, donc hors des 100 000 requêtes par jour. Publication, depuis ce dossier :
+#   npx wrangler pages project create affichesfr --production-branch main   (une seule fois)
+#   npx wrangler pages deploy --branch main
+name = "affichesfr"
+pages_build_output_dir = "public"
+compatibility_date = "2026-10-01"
