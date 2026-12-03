@@ -11,14 +11,14 @@ const navigateur = (origin, garde, hash = "", referrer = "") => {
   return w;
 };
 
-test("transfert : les réglages passent, sans écraser, et seulement depuis l'ancienne adresse", () => {
+test("transfert : les réglages passent (les clés des liens fixes réunies), seulement depuis l'ancienne adresse", () => {
   const vieux = navigateur(A, { "liens-fixes": "{\"f\":\"m\"}", theme: "a" });
   transferer(A, N, vieux);
   const hash = vieux.vers.slice(vieux.vers.indexOf("#"));
-  const neuf = navigateur(N, { theme: "b" }, hash, A + "/");
+  const neuf = navigateur(N, { theme: "b", "liens-fixes": "{\"g\":\"n\"}" }, hash, A + "/");
   transferer(A, N, neuf);
-  assert.equal(neuf.localStorage.getItem("liens-fixes"), "{\"f\":\"m\"}");
-  assert.equal(neuf.localStorage.getItem("theme"), "b");
+  assert.deepEqual(JSON.parse(neuf.localStorage.getItem("liens-fixes")), { g: "n", f: "m" });
+  assert.equal(neuf.localStorage.getItem("theme"), "a");
   assert.equal(neuf.vers, N + "/configure");
   const piege = navigateur(N, {}, hash, "https://pirate.test/");
   transferer(A, N, piege);
