@@ -2,9 +2,18 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fichiers } from "../relais/construire.mjs";
 
-test("relais : catalogues et fiches renvoyés sans lancer le relais, rien pendant une panne", () => {
+test("relais : catalogues et fiches renvoyés sans lancer le relais, images seules pendant une panne", () => {
   const f = fichiers({ actif: true });
   assert.match(f._redirects, /^\/:cfg\/catalog\/\* https:\/\/\S+\/:cfg\/catalog\/:splat 307$/m);
-  assert.deepEqual(JSON.parse(f["_routes.json"]).exclude, ["/catalog/*", "/*/catalog/*", "/meta/*", "/*/meta/*"]);
-  assert.deepEqual(fichiers({ actif: true, coupe: true }), {});
+  assert.deepEqual(JSON.parse(f["_routes.json"]).exclude, ["/img/*", "/catalog/*", "/*/catalog/*", "/meta/*", "/*/meta/*"]);
+  const coupe = fichiers({ actif: true, coupe: true });
+  assert.doesNotMatch(coupe._redirects, / 307/);
+  assert.match(coupe._redirects, /^\/img\/main\/\* /);
+});
+
+test("images : réécrites sur l'adresse courte seulement", async () => {
+  const { images } = await import("../worker/hote.js");
+  const data = [{ a: "https://raw.githubusercontent.com/xnzx07/nuvio-assets/tuiles-vivantes/x.gif" }];
+  assert.equal(images(data, new URL("https://cataloguefr.pages.dev/collections.json"))[0].a, "https://cataloguefr.pages.dev/img/tuiles-vivantes/x.gif");
+  assert.equal(images(data, new URL("https://nuvio-assets.xnzxflix.workers.dev/collections.json")), data);
 });

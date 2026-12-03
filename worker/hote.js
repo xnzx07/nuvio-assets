@@ -10,14 +10,20 @@ import { hex, sha256 as sha } from "./outils-serveur.js";
 
 export const SOURCE_HOST = "nuvio-assets.xnzxflix.workers.dev";
 // Adresses de l'instance principale : l'ancienne (liens déjà installés) et la courte (relais/).
-export const OFFICIELS = [SOURCE_HOST, "cataloguefr.pages.dev"];
+export const COURTE = "cataloguefr.pages.dev";
+export const OFFICIELS = [SOURCE_HOST, COURTE];
+
+// Sur l'adresse courte, les images du dépôt passent par elle (/img/<branche>/…, redirigées par relais/construire.mjs) :
+// ce que Nuvio garde ne dépend plus du nom du compte GitHub.
+const IMAGES = /https:[/][/]raw[.]githubusercontent[.]com[/]xnzx07[/]nuvio-assets[/](main|tuiles-vivantes)[/]/g;
+export const images = (data, url) => (url.hostname === COURTE ? JSON.parse(JSON.stringify(data).replace(IMAGES, `${url.origin}/img/$1/`)) : data);
 const ADDON_ID = "com.xnzx07.catalogue-fr";
 
 /** La requête arrive-t-elle sur une copie (et pas sur l'instance principale) ? */
 export const isCopy = (url) => !OFFICIELS.includes(url.hostname);
 
 /** Identifiant de l'addon dans Nuvio : celui de la source, « …perso » sur une copie. */
-export const addonId = (url) => (isCopy(url) ? `${ADDON_ID}.perso` : ADDON_ID);
+export const addonId = (url) => (isCopy(url) ? `${ADDON_ID}.perso` : url.hostname === COURTE ? "fr.catalogue" : ADDON_ID);
 
 // ---------- dernière version publiée sur le dépôt ----------
 const REPO = "xnzx07/nuvio-assets";
