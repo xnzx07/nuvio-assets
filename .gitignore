@@ -14,3 +14,7 @@ docs/superpowers/
 .intros/
 .vercel
 .addon-wrangler/
+# Écrits par relais/construire.mjs
+relais/public/_redirects
+relais/public/_headers
+relais/public/_routes.json

@@ -2,6 +2,7 @@
 # (liaison de service). L'ancienne adresse workers.dev continue de marcher. La nouvelle est déclarée dans
 # worker/hote.js (OFFICIELS). Publication, depuis ce dossier :
 #   npx wrangler pages project create cataloguefr --production-branch main   (une seule fois)
+#   node construire.mjs   (avant chaque publication : catalogues et fiches au serveur Oracle)
 #   npx wrangler pages deploy
 name = "cataloguefr"
 pages_build_output_dir = "public"
