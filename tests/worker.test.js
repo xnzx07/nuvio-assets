@@ -308,6 +308,8 @@ test("bande_annonce_vf_du_fichier", async () => {
   };
   const m = (await (await get("/meta/movie/tmdb:7401.json")).json()).meta;
   assert.deepEqual(m.trailers.map((t) => t.ytId), ["abcdefghijk", "vo_trailer1"]);
+  // Nuvio mobile ne suit pas l'ordre : il prend la « Trailer » officielle, sinon le dernier nom de l'alphabet.
+  assert.deepEqual(m.trailers.map((t) => [t.type, !!t.official]), [["Trailer", true], ["Trailer", false]]);
   const { metas } = await (await get(`/${seg({ x: [{ n: "Films", t: 0 }] })}/catalog/movie/perso-0.json`)).json();
   assert.equal(metas[0].trailers[0].ytId, "abcdefghijk");
   assert.ok(!calls.some((u) => /allocine\.fr|youtube\.com\/results|query\.wikidata\.org/.test(u)));

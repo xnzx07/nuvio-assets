@@ -70,7 +70,7 @@ import { routeCpu } from "./cpu.js";
 import { routeReserve, nettoyerReserve } from "./reserve.js";
 import { looksDescriptive, aiTitles, aiMiss, resolveTitles, aiRecap, aiProfile, aiProfiles, aiRenewal, aiEnv, AI_WAIT_MS } from "./ai.js";
 
-const VERSION = "5.69.2";
+const VERSION = "5.69.3";
 // Format des réponses gardées dans le cache Cloudflare (pages de rangées, fiches) : à augmenter seulement quand
 // ce qu'elles contiennent change (champ ajouté, règle d'affichage…). Avec VERSION dans les clés, chaque mise à jour
 // vidait tous les caches d'un coup : pic d'appels TMDB et Gemini. Les réponses de Gemini ont leurs propres clés (ai.js).
@@ -2878,6 +2878,13 @@ function catalogTrailers(trailers, vf) {
   return list.length ? { trailers: list, trailerStreams: list.map((t) => ({ ytId: t.ytId })) } : {};
 }
 
+/**
+ * Nuvio mobile (Android et iPhone) ne suit pas l'ordre de la liste (HeroTrailerSelector.kt) : « Trailer » officielle
+ * d'abord, puis date, taille, et enfin le nom, le dernier de l'alphabet. « Official Trailer » (VO) passait ainsi devant
+ * la VF (Madden). Seule la première, celle de la télé, est marquée officielle.
+ */
+const premiereOfficielle = (list) => list.map((t, i) => (i ? t : { ...t, type: "Trailer", official: true }));
+
 const person = (p) => ({ name: p.name, character: p.character || p.job || undefined, photo: p.profile_path ? `${IMG}w185${p.profile_path}` : undefined, tmdbId: p.id });
 
 async function meta(env, kind, id, cfg, today, ctx, opts = {}) {
@@ -3135,6 +3142,7 @@ async function meta(env, kind, id, cfg, today, ctx, opts = {}) {
       m.trailerStreams = list.map((t) => ({ ytId: t.ytId }));
     }
   }
+  m.trailers = premiereOfficielle(m.trailers);
   return m;
 }
 
