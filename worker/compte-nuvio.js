@@ -43,6 +43,25 @@ export function fusionAddons(distants, lien, origine, sources = [], jumelles = [
   return liste.map((a, n) => ({ url: a.url, sort_order: n, enabled: a.enabled !== false, ...(a.name ? { name: a.name } : {}) }));
 }
 
+/**
+ * Passage à l'adresse courte : ce que le compte Nuvio contient déjà, gardé tel quel (ordre, lignes masquées ou
+ * renommées, collections retouchées, réglages), seules les anciennes adresses et l'ancien identifiant remplacés.
+ * `paires` : [[ancien, nouveau]…]. null si rien à changer (on n'écrit alors rien).
+ */
+export function migrer(valeur, paires) {
+  const avant = JSON.stringify(valeur === undefined ? null : valeur);
+  const apres = paires.reduce((t, [a, b]) => t.split(a).join(b), avant);
+  return apres === avant ? null : JSON.parse(apres);
+}
+
+/** Les remplacements de la bascule. */
+export function pairesBascule() {
+  const vieux = "https://nuvio-assets.xnzxflix.workers.dev", neuf = "https://cataloguefr.pages.dev";
+  const images = "https://raw.githubusercontent.com/xnzx07/nuvio-assets/";
+  return [[vieux, neuf], ["com.xnzx07.catalogue-fr", "fr.catalogue"], ["https://affiches.xnzxflix.workers.dev/", "https://affichesfr.pages.dev/"],
+    ...["main", "tuiles-vivantes", "tuiles-optionnelles"].map((b) => [images + b + "/", neuf + "/img/" + b + "/"])];
+}
+
 /** Un lien d'addon collé (https:// ou stremio://, avec ou sans « /manifest.json ») → son manifest en https, ou "". */
 export function lienSource(brut) {
   const t = String(brut || "").trim().replace(/^stremio:[/][/]/i, "https://");
@@ -331,6 +350,13 @@ details.liens .dedans { display: grid; gap: 12px; padding: 0 14px 14px; }
     <button type="button" class="discret" id="annuler">Annuler</button>
   </section>
 
+  <section class="bloc" id="b-bascule" aria-label="Nouvelle adresse" hidden>
+    <h2>Passe à la nouvelle adresse</h2>
+    <p class="aide">Ton compte utilise encore l'ancienne. Tout est gardé tel quel (addons, collections, accueil, affiches, profils) : seules les adresses changent.</p>
+    <button type="button" class="principal" id="basculer">Passer à la nouvelle adresse</button>
+    <button type="button" class="principal" id="recuperer" hidden>Récupérer aussi mes réglages du site</button>
+  </section>
+
   <section class="bloc" id="b-compte" aria-labelledby="t-compte" hidden>
     <div class="compte-tete">
       <h2 id="t-compte" tabindex="-1">Que veux-tu envoyer ?</h2>
@@ -401,6 +427,9 @@ var __name = function (f) { return f; };
   const fusionAcc = ${fusionAccueil.toString()};
   const JUMELLES = ${JSON.stringify(OFFICIELS.map((h) => [..."https://" + h].reverse().join("")))}.map((a) => [...a].reverse().join(""));
   const fusionAddons = ${fusionAddons.toString()};
+  const migrer = ${migrer.toString()};
+  // Les remplacements, écrits à l'envers : la page n'affiche pas les anciens noms.
+  const PAIRES = ${JSON.stringify([...JSON.stringify(pairesBascule())].reverse().join(""))};
   const lienSource = ${lienSource.toString()};
   const avecAffiches = ${avecAffiches.toString()};
   const avecAffichesAppli = ${avecAffichesAppli.toString()};
@@ -448,7 +477,7 @@ var __name = function (f) { return f; };
     if (!lien.trim()) throw new Error("colle le lien d'addon de ton billet dans « Tes liens ».");
     let u; try { u = new URL(lien.trim()); } catch (e) { throw new Error("ce lien d'addon n'est pas une adresse (il commence par " + location.origin + ")."); }
     if (u.origin !== location.origin && !(JUMELLES.includes(location.origin) && JUMELLES.includes(u.origin))) throw new Error("ce n'est pas un lien d'addon de ce site.");
-    return u.origin + u.pathname.replace(/[/](manifest[.]json|configure)?$/, "");
+    return location.origin + u.pathname.replace(/[/](manifest[.]json|configure)?$/, "");
   };
 
   // Le serveur de Nuvio, tel qu'il se décrit lui-même (adresse et clé publique).
@@ -485,7 +514,7 @@ var __name = function (f) { return f; };
   // Une étape à la fois ; le fil du haut suit, et le focus va au titre quand c'est un clic qui fait avancer.
   let minuteur = null;
   const montrer = (quoi, focus) => {
-    $("b-connexion").hidden = quoi !== "connexion"; $("b-code").hidden = quoi !== "code"; $("b-compte").hidden = quoi !== "compte"; $("b-export").hidden = quoi !== "compte";
+    $("b-connexion").hidden = quoi !== "connexion"; $("b-code").hidden = quoi !== "code"; $("b-compte").hidden = quoi !== "compte"; $("b-export").hidden = quoi !== "compte"; if (quoi !== "compte") $("b-bascule").hidden = true;
     const dedans = quoi === "compte";
     $("p1").className = dedans ? "fait" : "en-cours"; $("p2").className = dedans ? "en-cours" : ""; $("p3").className = "";
     if (quoi !== "code") { clearInterval(minuteur); clearTimeout(attente); }
@@ -557,10 +586,60 @@ var __name = function (f) { return f; };
       sel.append(o);
     }
   };
+  // Passage à l'adresse courte, pour chaque profil : tout est relu dans le compte et renvoyé tel quel, adresses changées.
+  const paires = () => JSON.parse([...PAIRES].reverse().join(""));
+  const lireAddons = (n) => appelCompte("/rest/v1/addons?select=url,name,enabled,sort_order&profile_id=eq." + n + "&order=sort_order.asc");
+  const numeros = () => (profilsNuvio.length ? profilsNuvio.map((x) => x.profile_index) : [1]);
+  const proposer = async () => {
+    if (location.origin !== JUMELLES[1]) return;
+    for (const n of numeros()) {
+      const a = await lireAddons(n);
+      if (Array.isArray(a) && a.some((x) => String(x.url).startsWith(JUMELLES[0] + "/"))) { $("b-bascule").hidden = false; return; }
+    }
+  };
+  const basculer = async () => {
+    const P = paires();
+    if (!memo.client) { memo.client = "site-" + hasard(); garder(memo); }
+    const addons = [];
+    for (const n of numeros()) {
+      const a = await lireAddons(n);
+      if (Array.isArray(a) && a.length) addons.push([n, a]);
+    }
+    // Les nouveaux liens répondent tous avant qu'on écrive quoi que ce soit.
+    for (const [, a] of addons) for (const x of a) if (String(x.url).startsWith(JUMELLES[0] + "/")) await lireJson(migrer(x.url, P));
+    for (const [n, a] of addons) {
+      const neufs = migrer(a, P);
+      if (neufs) await rpc("sync_push_addons", { p_addons: neufs, p_profile_id: n, p_origin_client_id: memo.client });
+    }
+    for (const n of numeros()) {
+      const c = await rpc("sync_pull_collections", { p_profile_id: n });
+      const coll = migrer(Array.isArray(c) && c[0] && c[0].collections_json, P);
+      if (coll) await rpc("sync_push_collections", { p_profile_id: n, p_collections_json: coll, p_origin_client_id: memo.client });
+      const h = await rpc("sync_pull_home_catalog_settings", { p_profile_id: n, p_platform: "home_catalog_shared" });
+      const accueil = migrer(Array.isArray(h) && h[0] && h[0].settings_json, P);
+      if (accueil) await rpc("sync_push_home_catalog_settings", { p_profile_id: n, p_settings_json: accueil, p_platform: "home_catalog_shared", p_origin_client_id: memo.client });
+      for (const plateforme of ["tv", "desktop", "mobile"]) {
+        const d = await rpc("sync_pull_profile_settings_blob", { p_profile_id: n, p_platform: plateforme });
+        const reglages = migrer(Array.isArray(d) && d[0] && d[0].settings_json, P);
+        if (reglages) await rpc("sync_push_profile_settings_blob", { p_profile_id: n, p_settings_json: reglages, p_platform: plateforme, p_origin_client_id: memo.client });
+      }
+    }
+  };
+  $("basculer").addEventListener("click", async () => {
+    const b = $("basculer"); b.disabled = true; etat("Passage à la nouvelle adresse…");
+    try {
+      await basculer();
+      etat("C'est fait : ouvre Nuvio, tout est à la nouvelle adresse.");
+      b.hidden = true; $("recuperer").hidden = false;
+    } catch (e) { etat("Pas terminé : " + e.message + " Rien n'est perdu, recommence.", true); b.disabled = false; }
+  });
+  // Ce que le navigateur a gardé sur l'ancien site (réglages, clés des liens fixes, profils) : voir /transfert.
+  $("recuperer").addEventListener("click", () => { location.href = JUMELLES[0] + "/transfert"; });
+
   const connecte = async (focus) => {
     const mail = courriel(), qui = $("qui"); qui.textContent = "";
     const b = document.createElement("b"); b.textContent = "Connecté"; qui.append(b, mail ? " · " + mail : " à ton compte Nuvio");
-    montrer("compte", focus); etat(""); await profils();
+    montrer("compte", focus); etat(""); await profils(); await proposer().catch(() => {});
   };
 
   // Connexion « comme une TV » : un code, approuvé par la personne sur nuvio.tv/link.

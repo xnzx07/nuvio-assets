@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
-import { fusionCollections, fusionAddons, lienSource, avecAffiches, avecAffichesAppli, compteNuvioPage, associerProfils } from "../worker/compte-nuvio.js";
+import { fusionCollections, fusionAddons, lienSource, avecAffiches, avecAffichesAppli, compteNuvioPage, associerProfils, migrer, pairesBascule } from "../worker/compte-nuvio.js";
 
 test("fusion_garde_les_collections_perso", () => {
   // Nuvio remplace toute sa liste par celle du compte : celles de la personne restent, les nôtres sont remplacées.
@@ -202,4 +202,41 @@ test("les deux adresses du site : l'ancien addon est remplacé, pas doublé", ()
   const ancienne = "https://nuvio-assets.xnzxflix.workers.dev", courte = "https://cataloguefr.pages.dev";
   const liste = fusionAddons([{ url: ancienne + "/manifest.json", sort_order: 0 }], courte + "/manifest.json", courte, [], [ancienne, courte]);
   assert.deepEqual(liste.map((a) => a.url), [courte + "/manifest.json"]);
+});
+
+test("bascule : tout est gardé, seules les adresses et l'identifiant changent", async () => {
+  const avant = "https://nuvio-assets.xnzxflix.workers.dev", ici = "https://cataloguefr.pages.dev";
+  const accueil = { items: [{ addon_id: "com.xnzx07.catalogue-fr", catalog_id: "x", enabled: false, custom_title: "À moi" }] };
+  assert.deepEqual(migrer(accueil, pairesBascule()), { items: [{ addon_id: "fr.catalogue", catalog_id: "x", enabled: false, custom_title: "À moi" }] });
+  assert.equal(migrer({ a: "autre" }, pairesBascule()), null);
+
+  const html = compteNuvioPage({ origin: ici });
+  assert.ok(!html.includes("xnzx"));
+  const js = /<script>([\s\S]*?)<\/script>/.exec(html)[1].replace("(() => {", "(() => { __name(() => {}, \"essai\");");
+  const els = {}, clics = {}, envois = {};
+  const el = (id) => els[id] || (els[id] = { id, value: "", hidden: false, textContent: "", className: "", checked: true, dataset: {}, append() {}, focus() {}, scrollIntoView() {},
+    addEventListener(t, f) { if (t === "click") clics[id] = f; } });
+  const repond = (d) => Promise.resolve({ ok: true, status: 200, text: async () => JSON.stringify(d), json: async () => d });
+  const fetch = (u, o) => {
+    const a = String(u);
+    if (a.includes("well-known")) return repond({ backend_url: "https://n.test", publishable_key: "k" });
+    if (a.includes("sync_push_")) { envois[a.split("/").pop()] = JSON.parse(o.body); return repond(null); }
+    if (a.includes("/rest/v1/addons")) return repond([{ url: avant + "/fAbc/manifest.json", name: "Mon nom", enabled: true, sort_order: 0 }]);
+    if (a.includes("pull_collections")) return repond([{ collections_json: [{ id: "g", folders: [{ coverImageUrl: "https://raw.githubusercontent.com/xnzx07/nuvio-assets/main/a.png" }] }] }]);
+    if (a.includes("pull_home")) return repond([{ settings_json: accueil }]);
+    if (a.includes("settings_blob")) return repond([]);
+    if (a.includes("pull_profiles")) return repond([{ profile_index: 1, name: "Moi" }]);
+    return repond({ id: "fr.catalogue" });
+  };
+  vm.runInNewContext(js, { document: { getElementById: el, createElement: () => el(String(Math.random())), querySelectorAll: () => [] },
+    location: { hash: "", origin: ici }, localStorage: { getItem: (k) => (/nuvio/i.test(k) ? JSON.stringify({ acces: "a.b.c", renouv: "r" }) : null), setItem() {} },
+    URLSearchParams, URL, fetch, atob, matchMedia: () => ({ matches: true }), setTimeout, clearTimeout, clearInterval, crypto: globalThis.crypto });
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(els["b-bascule"].hidden, false);
+  await clics.basculer();
+  assert.equal(envois.sync_push_addons.p_addons[0].url, ici + "/fAbc/manifest.json");
+  assert.equal(envois.sync_push_addons.p_addons[0].name, "Mon nom");
+  assert.equal(envois.sync_push_collections.p_collections_json[0].folders[0].coverImageUrl, ici + "/img/main/a.png");
+  assert.equal(envois.sync_push_home_catalog_settings.p_settings_json.items[0].addon_id, "fr.catalogue");
+  assert.equal(envois.sync_push_profile_settings_blob, undefined);
 });
