@@ -56,7 +56,7 @@ import { smartSearch, prepareWords, isExact, norm, capQuery, genreQuery, filmogr
 import { imdbRating, notesImdb } from "./ratings.js";
 import { ROWS as FAC_ROWS, facultativeCatalogs, laureats, SAGA_IDS, SAGA_CATALOGS, sagaCatalog, inReleaseOrder } from "./facultatives.js";
 import { transfertPage } from "./transfert.js";
-import { isCopy, addonId, hostRoute, hasAlerts, pendingUpdate, updateInfo, updateCard, same, UPDATE_CATALOG, images, imagesTexte, COURTE } from "./hote.js";
+import { isCopy, addonId, hostRoute, hasAlerts, pendingUpdate, updateInfo, updateCard, same, UPDATE_CATALOG, images, imagesTexte, COURTE, SOURCE_HOST, ADRESSE_CATALOG, adresseCard, annonceAdresse } from "./hote.js";
 import { SEANCE_ID, carteSeance, rechercheSeance, routeSeance } from "./seance.js";
 import { routeDiagnostic } from "./diagnostic.js";
 import { isFixedId, readFixed, fixedRoute, fixedAvailable, noteLecture } from "./fixe.js";
@@ -69,7 +69,7 @@ import { routeCpu } from "./cpu.js";
 import { routeReserve, nettoyerReserve } from "./reserve.js";
 import { looksDescriptive, aiTitles, aiMiss, resolveTitles, aiRecap, aiProfile, aiProfiles, aiRenewal, aiEnv, AI_WAIT_MS } from "./ai.js";
 
-const VERSION = "5.68.8";
+const VERSION = "5.69.0";
 // Format des réponses gardées dans le cache Cloudflare (pages de rangées, fiches) : à augmenter seulement quand
 // ce qu'elles contiennent change (champ ajouté, règle d'affichage…). Avec VERSION dans les clés, chaque mise à jour
 // vidait tous les caches d'un coup : pic d'appels TMDB et Gemini. Les réponses de Gemini ont leurs propres clés (ai.js).
@@ -273,7 +273,7 @@ function discoverDefs(today) {
   return defs;
 }
 
-function manifest(today, cfg, url, alerts) {
+function manifest(today, cfg, url, alerts, annonce = false) {
   const paging = { name: "skip" };
   const discover = discoverDefs(today).filter((d) => cfg.d.includes(d.id)).map((d) => {
     const labels = d.options.map((o) => o.label);
@@ -294,13 +294,13 @@ function manifest(today, cfg, url, alerts) {
     name: cfg.n,
     description: "Rangées d'accueil, Découvrir et saison en cours, en français, en direct depuis TMDB.",
     logo: images(`${ASSETS}/logo/addon.png?v=${LOGO_V}`, url),
-    resources: ["catalog", { name: "meta", types: ["movie", "series"], idPrefixes: ["tt", "tmdb:", "catfr-", ...(alerts ? ["maj:"] : [])] }],
+    resources: ["catalog", { name: "meta", types: ["movie", "series"], idPrefixes: ["tt", "tmdb:", "catfr-", ...(alerts ? ["maj:"] : []), ...(annonce ? ["adresse:"] : [])] }],
     types: ["movie", "series"],
     idPrefixes: ["tt", "tmdb:"],
     // Recherche : deux catalogues « Films » et « Séries » (titres en français), à la place
     // des « TMDB Search » de Discover Plus dont le nom ne se change pas.
     // Lien de l'hébergeur d'une copie : la rangée « Mise à jour » en tête (vide, donc masquée, sans mise à jour).
-    catalogs: [...(alerts ? [UPDATE_CATALOG] : []), ...discover, ...home, ...sagaCatalog(cfg, PAGE), ...facultativeCatalogs(cfg, PAGE), ...topCatalogs(cfg, PAGE), ...SEARCH.map((c) => ({
+    catalogs: [...(annonce ? [ADRESSE_CATALOG] : []), ...(alerts ? [UPDATE_CATALOG] : []), ...discover, ...home, ...sagaCatalog(cfg, PAGE), ...facultativeCatalogs(cfg, PAGE), ...topCatalogs(cfg, PAGE), ...SEARCH.map((c) => ({
       type: c.type, id: c.id, name: c.name, showInHome: false,
       extra: [{ name: "search", isRequired: true }, paging], extraRequired: ["search"], extraSupported: ["search", "skip"],
     }))],
@@ -3701,7 +3701,7 @@ const app = {
     // Styles et scripts communs aux pages du site, gardés en cache par le navigateur (voir statique.js).
     if (path.startsWith("/statique/")) return statique(path.slice(10), url.searchParams.get("v")) || new Response("introuvable", { status: 404 });
     if (path === "/manifest.json") {
-      const res = json(manifest(today, cfg, url, await hasAlerts(env, url, cfg)), CACHE_CLIENT_S);
+      const res = json(manifest(today, cfg, url, await hasAlerts(env, url, cfg), annonceAdresse(request, url)), CACHE_CLIENT_S);
       // Lien fixe : même adresse, nouveaux réglages. « Actualiser les addons » dans Nuvio doit relire le manifest
       // à chaque fois, jamais le ressortir d'un cache. Un lien habituel change d'adresse avec ses réglages : 5 min.
       if (fixedId) res.headers.set("Cache-Control", "no-cache, max-age=0, must-revalidate");
@@ -3908,6 +3908,7 @@ const app = {
       const info = (await hasAlerts(env, url, cfg)) ? await updateInfo(VERSION) : null;
       return new Response(JSON.stringify({ meta: info ? updateCard(info, env, url.origin) : null }), { headers: { ...HEADERS, "Cache-Control": "no-store" } });
     }
+    if (mm && /^adresse(:|%3A)/i.test(mm[2])) return json({ meta: adresseCard() }, 3600);   // fiche « Nouvelle adresse »
     if (mm && mm[2] === SEANCE_ID) return json({ meta: carteSeance(url.origin, mm[1]) }, 3600);   // carte du mot de passe de la séance
     if (mm && decode(mm[2]) === null) return json({ meta: null }, 600);
     if (mm) {
@@ -3937,6 +3938,8 @@ const app = {
       const info = (await hasAlerts(env, url, cfg)) ? await pendingUpdate(env, VERSION) : null;
       return new Response(JSON.stringify({ metas: info ? [updateCard(info, env, url.origin)] : [] }), { headers: { ...HEADERS, "Cache-Control": "no-store" } });
     }
+
+    if (type === "movie" && id === ADRESSE_CATALOG.id) return json({ metas: [adresseCard()] }, 3600);
 
     // Cache de la réponse complète (une page de catalogue) pendant quelques heures.
     // La clé ne dépend que de ce qui change le contenu (pas du nom ni de l'ordre choisis).

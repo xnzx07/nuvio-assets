@@ -204,3 +204,16 @@ test("l'adresse courte est l'instance principale, pas une copie", async () => {
   assert.equal(isCopy(url), false);
   assert.equal(addonId(url), "fr.catalogue");
 });
+
+test("rangée « Nouvelle adresse » : déclarée à l'ancienne adresse seulement", async () => {
+  const { SOURCE_HOST } = await import("../worker/hote.js");
+  const lit = async (u) => (await worker.fetch(new Request(u), { TMDB_API_KEY: "x" }, { waitUntil() {} })).json();
+  const ids = async (h) => (await lit(`https://${h}/manifest.json?essai-adresse`)).catalogs.map((c) => c.id);
+  assert.equal((await ids(SOURCE_HOST))[0], "nouvelle-adresse");
+  const kalyo = await (await worker.fetch(new Request(`https://${SOURCE_HOST}/manifest.json?essai-adresse`, { headers: { origin: "https://kalyo.pages.dev" } }), { TMDB_API_KEY: "x" }, { waitUntil() {} })).json();
+  assert.ok(!kalyo.catalogs.some((c) => c.id === "nouvelle-adresse"));
+  assert.ok(!(await lit(`https://${SOURCE_HOST}/manifest.json`)).catalogs.some((c) => c.id === "nouvelle-adresse"));
+  assert.ok(!(await ids("cataloguefr.pages.dev")).includes("nouvelle-adresse"));
+  assert.equal((await lit(`https://${SOURCE_HOST}/catalog/movie/nouvelle-adresse.json`)).metas.length, 1);
+  assert.equal((await lit(`https://${SOURCE_HOST}/meta/movie/adresse%3Anouvelle.json`)).meta.id, "adresse:nouvelle");
+});

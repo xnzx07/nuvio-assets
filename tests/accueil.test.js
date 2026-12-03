@@ -33,7 +33,7 @@ beforeEach(() => {
     { headers: { "Content-Type": "application/json" } });
 });
 const get = async (path) => (await worker.fetch(new Request(`${SOURCE}${path}`), env, ctx)).json();
-const rangees = async (cfg) => (await get(`/${seg(cfg)}/manifest.json`)).catalogs.filter((c) => c.showInHome).map((c) => ({ type: c.type, id: c.id }));
+const rangees = async (cfg) => (await get(`/${seg(cfg)}/manifest.json`)).catalogs.filter((c) => c.showInHome && c.id !== "nouvelle-adresse").map((c) => ({ type: c.type, id: c.id }));
 
 test("lien_place_des_collections", () => {
   const cfg = decodeConfig(seg({ ac: [[pos("sagas"), 2], [pos("genres"), 0], [999, 1], [pos("envies"), -3], "x"] }), rows, []);

@@ -298,6 +298,27 @@ export async function hostRoute(request, env, url, path, current) {
   return reply({ error: "introuvable" }, 404);
 }
 
+// ---------- rangée « Nouvelle adresse » ----------
+// Déclarée seulement à l'ancienne adresse (manifest) : qui est passé à la courte ne la voit plus.
+export const ADRESSE_CATALOG = { type: "movie", id: "nouvelle-adresse", name: "Nouvelle adresse", showInHome: true, extra: [], extraSupported: [] };
+// false : à l'essai, visible seulement avec « manifest.json?essai-adresse ». true : pour tous ceux de l'ancienne adresse.
+const ADRESSE_POUR_TOUS = false;
+/** Une page web (Kalyo, un navigateur) envoie « Origin » ; Nuvio non : les consignes ne concernent que lui. */
+export const annonceAdresse = (request, url) => url.hostname === SOURCE_HOST && !request.headers.get("origin")
+  && (ADRESSE_POUR_TOUS || url.searchParams.has("essai-adresse"));
+export const adresseCard = () => ({
+  id: "adresse:nouvelle", type: "movie",
+  name: "📢 Catalogue FR change d'adresse",
+  poster: `https://${COURTE}/img/main/logo/addon.png`, posterShape: "square",
+  description: `L'ancienne adresse sera coupée plus tard. Pour passer à la nouvelle, sans rien perdre dans Nuvio :
+
+1. Sur ton téléphone ou ton PC, ouvre ${COURTE}/compte-nuvio
+2. Connecte ton compte Nuvio
+3. Appuie sur « Passer à la nouvelle adresse »
+
+Sans compte Nuvio : réinstalle l'addon depuis ${COURTE}.`,
+});
+
 // ---------- rangée « Mise à jour » dans Nuvio ----------
 // Déclarée seulement dans le lien « avec alertes » de l'hébergeur ; vide (donc masquée par Nuvio)
 // tant qu'il n'y a rien à proposer.
