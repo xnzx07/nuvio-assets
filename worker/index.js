@@ -56,7 +56,7 @@ import { smartSearch, prepareWords, isExact, norm, capQuery, genreQuery, filmogr
 import { imdbRating, notesImdb } from "./ratings.js";
 import { ROWS as FAC_ROWS, facultativeCatalogs, laureats, SAGA_IDS, SAGA_CATALOGS, sagaCatalog, inReleaseOrder } from "./facultatives.js";
 import { transfertPage } from "./transfert.js";
-import { isCopy, addonId, hostRoute, hasAlerts, pendingUpdate, updateInfo, updateCard, same, UPDATE_CATALOG, images, imagesTexte, COURTE, SOURCE_HOST, ADRESSE_CATALOG, adresseCard, annonceAdresse } from "./hote.js";
+import { isCopy, addonId, hostRoute, hasAlerts, pendingUpdate, updateInfo, updateCard, same, UPDATE_CATALOG, images, imagesTexte, COURTE, SOURCE_HOST, ADRESSE_CATALOG, adresseCard, annonceAdresse, titreAdresse } from "./hote.js";
 import { SEANCE_ID, carteSeance, rechercheSeance, routeSeance } from "./seance.js";
 import { routeDiagnostic } from "./diagnostic.js";
 import { isFixedId, readFixed, fixedRoute, fixedAvailable, noteLecture } from "./fixe.js";
@@ -69,7 +69,7 @@ import { routeCpu } from "./cpu.js";
 import { routeReserve, nettoyerReserve } from "./reserve.js";
 import { looksDescriptive, aiTitles, aiMiss, resolveTitles, aiRecap, aiProfile, aiProfiles, aiRenewal, aiEnv, AI_WAIT_MS } from "./ai.js";
 
-const VERSION = "5.69.0";
+const VERSION = "5.69.1";
 // Format des réponses gardées dans le cache Cloudflare (pages de rangées, fiches) : à augmenter seulement quand
 // ce qu'elles contiennent change (champ ajouté, règle d'affichage…). Avec VERSION dans les clés, chaque mise à jour
 // vidait tous les caches d'un coup : pic d'appels TMDB et Gemini. Les réponses de Gemini ont leurs propres clés (ai.js).
@@ -288,6 +288,7 @@ function manifest(today, cfg, url, alerts, annonce = false) {
     type: d.type, id: d.id, name: d.name, showInHome: true,
     pageSize: pageSizeOf(d), extra: [paging], extraSupported: ["skip"],
   }));
+  if (annonce) home.slice(0, 2).forEach((r) => { r.name = titreAdresse(r.name); });   // deux : la saison passe
   return {
     id: addonId(url),
     version: VERSION,

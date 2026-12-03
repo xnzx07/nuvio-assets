@@ -210,6 +210,7 @@ test("rangée « Nouvelle adresse » : déclarée à l'ancienne adresse seulemen
   const lit = async (u) => (await worker.fetch(new Request(u), { TMDB_API_KEY: "x" }, { waitUntil() {} })).json();
   const ids = async (h) => (await lit(`https://${h}/manifest.json?essai-adresse`)).catalogs.map((c) => c.id);
   assert.equal((await ids(SOURCE_HOST))[0], "nouvelle-adresse");
+  assert.match((await lit(`https://${SOURCE_HOST}/manifest.json?essai-adresse`)).catalogs[1 + (await lit(`https://${SOURCE_HOST}/manifest.json`)).catalogs.findIndex((c) => c.showInHome)].name, /compte-nuvio · /);
   const kalyo = await (await worker.fetch(new Request(`https://${SOURCE_HOST}/manifest.json?essai-adresse`, { headers: { origin: "https://kalyo.pages.dev" } }), { TMDB_API_KEY: "x" }, { waitUntil() {} })).json();
   assert.ok(!kalyo.catalogs.some((c) => c.id === "nouvelle-adresse"));
   assert.ok(!(await lit(`https://${SOURCE_HOST}/manifest.json`)).catalogs.some((c) => c.id === "nouvelle-adresse"));

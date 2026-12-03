@@ -306,6 +306,9 @@ const ADRESSE_POUR_TOUS = false;
 /** Une page web (Kalyo, un navigateur) envoie « Origin » ; Nuvio non : les consignes ne concernent que lui. */
 export const annonceAdresse = (request, url) => url.hostname === SOURCE_HOST && !request.headers.get("origin")
   && (ADRESSE_POUR_TOUS || url.searchParams.has("essai-adresse"));
+// Nuvio range une rangée neuve en bas chez qui a réorganisé son accueil : l'annonce va aussi dans le titre de la
+// première rangée, qui garde sa place.
+export const titreAdresse = (nom) => `📢 ${COURTE}/compte-nuvio · ${nom}`;
 export const adresseCard = () => ({
   id: "adresse:nouvelle", type: "movie",
   name: "📢 Catalogue FR change d'adresse",
