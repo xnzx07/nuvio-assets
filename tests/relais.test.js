@@ -17,3 +17,13 @@ test("images : réécrites sur l'adresse courte seulement", async () => {
   assert.equal(images(data, new URL("https://cataloguefr.pages.dev/collections.json"))[0].a, "https://cataloguefr.pages.dev/img/tuiles-vivantes/x.gif");
   assert.equal(images(data, new URL("https://nuvio-assets.xnzxflix.workers.dev/collections.json")), data);
 });
+
+test("adresse courte : aucune page ni collection ne montre le compte des images", async () => {
+  const { imagesTexte } = await import("../worker/hote.js");
+  const url = new URL("https://cataloguefr.pages.dev/configure");
+  const base = "https://raw.githubusercontent.com/xnzx07/nuvio-assets/";
+  for (const b of ["main", "tuiles-vivantes", "tuiles-optionnelles"]) {
+    assert.equal(imagesTexte(`"${base}${b}/a.png" "${base}${b}"`, url), `"${url.origin}/img/${b}/a.png" "${url.origin}/img/${b}"`);
+    assert.ok(fichiers({ actif: true })._redirects.includes(`/img/${b}/* ${base}${b}/:splat 302`));
+  }
+});

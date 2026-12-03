@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { ACTIF, regles, ENTETES_REDIRECTIONS } from "../worker/construire/redirections.mjs";
 
 // Les images du dépôt (worker/hote.js, images) : toujours redirigées. Compte GitHub changé : seules ces lignes changent.
-const IMAGES = ["main", "tuiles-vivantes"].map((b) => `/img/${b}/* https://raw.githubusercontent.com/xnzx07/nuvio-assets/${b}/:splat 302
+const IMAGES = ["main", "tuiles-vivantes", "tuiles-optionnelles"].map((b) => `/img/${b}/* https://raw.githubusercontent.com/xnzx07/nuvio-assets/${b}/:splat 302
 `).join("");
 
 export function fichiers({ coupe = false, actif = ACTIF } = {}) {

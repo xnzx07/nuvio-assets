@@ -15,8 +15,9 @@ export const OFFICIELS = [SOURCE_HOST, COURTE];
 
 // Sur l'adresse courte, les images du dépôt passent par elle (/img/<branche>/…, redirigées par relais/construire.mjs) :
 // ce que Nuvio garde ne dépend plus du nom du compte GitHub.
-const IMAGES = /https:[/][/]raw[.]githubusercontent[.]com[/]xnzx07[/]nuvio-assets[/](main|tuiles-vivantes)[/]/g;
-export const images = (data, url) => (url.hostname === COURTE ? JSON.parse(JSON.stringify(data).replace(IMAGES, `${url.origin}/img/$1/`)) : data);
+const IMAGES = /https:[/][/]raw[.]githubusercontent[.]com[/]xnzx07[/]nuvio-assets[/](main|tuiles-vivantes|tuiles-optionnelles)(?![A-Za-z0-9-])/g;
+export const imagesTexte = (texte, url) => (url.hostname === COURTE ? texte.replace(IMAGES, `${url.origin}/img/$1`) : texte);
+export const images = (data, url) => (url.hostname === COURTE ? JSON.parse(imagesTexte(JSON.stringify(data), url)) : data);
 const ADDON_ID = "com.xnzx07.catalogue-fr";
 
 /** La requête arrive-t-elle sur une copie (et pas sur l'instance principale) ? */

@@ -399,7 +399,7 @@ var __name = function (f) { return f; };
   let memo = lire(), serveur = null, attente = null;
   const fusion = ${fusionCollections.toString()};
   const fusionAcc = ${fusionAccueil.toString()};
-  const JUMELLES = ${JSON.stringify(OFFICIELS.map((h) => "https://" + h))};
+  const JUMELLES = ${JSON.stringify(OFFICIELS.map((h) => [..."https://" + h].reverse().join("")))}.map((a) => [...a].reverse().join(""));
   const fusionAddons = ${fusionAddons.toString()};
   const lienSource = ${lienSource.toString()};
   const avecAffiches = ${avecAffiches.toString()};
