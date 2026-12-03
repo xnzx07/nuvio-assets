@@ -31,6 +31,11 @@ export function fakeD1() {
     async all() {
       if (sql.startsWith("SELECT cle, vu, depuis FROM vff_jours")) return { results: args.filter((c) => jours.has(c)).map((c) => jours.get(c)) };
       if (sql.startsWith("SELECT cle, t FROM vff_nouvelles")) return { results: [...nouvelles].filter(([, t]) => t >= args[0]).map(([cle, t]) => ({ cle, t })) };
+      // Les VFF arrivées depuis un jour donné (vffRecentes).
+      if (sql.startsWith("SELECT cle FROM avis_vf")) {
+        const jourDe = (r) => { const x = JSON.parse(r.avis); return x.vff ? x.vffDepuis || "" : ""; };
+        return { results: [...avis.values()].filter((r) => r.cle.startsWith("movie/") && jourDe(r) >= args[0]).sort((a, b) => (jourDe(a) < jourDe(b) ? 1 : -1)).slice(0, args[1]).map((r) => ({ cle: r.cle })) };
+      }
       if (!sql.startsWith("SELECT cle, avis, t, depuis FROM avis_vf WHERE cle IN")) throw new Error("requête inattendue : " + sql);
       return { results: args.filter((c) => avis.has(c)).map((c) => avis.get(c)) };
     },

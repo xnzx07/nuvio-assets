@@ -47,6 +47,7 @@ import { nouveautesPage } from "./nouveautes.js";
 import { hallPage } from "./hall.js";
 import { routeCinemeta } from "./cinemeta.js";
 import { animesDe } from "./anilist.js";
+import { douteStudio } from "./studios-vff.js";
 import { wikidataDe } from "./wikidata.js";
 import { videosCinemeta, videosReduites, oublierCinemeta, decoupageCinemeta, decoupageParDates, comptesDifferents, ficheRecomptee } from "./episodes.js";
 import { routeJeu } from "./jeu.js";
@@ -69,11 +70,11 @@ import { routeCpu } from "./cpu.js";
 import { routeReserve, nettoyerReserve } from "./reserve.js";
 import { looksDescriptive, aiTitles, aiMiss, resolveTitles, aiRecap, aiProfile, aiProfiles, aiRenewal, aiEnv, AI_WAIT_MS } from "./ai.js";
 
-const VERSION = "5.69.1";
+const VERSION = "5.69.2";
 // Format des réponses gardées dans le cache Cloudflare (pages de rangées, fiches) : à augmenter seulement quand
 // ce qu'elles contiennent change (champ ajouté, règle d'affichage…). Avec VERSION dans les clés, chaque mise à jour
 // vidait tous les caches d'un coup : pic d'appels TMDB et Gemini. Les réponses de Gemini ont leurs propres clés (ai.js).
-const CACHE_V = 17;
+const CACHE_V = 18;
 const PAGE = 20;                    // taille d'une page TMDB = taille d'une page de l'addon
 const AI_MAX = 20;                  // 1re page d'une recherche par IA (sagas entières comprises)
 const OBSCUR_VOTES = 100;           // recherche : en dessous, un titre trouvé mot à mot ne suffit pas, Gemini est consulté
@@ -418,6 +419,7 @@ async function lireInfo(env, kind, tmdbId, budget) {
     plateformeFr: movie && vfSurPlateforme(j["watch/providers"], j.original_language, j.keywords),
     plateformeVo: movie && plateformeFrance(j["watch/providers"]),
     abonnementVf: movie && abonnementVf(j["watch/providers"], j.original_language, j.keywords),
+    societes: movie ? (j.production_companies || []).map((c) => c.name) : null,
     // Série : de quoi savoir si elle est en VF chez soi (seriesRegardables), comme ses affiches.
     serie: movie ? null : { firstAir: j.first_air_date || "", lastSeason: (j.last_episode_to_air && j.last_episode_to_air.season_number) || 1,
       plateformeFr: vfSurPlateforme(j["watch/providers"], j.original_language) },
@@ -1678,7 +1680,8 @@ async function toMetas(env, ctx, results, kind, opts, today) {
   const cnc = kind === "movie" && opts.cfg && opts.cfg.f ? await agesCnc() : null;
   return results.map((it, i) => {
     const recent = kind === "movie" && filmRecent(infos[i].releases, today);
-    const lu = recent ? avecAbonnement(sources.get(ids[i]), infos[i].abonnementVf, it.original_language) : null;
+    const lu = recent ? douteStudio(avecAbonnement(sources.get(ids[i]), infos[i].abonnementVf, it.original_language), vffApresVo(infos[i].releases || [], today),
+      { langue: it.original_language, abonnement: infos[i].abonnementVf, societes: infos[i].societes }) : null;
     // En VF chez soi aujourd'hui : la date américaine passée, ou les sources (voir enVfChezSoi), comme les affiches.
     const chezSoi = kind === "movie" ? dispoChezSoi(infos[i].releases, it.original_language, infos[i].vod, infos[i].abonnementVf) : { date: "", vers: false };
     const vf = kind === "movie" && enVfChezSoi(infos[i].releases, it.original_language, today, lu, infos[i].plateformeFr, infos[i].vod);
@@ -1732,7 +1735,11 @@ async function toMetas(env, ctx, results, kind, opts, today) {
       // VFF prouvée par les noms des sources (TRUEFRENCH, VFF, VF2…) : déjà regardable en VF, même avant la date officielle.
       _vffSur: !!(lu && lu.vf && lu.vff),
       // Le jour où cette VFF est arrivée (vffDepuis) : « Dispo depuis peu » range le film à ce jour-là.
-      _vffDepuis: lu && lu.vf && lu.vff && lu.vffDepuis ? lu.vffDepuis : "",
+      // Le même jour que la ligne « Dispo en VFF depuis le … » (noteDeSortie) : sinon, en avance sur sa date française,
+      // le premier jour où on l'a vue (vffVu). L'Invitation, Pressure, le 3 décembre 2026 : annoncés sur la fiche,
+      // absents de la rangée.
+      _vffDepuis: !(lu && lu.vf && lu.vff) ? "" : lu.vffDepuis
+        || (!infos[i].abonnementVf && it.original_language !== "fr" && recent && vffApresVo(infos[i].releases || [], today) ? lu.vffVu || "" : ""),
       // Le doute VFF ou VFQ : pas dans « Dispo depuis peu », dans « Bientôt dispo » à la date française annoncée.
       _vfq: !!(lu && lu.vfqPossible),
       _vffLe: lu && lu.vfqPossible ? lu.vffLe || "" : "",
@@ -2368,9 +2375,41 @@ async function candidatsVf(env, def, kind, today, opts) {
   const parPopularite = (l) => l.flatMap((d) => d.results || []).sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
   // « Dispo depuis peu » : les sorties numériques de la fenêtre d'abord, les sorties en salle ensuite (des films encore
   // au cinéma, plus populaires, en chassaient L'Île des Souvenirs).
+  // Et avant eux, ceux dont on vient de voir la VFF arriver, d'après les avis gardés : sortis chez soi depuis des mois, ou
+  // trop peu populaires, aucune recherche de TMDB ne les ramenait.
+  if (!future && !def.vostfr && !opts.filtered) {
+    // Le minimum de votes de la rangée vaut aussi pour eux (téléfilms inconnus, catch).
+    for (const it of (await vffRecentes(env, addDays(today, def.digital[0]), opts.lang)).filter((x) => (x.vote_count || 0) >= (base["vote_count.gte"] || 0))) {
+      seen.add(it.id);
+      merged.push(it);
+    }
+  }
   (future ? parPopularite([...numeriques, ...autres]) : [...parPopularite(numeriques), ...parPopularite(autres)])
     .forEach((it) => { if (!seen.has(it.id)) { seen.add(it.id); merged.push(it); } });
   return merged.slice(0, MAX_VF * VF_LOTS);
+}
+
+// Fiches retrouvées au plus par leur identifiant IMDb : un appel chacune, dans les 50 d'une requête.
+const VFF_RECENTES_MAX = 25;
+
+/**
+ * Les films (au format d'une recherche TMDB) dont on a vu la VFF arriver depuis « depuis » (vffDepuis), les plus récents
+ * d'abord. Pas vffVu : c'est le plus souvent le premier jour où on a regardé (170 films récents le 3 décembre 2026).
+ */
+async function vffRecentes(env, depuis, lang) {
+  if (!env.LIENS) return [];
+  try {
+    await preparerAvis(env);
+    const jourVff = "json_extract(avis, '$.vffDepuis')";
+    const { results } = await env.LIENS.prepare(`SELECT cle FROM avis_vf WHERE cle LIKE 'movie/%' AND json_extract(avis, '$.vff') AND ${jourVff} >= ?1 ORDER BY ${jourVff} DESC LIMIT ?2`)
+      .bind(depuis, VFF_RECENTES_MAX).all();
+    const trouves = await Promise.all((results || []).map((r) => tmdb(env, `/find/${r.cle.slice("movie/".length)}`, { external_source: "imdb_id" }, lang)
+      .then((d) => (d.movie_results || [])[0], () => null)));
+    return trouves.filter((it) => it && it.poster_path !== null);
+  } catch (e) {
+    console.warn(`VFF récentes : ${e && e.message}`);
+    return [];
+  }
 }
 
 /**
@@ -2921,7 +2960,8 @@ async function meta(env, kind, id, cfg, today, ctx, opts = {}) {
   // Sans date numérique américaine : l'estimation d'après son distributeur (table lue seulement dans ce cas). Lues
   // ensemble.
   const [lu, vod] = await Promise.all([
-    recent ? sourcesVf(env, [imdb]).then((m) => avecAbonnement(m.get(imdb), abonnementVf(wp, d.original_language, d.keywords), d.original_language)) : null,
+    recent ? sourcesVf(env, [imdb]).then((m) => douteStudio(avecAbonnement(m.get(imdb), abonnementVf(wp, d.original_language, d.keywords), d.original_language), vffApresVo(releases || [], today),
+      { langue: d.original_language, abonnement: abonnementVf(wp, d.original_language, d.keywords), societes: (d.production_companies || []).map((c) => c.name) })) : null,
     movie && besoinEstimation(releases) ? estimationsVod().then((table) => estimationDe(table, imdb)) : null,
   ]);
   // En VO seulement (comme pas sorti : seule la VF compte) : d'après les sources seulement (voir releaseNote).

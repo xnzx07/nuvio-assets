@@ -249,6 +249,7 @@ export async function titleFacts(env, { type, id, imdb }, fetchImpl = fetch, opt
     originalLanguage: d.original_language || "",
     plateformeFrance: plateformeFrance(d),
     abonnementVf: type !== "series" && abonnementVf(d),
+    societes: type !== "series" ? (d.production_companies || []).map((c) => c.name) : null,
     // Pour le diagnostic (X-Affiche-Sortie) : ce que TMDB dit des plateformes en France, et sa langue d'origine.
     plateformesVues: Object.entries(((d["watch/providers"] || {}).results || {}).FR || {}).filter(([, v]) => Array.isArray(v)).map(([k, v]) => `${k}:${v.length}`).join("+")
       + (d["watch/providers"] ? "" : "(absent)") + `/${d.original_language || "?"}`,

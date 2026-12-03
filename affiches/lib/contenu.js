@@ -6,7 +6,8 @@
  */
 import { createHash } from "node:crypto";
 import { DEFAUT_REGLAGES, PALETTE } from "./lien-affiches.js";
-import { etatSortie, suiteSerie, libelleSuite } from "./statut.js";
+import { etatSortie, suiteSerie, libelleSuite, vffApresVo } from "./statut.js";
+import { douteStudio } from "./studios-vff.js";
 import { filmRecent, prochaineVff, vffEstimee } from "./qualite.js";
 import { jourParis } from "./jour.js";
 import { policePour } from "./polices.js";
@@ -146,6 +147,8 @@ export function vffEnAvance(facts, quality, today) {
 }
 
 export function posterContent(facts, { imdbRating, rank, quality, notes, saga, saison }, shape, r = DEFAUT_REGLAGES, today = aujourdhui()) {
+  // La VFF des noms n'est pas crue pour un indépendant avant sa date française (lib/studios-vff.js, comme l'addon).
+  if (facts.type !== "series") quality = douteStudio(quality, vffApresVo(facts.releases || [], today), { langue: facts.originalLanguage, abonnement: facts.abonnementVf, societes: facts.societes });
   const paysage = shape === "landscape";
   // Image : sans texte + notre logo (défaut) ; en portrait, l'affiche officielle (avec son texte, sans logo) ou
   // l'image du film recadrée (fond sans texte, avec logo).
