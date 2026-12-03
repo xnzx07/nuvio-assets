@@ -197,3 +197,10 @@ test("etat_rangees_lues_chez_le_serveur_oracle", async () => {
   assert.equal(b.controles.find((c) => c.id === "rangee").etat, "vert");
   assert.equal(b.controles.find((c) => c.id === "recherche").etat, "vert");
 });
+
+test("l'adresse courte est l'instance principale, pas une copie", async () => {
+  const { isCopy, addonId } = await import("../worker/hote.js");
+  const url = new URL("https://cataloguefr.pages.dev/manifest.json");
+  assert.equal(isCopy(url), false);
+  assert.equal(addonId(url), "com.xnzx07.catalogue-fr");
+});

@@ -197,3 +197,9 @@ test("page_compte_nuvio_a_l_export", () => {
   for (const id of ["b-export", "export-csv", "export-json", "export-etat"]) assert.ok(html.includes('id="' + id + '"'), id);
   assert.ok(html.includes("sync_pull_watched_items") && html.includes("sync_pull_watch_progress"));
 });
+
+test("les deux adresses du site : l'ancien addon est remplacé, pas doublé", () => {
+  const ancienne = "https://nuvio-assets.xnzxflix.workers.dev", courte = "https://cataloguefr.pages.dev";
+  const liste = fusionAddons([{ url: ancienne + "/manifest.json", sort_order: 0 }], courte + "/manifest.json", courte, [], [ancienne, courte]);
+  assert.deepEqual(liste.map((a) => a.url), [courte + "/manifest.json"]);
+});

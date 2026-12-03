@@ -9,10 +9,12 @@
 import { hex, sha256 as sha } from "./outils-serveur.js";
 
 export const SOURCE_HOST = "nuvio-assets.xnzxflix.workers.dev";
+// Adresses de l'instance principale : l'ancienne (liens déjà installés) et la courte (relais/).
+export const OFFICIELS = [SOURCE_HOST, "cataloguefr.pages.dev"];
 const ADDON_ID = "com.xnzx07.catalogue-fr";
 
 /** La requête arrive-t-elle sur une copie (et pas sur l'instance principale) ? */
-export const isCopy = (url) => url.hostname !== SOURCE_HOST;
+export const isCopy = (url) => !OFFICIELS.includes(url.hostname);
 
 /** Identifiant de l'addon dans Nuvio : celui de la source, « …perso » sur une copie. */
 export const addonId = (url) => (isCopy(url) ? `${ADDON_ID}.perso` : ADDON_ID);

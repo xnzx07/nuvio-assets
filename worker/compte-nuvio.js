@@ -15,6 +15,7 @@ import { creerLienAffiches } from "./lien-affiches.js";
 import { DERNIERE } from "./page.js";
 import { FACULTATIVES } from "./config.js";
 import { PRINCIPAL } from "./profils.js";
+import { OFFICIELS } from "./hote.js";
 import { LOGO_V } from "./reglages.js";
 
 export const NUVIO_DECOUVERTE = "https://api.nuvio.tv/.well-known/nuvio";
@@ -22,14 +23,15 @@ export const NUVIO_LIEN = "https://nuvio.tv/link";   // page où l'on approuve u
 
 /**
  * Les addons du compte, avec le nôtre : Nuvio remplace toute sa liste par celle du compte. Le premier addon de ce
- * site (même origine) prend le lien donné, à sa place ; les autres copies du nôtre sont retirées ; sans lui, il passe
+ * site (même origine, ou une de ses `jumelles` : ses autres adresses) prend le lien donné, à sa place ; les autres copies du nôtre sont retirées ; sans lui, il passe
  * en tête. Les addons de la personne restent, dans leur ordre (sort_order renuméroté).
  * Les addons de sources du guide (Lumio, StreamFusion, Torrentio, WAStream, OpenSubtitles) suivent le nôtre, dans
  * l'ordre reçu : une ancienne version du même addon (même adresse de site) est remplacée, pas doublée.
  */
-export function fusionAddons(distants, lien, origine, sources = []) {
+export function fusionAddons(distants, lien, origine, sources = [], jumelles = []) {
   const hote = (u) => { try { return new URL(u).host; } catch (e) { return ""; } };
-  const deCeSite = (u) => { try { return new URL(u).origin === origine; } catch (e) { return false; } };
+  const memes = jumelles.includes(origine) ? jumelles : [origine];
+  const deCeSite = (u) => { try { return memes.includes(new URL(u).origin); } catch (e) { return false; } };
   const srcs = (Array.isArray(sources) ? sources : []).filter((u, k, l) => hote(u) && !deCeSite(u) && l.findIndex((x) => hote(x) === hote(u)) === k);
   const hotes = new Set(srcs.map(hote));
   const tries = (Array.isArray(distants) ? distants : []).filter((a) => a && a.url && !hotes.has(hote(a.url))).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
@@ -397,6 +399,7 @@ var __name = function (f) { return f; };
   let memo = lire(), serveur = null, attente = null;
   const fusion = ${fusionCollections.toString()};
   const fusionAcc = ${fusionAccueil.toString()};
+  const JUMELLES = ${JSON.stringify(OFFICIELS.map((h) => "https://" + h))};
   const fusionAddons = ${fusionAddons.toString()};
   const lienSource = ${lienSource.toString()};
   const avecAffiches = ${avecAffiches.toString()};
@@ -444,7 +447,7 @@ var __name = function (f) { return f; };
   const baseDu = (lien) => {
     if (!lien.trim()) throw new Error("colle le lien d'addon de ton billet dans « Tes liens ».");
     let u; try { u = new URL(lien.trim()); } catch (e) { throw new Error("ce lien d'addon n'est pas une adresse (il commence par " + location.origin + ")."); }
-    if (u.origin !== location.origin) throw new Error("ce n'est pas un lien d'addon de ce site.");
+    if (u.origin !== location.origin && !(JUMELLES.includes(location.origin) && JUMELLES.includes(u.origin))) throw new Error("ce n'est pas un lien d'addon de ce site.");
     return u.origin + u.pathname.replace(/[/](manifest[.]json|configure)?$/, "");
   };
 
@@ -601,7 +604,7 @@ var __name = function (f) { return f; };
     const lien = base + "/manifest.json";
     await lireJson(lien);   // le lien répond (pas de lien cassé installé dans Nuvio)
     const avant = await appelCompte("/rest/v1/addons?select=url,name,enabled,sort_order&profile_id=eq." + profil + "&order=sort_order.asc");
-    const liste = fusionAddons(avant, lien, location.origin, sources);
+    const liste = fusionAddons(avant, lien, location.origin, sources, JUMELLES);
     await rpc("sync_push_addons", { p_addons: liste, p_profile_id: profil, p_origin_client_id: memo.client });
     const autres = liste.length - 1 - sources.length;
     return "L'addon" + (sources.length ? " et " + sources.length + " addon" + (sources.length > 1 ? "s" : "") + " de sources" : "") + (autres ? ", avec tes " + autres + " autres addons" : sources.length ? "" : ", seul");
