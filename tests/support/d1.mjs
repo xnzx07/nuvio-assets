@@ -11,6 +11,7 @@ export function fakeD1() {
       if (sql.startsWith("INSERT INTO sf_budget")) { const [j, n] = args; budget.set(j, (budget.get(j) || 0) + n); return {}; }
       if (sql.startsWith("INSERT INTO avis_vf")) { const [cle, a, t, depuis] = args; avis.set(cle, { cle, avis: a, t, depuis }); return {}; }
       // Le jour d'arrivée de la VFF, commun à tous les centres de données (vff_jours).
+      if (sql.startsWith("INSERT OR IGNORE INTO vff_jours")) { if (!jours.has(args[0])) jours.set(args[0], { cle: args[0], vu: null, depuis: null }); return {}; }
       if (sql.startsWith("INSERT INTO vff_jours")) { const [cle, vu, depuis] = args; jours.set(cle, { cle, vu, depuis }); return {}; }
       if (sql.startsWith("DELETE FROM vff_jours")) { jours.delete(args[0]); return {}; }
       // Les films passés en VFF à une tournée (vff_nouvelles).

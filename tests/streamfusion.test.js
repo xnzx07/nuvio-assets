@@ -1,6 +1,6 @@
 import { test, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
-import worker, { oublierAvis, lireVfPhoto, avecAvisDuJour, tourneeVfq, tourneeVeille, joursVffCommuns } from "../worker/index.js";
+import worker, { oublierAvis, lireVfPhoto, avecAvisDuJour, tourneeVfq, tourneeVeille, joursVffCommuns, arriveesVff } from "../worker/index.js";
 import { fakeD1 } from "./support/d1.mjs";
 
 let store, appels, env;
@@ -612,6 +612,33 @@ test("jour_d_arrivee_de_la_vff_commun_a_tous_les_centres", async () => {
   const n = env.LIENS.ecritures.length;
   await joursVffCommuns(env, [["movie/tt1", { vf: true, vff: true, vffVu: "2026-11-28", vffDepuis: "2026-11-29" }]]);
   assert.equal(env.LIENS.ecritures.length, n);
+});
+
+// L'arrivée n'est datée que si l'on a vu le film sans VFF avant : le premier regard n'est pas une arrivée (1 151 films
+// dits « depuis le 2 déc. »). Vaut aussi pour une VFF que Torrentio prouve lui-même (Englouti).
+test("vff_datee_seulement_si_le_film_a_ete_vu_sans_vff", async () => {
+  const env = { LIENS: fakeD1() };
+  const jour = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(new Date());
+  const lire = async (entrees) => { const lus = new Map(entrees); await arriveesVff(env, lus); return lus; };
+  await lire([["tt1", { vf: false, sources: 3 }], ["tt3", { vf: true, sources: 3, vfqPossible: true }]]);
+  const lus = await lire([["tt1", { vf: true, vff: true, sources: 4 }], ["tt2", { vf: true, vff: true, sources: 9 }], ["tt3", { vf: true, vff: true, sources: 4 }]]);
+  assert.equal(lus.get("tt1").vffDepuis, jour, "sans VF, puis VFF : arrivée vue");
+  assert.equal(lus.get("tt2").vffDepuis, undefined, "déjà en VFF au premier regard : aucune date");
+  assert.equal(lus.get("tt3").vffDepuis, jour, "VFQ possible, puis VFF : arrivée vue");
+  // relu plus tard : le même jour, sans rien récrire
+  assert.equal((await lire([["tt1", { vf: true, vff: true, sources: 4 }]])).get("tt1").vffDepuis, jour);
+  assert.deepEqual(env.LIENS.jours.get("movie/tt1"), { cle: "movie/tt1", vu: jour, depuis: jour });
+  assert.equal(env.LIENS.jours.has("movie/tt2"), false);
+});
+
+// Le premier avis d'un autre centre de données (vffVu sans vffDepuis) n'efface pas le « vu sans VFF ».
+test("premier_avis_vff_apres_un_film_vu_sans_vf", async () => {
+  const env = { LIENS: fakeD1() };
+  const jour = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(new Date());
+  await arriveesVff(env, new Map([["tt1", { vf: false, sources: 3 }]]));
+  const avis = { vf: true, vff: true, vffVu: jour };
+  await joursVffCommuns(env, [["movie/tt1", avis]]);
+  assert.equal(avis.vffDepuis, jour);
 });
 
 // Le jour même de sa sortie, un film vu « sans VF » dans la nuit dit « Aucune date » : la tournée de la veille le relit

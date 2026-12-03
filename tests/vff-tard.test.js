@@ -43,13 +43,13 @@ test("VFF arrivée il y a 40 jours : plus dans la rangée", async () => {
   assert.deepEqual(await noms(), []);
 });
 
-test("VFF en avance seulement vue (vffVu), film ramené par la recherche : dans la rangée, comme sa fiche", async () => {
+test("VFF en avance seulement vue (vffVu), arrivée jamais observée : pas datée, pas dans la rangée", async () => {
   const fiches = globalThis.fetch;
   globalThis.fetch = async (url) => (String(url).includes("/discover/movie")
     ? Response.json({ results: [{ id: 900, title: "Tard", original_language: "en", release_date: jour(-160), genre_ids: [18] }], page: 1, total_pages: 1 })
     : fiches(url));
   avis({ vffVu: jour(-3) });
-  assert.deepEqual(await noms(), ["Tard"]);
+  assert.deepEqual(await noms(), []);
 });
 
 test("sous le minimum de votes de la rangée : pas ajouté", async () => {

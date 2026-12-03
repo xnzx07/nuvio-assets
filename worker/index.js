@@ -70,7 +70,7 @@ import { routeCpu } from "./cpu.js";
 import { routeReserve, nettoyerReserve } from "./reserve.js";
 import { looksDescriptive, aiTitles, aiMiss, resolveTitles, aiRecap, aiProfile, aiProfiles, aiRenewal, aiEnv, AI_WAIT_MS } from "./ai.js";
 
-const VERSION = "5.69.3";
+const VERSION = "5.69.4";
 // Format des réponses gardées dans le cache Cloudflare (pages de rangées, fiches) : à augmenter seulement quand
 // ce qu'elles contiennent change (champ ajouté, règle d'affichage…). Avec VERSION dans les clés, chaque mise à jour
 // vidait tous les caches d'un coup : pic d'appels TMDB et Gemini. Les réponses de Gemini ont leurs propres clés (ai.js).
@@ -872,23 +872,8 @@ async function sourcesVf(env, imdbs, lire = lireVf) {
   const vus = await avecAvisPhoto(env, "movie", new Map(ids.map((i) => [i, lus.get("movie/" + i)]).filter(([, x]) => x)), lire);
   if (lire !== lireVf) return vus;
   const avecJour = await avecAvisDuJour(env, vus, ids.map((i) => [i, "movie/" + i]));
-  await jourDeLaVffSure(env, avecJour);
+  await arriveesVff(env, avecJour);
   return avecJour;
-}
-
-/**
- * Une VFF que Torrentio prouve lui-même (vff) ne passe jamais par l'avis du jour (avecAvisDuJour la saute) : elle n'avait
- * donc aucun jour d'arrivée, et AppTV la rangeait au premier jour où il la lisait (Englouti : sortie le 30 novembre au
- * soir, rangée au 1er décembre). Chacune a maintenant son jour dans vff_jours (le plus ancien vu, le même partout),
- * écrit une seule fois : lus : Map imdb → lu, complétée de vffVu sur place.
- */
-async function jourDeLaVffSure(env, lus) {
-  const sans = [...lus].filter(([, lu]) => lu && lu.vf && lu.vff && !lu.vffVu);
-  if (!sans.length) return;
-  const jour = parisToday();
-  const avis = sans.map(([imdb, lu]) => [imdb, { vffVu: jour }]);
-  await joursVffCommuns(env, avis.map(([imdb, a]) => ["movie/" + imdb, a]));
-  for (const [i, [imdb, lu]] of sans.entries()) if (avis[i][1].vffVu) lus.set(imdb, { ...lu, vffVu: avis[i][1].vffVu });
 }
 
 /**
@@ -1149,7 +1134,9 @@ export async function joursVffCommuns(env, avisVff) {
     const ecrire = [];
     for (const [cle, a] of avisVff) {
       const r = base.get(cle) || {};
-      const vu = plusTot(r.vu, a.vffVu), depuis = plusTot(r.depuis, a.vffDepuis);
+      // Une ligne sans aucun jour : film vu sans VFF (arriveesVff). La voici : elle arrive aujourd'hui.
+      const attendue = r.cle && !r.vu && !r.depuis ? parisToday() : null;
+      const vu = plusTot(r.vu, a.vffVu) || attendue, depuis = plusTot(r.depuis, a.vffDepuis) || attendue;
       // la base n'a pas encore ce jour-là (ou un plus tardif) : on l'y met
       if (vu !== (r.vu || null) || depuis !== (r.depuis || null)) ecrire.push(env.LIENS.prepare(
         "INSERT INTO vff_jours (cle, vu, depuis) VALUES (?1, ?2, ?3) ON CONFLICT(cle) DO UPDATE SET vu = ?2, depuis = ?3").bind(cle, vu, depuis));
@@ -1162,6 +1149,24 @@ export async function joursVffCommuns(env, avisVff) {
     if (ecrire.length) await env.LIENS.batch(ecrire);
   } catch (e) { console.warn(`jours de la VFF : ${e && e.message}`); }
   return changes;
+}
+
+/**
+ * Le jour d'arrivée d'une VFF, seulement quand on l'a vue arriver. Un film vu sans VFF (pas de VF, ou VF du Québec en
+ * vue) est noté dans vff_jours, sans jour ; sa VFF, quand elle vient, prend le jour même (joursVffCommuns), qu'elle
+ * soit prouvée par Torrentio ou par un avis. Un film déjà en VFF au premier regard n'a pas de date.
+ * lus : Map imdb → lu, complétée de vffDepuis sur place.
+ */
+export async function arriveesVff(env, lus) {
+  if (!env.LIENS || !lus.size) return;
+  const sans = [...lus].filter(([, lu]) => lu && (!lu.vf || lu.quebec || lu.vfqPossible) && !lu.vff);
+  const avec = [...lus].filter(([, lu]) => lu && lu.vf && lu.vff && !lu.vffDepuis).map(([imdb]) => [imdb, {}]);
+  try {
+    await preparerJours(env);
+    if (sans.length) await env.LIENS.batch(sans.map(([imdb]) => env.LIENS.prepare("INSERT OR IGNORE INTO vff_jours (cle) VALUES (?1)").bind("movie/" + imdb)));
+  } catch (e) { console.warn(`jours de la VFF : ${e && e.message}`); }
+  await joursVffCommuns(env, avec.map(([imdb, a]) => ["movie/" + imdb, a]));
+  for (const [imdb, a] of avec) if (a.vffDepuis) lus.set(imdb, { ...lus.get(imdb), vffDepuis: a.vffDepuis });
 }
 
 /** Garde les avis neufs ([[clé, { avis, t, depuis }]]) ici et dans la mémoire commune. */
@@ -1569,12 +1574,11 @@ function filmRecent(releases, today) {
  *                                 si la France le dit (vffApresVo : « Dispo vers le 14 févr. », Malfaisante)
  *   « Déjà dispo »                en VF avant la date (sources VF, ou plateforme en France quand on n'a pas lu les sources)
  *   « Dispo en VFF depuis le 11 nov. »   la VFF prouvée par les noms des sources (vff : TRUEFRENCH, VFF, VF2…), vue
- *                                 arriver ce jour-là (vffDepuis), depuis moins de 60 jours ; « · en avance » avant sa
- *                                 date française (vffApresVo). AppTV range le film à ce jour-là dans l'Agenda.
- *                                 Avant sa date française sans l'avoir vue arriver (déjà là au premier avis) : le
- *                                 premier jour où on l'a vue (vffVu), pour que l'Agenda d'AppTV la montre.
- *   « Déjà dispo en VFF · en avance »   la même VFF avant sa date française, sans aucune date (un avis gardé d'avant
- *                                 vffVu). Commence par « Déjà dispo » : AppTV le montre en vert, sans rendez-vous.
+ *                                 arriver ce jour-là (vffDepuis : l'avis d'avant disait autre chose), depuis moins de
+ *                                 60 jours ; « · en avance » avant sa date française (vffApresVo). AppTV range le film
+ *                                 à ce jour-là dans l'Agenda.
+ *   « Déjà dispo en VFF · en avance »   la même VFF avant sa date française, arrivée jamais observée : aucune date.
+ *                                 Commence par « Déjà dispo » : AppTV le montre en vert, sans rendez-vous.
  * etat = { vf: sources VF (ou plateforme en France en VF, sources pas lues), vo: sources sans VF, surPlateforme: sur
  * une plateforme en France sans savoir si c'est en VF (sources pas lues) }. vod = estimationDe (voir dispoChezSoi).
  */
@@ -1592,7 +1596,9 @@ function noteDeSortie(releases, langue, today, etat = {}, vod = null) {
   if (etat.vfq) return etat.vffLe ? `VFQ possible · VFF ${etat.vffVers ? "vers le" : "le"} ${shortDate(etat.vffLe)}` : "VFQ possible";
   if (etat.vff && langue !== "fr" && filmRecent(releases, today)) {
     const avance = !!vffApresVo(releases || [], today) ? " · en avance" : "";
-    const depuis = etat.vffDepuis || (avance && etat.vffVu);
+    // Seulement une arrivée observée (vffDepuis). Jamais vffVu, le premier jour où l'on a regardé : 1 151 films dits
+    // « depuis le 2 déc. » alors qu'ils étaient là avant.
+    const depuis = etat.vffDepuis;
     if (depuis && depuis <= today && depuis >= addDays(today, -60)) return `Dispo en VFF depuis le ${shortDate(depuis)}${avance}`;
     if (avance) return `Déjà dispo en VFF${avance}`;
   }
@@ -1735,11 +1741,7 @@ async function toMetas(env, ctx, results, kind, opts, today) {
       // VFF prouvée par les noms des sources (TRUEFRENCH, VFF, VF2…) : déjà regardable en VF, même avant la date officielle.
       _vffSur: !!(lu && lu.vf && lu.vff),
       // Le jour où cette VFF est arrivée (vffDepuis) : « Dispo depuis peu » range le film à ce jour-là.
-      // Le même jour que la ligne « Dispo en VFF depuis le … » (noteDeSortie) : sinon, en avance sur sa date française,
-      // le premier jour où on l'a vue (vffVu). L'Invitation, Pressure, le 3 décembre 2026 : annoncés sur la fiche,
-      // absents de la rangée.
-      _vffDepuis: !(lu && lu.vf && lu.vff) ? "" : lu.vffDepuis
-        || (!infos[i].abonnementVf && it.original_language !== "fr" && recent && vffApresVo(infos[i].releases || [], today) ? lu.vffVu || "" : ""),
+      _vffDepuis: (lu && lu.vf && lu.vff && lu.vffDepuis) || "",
       // Le doute VFF ou VFQ : pas dans « Dispo depuis peu », dans « Bientôt dispo » à la date française annoncée.
       _vfq: !!(lu && lu.vfqPossible),
       _vffLe: lu && lu.vfqPossible ? lu.vffLe || "" : "",
