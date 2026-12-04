@@ -70,7 +70,7 @@ import { routeCpu } from "./cpu.js";
 import { routeReserve, nettoyerReserve } from "./reserve.js";
 import { looksDescriptive, aiTitles, aiMiss, resolveTitles, aiRecap, aiProfile, aiProfiles, aiRenewal, aiEnv, AI_WAIT_MS } from "./ai.js";
 
-const VERSION = "5.69.4";
+const VERSION = "5.69.5";
 // Format des réponses gardées dans le cache Cloudflare (pages de rangées, fiches) : à augmenter seulement quand
 // ce qu'elles contiennent change (champ ajouté, règle d'affichage…). Avec VERSION dans les clés, chaque mise à jour
 // vidait tous les caches d'un coup : pic d'appels TMDB et Gemini. Les réponses de Gemini ont leurs propres clés (ai.js).
@@ -1582,7 +1582,7 @@ function filmRecent(releases, today) {
  * etat = { vf: sources VF (ou plateforme en France en VF, sources pas lues), vo: sources sans VF, surPlateforme: sur
  * une plateforme en France sans savoir si c'est en VF (sources pas lues) }. vod = estimationDe (voir dispoChezSoi).
  */
-function releaseNote(releases, langue, today, etat = {}, vod = null) {
+export function releaseNote(releases, langue, today, etat = {}, vod = null) {
   const note = noteDeSortie(releases, langue, today, etat, vod);
   // Regardable seulement avec des sous-titres incrustés dans l'image (etat.incruste : toutes les sources en français
   // « HC », « HARDSUB ») : la fiche le précise (La Gradiva, le 27 novembre 2026).
@@ -1593,7 +1593,12 @@ const INCRUSTE_NOTE = "sous-titres incrustés, impossibles à enlever";
 function noteDeSortie(releases, langue, today, etat = {}, vod = null) {
   // Le doute : VFF ou VFQ (affiches/lib/qualite.js, avecDatesVff), et la sortie française annoncée, avec laquelle la VFF arrive.
   // vffVers : une estimation (salle en France + 4 mois), pas une date annoncée.
-  if (etat.vfq) return etat.vffLe ? `VFQ possible · VFF ${etat.vffVers ? "vers le" : "le"} ${shortDate(etat.vffLe)}` : "VFQ possible";
+  if (etat.vfq) {
+    const doute = etat.vffLe ? `VFQ possible · VFF ${etat.vffVers ? "vers le" : "le"} ${shortDate(etat.vffLe)}` : "VFQ possible";
+    // Pas encore sorti chez soi, à une date annoncée : elle reste écrite (Clayface, le 8 décembre).
+    const chezSoi = dispoChezSoi(releases || [], langue, vod);
+    return chezSoi.date && !chezSoi.vers && chezSoi.date > today ? `${doute} · Dispo le ${shortDate(chezSoi.date)}` : doute;
+  }
   if (etat.vff && langue !== "fr" && filmRecent(releases, today)) {
     const avance = !!vffApresVo(releases || [], today) ? " · en avance" : "";
     // Seulement une arrivée observée (vffDepuis). Jamais vffVu, le premier jour où l'on a regardé : 1 151 films dits
@@ -2339,7 +2344,7 @@ async function rangeeVf(env, ctx, def, kind, today, opts) {
 }
 
 /** Les films à examiner, de la popularité la plus forte à la plus faible : VF_LOTS lots de MAX_VF au plus. */
-async function candidatsVf(env, def, kind, today, opts) {
+export async function candidatsVf(env, def, kind, today, opts) {
   const future = def.digital[0] > 0;
   // Filtres de la config (genres masqués, note mini, famille…) appliqués comme ailleurs.
   // Films de l'année : l'âge du mode famille sur chaque fiche (voir classifFamille).
@@ -2386,9 +2391,11 @@ async function candidatsVf(env, def, kind, today, opts) {
       merged.push(it);
     }
   }
-  (future ? parPopularite([...numeriques, ...autres]) : [...parPopularite(numeriques), ...parPopularite(autres)])
+  // Dans les deux rangées, les dates numériques d'abord : mêlés par popularité, les films en salle chassaient de
+  // « Bientôt dispo » ceux dont la date est annoncée (Klara et le Soleil, NAZA). « Bientôt » : un lot de plus.
+  [...parPopularite(numeriques), ...parPopularite(autres)]
     .forEach((it) => { if (!seen.has(it.id)) { seen.add(it.id); merged.push(it); } });
-  return merged.slice(0, MAX_VF * VF_LOTS);
+  return merged.slice(0, MAX_VF * (future ? VF_LOTS + 1 : VF_LOTS));
 }
 
 // Fiches retrouvées au plus par leur identifiant IMDb : un appel chacune, dans les 50 d'une requête.
