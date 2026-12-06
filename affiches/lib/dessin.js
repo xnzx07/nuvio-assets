@@ -675,6 +675,33 @@ async function fondDeLAffiche(affiche, w, h) {
   return sharp(flou).composite([{ input: ombre, left: 0, top: 0 }, { input: nette, left, top: 0 }]).toBuffer();
 }
 
+/**
+ * Repère écrit dans chaque affiche (champ « description » de l'EXIF, au tout début du fichier) : où finit la pile de badges de la droite du haut,
+ * en part de la hauteur. Nuvio l'ignore ; Kalyo (web/src/ui/badgeCorner.ts) le lit pour poser « Reste 6 min » juste dessous.
+ */
+export const MARQUE_BADGES = "kalyo-badges=";
+/** La zone lue : de 40 % de la largeur au bord droit (la pastille n'est jamais plus large), les 42 % du haut. */
+const ZONE_X = 0.4, ZONE_H = 0.42;
+
+/**
+ * Bas de la pile de badges dans la droite du haut, en part de la hauteur de l'affiche (0 : rien). Lu sur le calque des textes SEUL (transparent) :
+ * la photo, claire ou chargée, ne peut pas être prise pour un badge. Un vide de plus de 5 % de la hauteur après des badges : la pile est finie.
+ */
+export async function basDesBadges(calque, w, hgt) {
+  if (!calque) return 0;
+  const x0 = Math.round(w * ZONE_X), zh = Math.round(hgt * ZONE_H);
+  const { data, info } = await sharp(calque).resize(w, hgt).ensureAlpha().extract({ left: x0, top: 0, width: w - x0, height: zh }).extractChannel(3).raw().toBuffer({ resolveWithObject: true });
+  const trou = Math.max(2, Math.round(hgt * 0.05));
+  let dernier = -1;
+  for (let y = 0; y < info.height; y++) {
+    let plein = 0;
+    for (let x = 0; x < info.width; x++) if (data[y * info.width + x] >= 128) plein++;
+    if (plein >= 2) dernier = y;
+    else if (dernier >= 0 && y - dernier > trou) break;
+  }
+  return dernier < 0 ? 0 : (dernier + 1) / hgt;
+}
+
 /** JPEG d'une affiche (400×600 en portrait, 800×450 en paysage). Lève une erreur si l'image de base manque. */
 export async function draw(content, fetchImpl = fetch) {
   content = { ...content, styles: { ...STYLES_DEFAUT, ...(content.styles || {}) } };
@@ -723,6 +750,8 @@ export async function draw(content, fetchImpl = fetch) {
   if (logo && logo.sous) calques.push(logo.sous);
   if (logo) calques.push({ input: logo.input, left: logo.left, top: logo.top });
   if (texte) calques.push({ input: texte, left: 0, top: 0 });
+  // Où finit la pile de badges (droite du haut), lue dans le calque des textes seul : Kalyo y pose « Reste 6 min » sans deviner depuis la photo.
+  const bas = await basDesBadges(texte, w, hgt);
   // JPEG standard plutôt que mozjpeg : 3 fois moins de calcul pour des fichiers à peine plus lourds.
-  return sharp(base).composite(calques).jpeg({ quality: 82 }).toBuffer();
+  return sharp(base).composite(calques).jpeg({ quality: 82 }).withExif({ IFD0: { ImageDescription: `${MARQUE_BADGES}${bas.toFixed(4)}` } }).toBuffer();
 }

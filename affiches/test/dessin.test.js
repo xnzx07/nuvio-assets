@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import sharp from "sharp";
-import { draw, SIZES } from "../lib/dessin.js";
+import { draw, SIZES, MARQUE_BADGES } from "../lib/dessin.js";
 
 const gris = (w, h) => sharp({ create: { width: w, height: h, channels: 3, background: { r: 128, g: 128, b: 128 } } }).jpeg().toBuffer();
 const logoPng = () => sharp({ create: { width: 600, height: 200, channels: 4, background: { r: 255, g: 255, b: 255, alpha: 1 } } }).png().toBuffer();
@@ -671,4 +671,35 @@ test("image de bande-annonce : téléchargée à son adresse YouTube, pas chez T
   const yt = "https://i.ytimg.com/vi/abcdefghijk/maxres1.jpg";
   await draw({ ...base, shape: "landscape", image: yt, logo: null, full: false }, fy);
   assert.ok(vues.includes(yt));
+});
+
+// Le repère de Kalyo : où finit la pile de badges de la droite du haut, écrit dans l'EXIF, lu sur le calque des textes seul
+async function repere(buf) {
+  const { exif } = await sharp(buf).metadata();
+  const texte = exif ? exif.toString("latin1") : "";
+  const i = texte.indexOf(MARQUE_BADGES);
+  return i < 0 ? null : Number(/[0-9.]+/.exec(texte.slice(i + MARQUE_BADGES.length))[0]);
+}
+
+test("repère Kalyo : sans badge à droite, 0 ; avec la qualité, juste sous elle ; l'image reste lisible", async () => {
+  const sans = await draw({ ...base, quality: null, rank: 4 }, f);
+  assert.equal(await repere(sans), 0);
+  const avec = await draw({ ...base, quality: { extra: "DV" } }, f);
+  const bas = await repere(avec);
+  assert.ok(bas > 0.02 && bas < 0.2, `bas = ${bas}`);
+  const m = await sharp(avec).metadata();
+  assert.equal(m.format, "jpeg");
+  assert.deepEqual([m.width, m.height], SIZES.poster);
+});
+
+test("repère Kalyo : au tout début du fichier (Kalyo ne lit que les premiers octets)", async () => {
+  const buf = await draw({ ...base, quality: { extra: "DV" } }, f);
+  assert.ok(buf.indexOf(MARQUE_BADGES) > 0 && buf.indexOf(MARQUE_BADGES) < 1024);
+});
+
+test("repère Kalyo : la qualité choisie à gauche, rien à droite : 0 ; choisie à droite, elle y est", async () => {
+  const gauche = await draw({ ...base, rank: null, quality: { extra: "DV" }, styles: { ...STYLES, coins: { qualite: "hg" } } }, f);
+  assert.equal(await repere(gauche), 0);
+  const droite = await draw({ ...base, rank: null, quality: { extra: "DV" }, styles: { ...STYLES, coins: { qualite: "hd" } } }, f);
+  assert.ok((await repere(droite)) > 0);
 });
