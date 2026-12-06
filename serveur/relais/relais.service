@@ -1,0 +1,25 @@
+[Unit]
+Description=Relais de fichiers pour le lecteur de Kalyo dans la page (serveur/relais/relais.mjs)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=affiches
+WorkingDirectory=/opt/affiches/depot/serveur/relais
+EnvironmentFile=/etc/relais.env
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node relais.mjs
+Restart=always
+RestartSec=5
+# Un relais de flux : peu de mémoire, rien d'écrit sur le disque, rien d'autre à lire que son propre code.
+MemoryMax=512M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+# Aucune trace des liens : le service n écrit rien et le journal ne reçoit rien (même pas sa ligne de démarrage).
+StandardOutput=journal
+LogLevelMax=notice
+
+[Install]
+WantedBy=multi-user.target
