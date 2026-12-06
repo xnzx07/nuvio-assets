@@ -85,9 +85,22 @@ const AUTRES_NOTES = {
 };
 const SITES = ["rt", "mc", "lb", "mal"];
 
+/**
+ * Les saisons déjà sorties : datées d'aujourd'hui au plus tard, ou pas après celle du dernier épisode diffusé. TMDB liste
+ * aussi les saisons seulement annoncées (One Piece : une saison 3 sans date). Sans la liste des saisons : le compte connu.
+ */
+function saisonsSorties(facts, today) {
+  const liste = (facts.seasons || []).filter((s) => s.season_number >= 1);
+  if (!liste.length) return facts.seasonsCount;
+  return liste.filter((s) => (s.air_date && s.air_date <= today) || s.season_number <= facts.lastSeason).length;
+}
+
 /** « 2 h 46 », « 45 min » (film) ; « 3 saisons », « 1 saison » (série) ; null si inconnu. */
-function dureeDe(facts) {
-  if (facts.type === "series") return facts.seasonsCount ? `${facts.seasonsCount} saison${facts.seasonsCount > 1 ? "s" : ""}` : null;
+function dureeDe(facts, today) {
+  if (facts.type === "series") {
+    const n = saisonsSorties(facts, today);
+    return n ? `${n} saison${n > 1 ? "s" : ""}` : null;
+  }
   const m = facts.runtime;
   if (!m) return null;
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`;
@@ -232,7 +245,7 @@ export function posterContent(facts, { imdbRating, rank, quality, notes, saga, s
     } else if (autres.length && r.note.style !== "grand") line.notes = autres;
     if (r.annee.on && facts.year) line.annee = facts.year;
     const pourCeType = r.duree.pour !== (facts.type === "series" ? "films" : "series");
-    const duree = r.duree.on && pourCeType ? dureeDe(facts) : null;
+    const duree = r.duree.on && pourCeType ? dureeDe(facts, today) : null;
     if (duree) line.duree = duree;
     if (r.age.on && facts.age) line.age = facts.age;
     if (plateforme && r.plateforme.place === "ligne") line.plateforme = plateforme;

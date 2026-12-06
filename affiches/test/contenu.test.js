@@ -256,6 +256,22 @@ test("v2_duree_film_et_series", () => {
   assert.equal(contenu(serie, plein, "poster", reglages("D13ps")).line.duree, "3 saisons");
 });
 
+// One Piece (la série) : TMDB liste une saison 3 sans date, seulement annoncée ; « 3 saisons » alors que deux sont là.
+test("saisons_annoncees_pas_comptees", () => {
+  const saisons = (...dates) => dates.map((air_date, i) => ({ season_number: i + 1, air_date, episode_count: 8 }));
+  const serie = { ...v2, type: "series", runtime: null, seasonsCount: 3, releases: [], releaseDate: "", firstAir: "2023-08-31",
+    lastSeason: 2, seasons: [{ season_number: 0, air_date: "2023-01-01", episode_count: 4 }, ...saisons("2023-08-31", "2026-03-10", "")] };
+  const duree = (x) => posterContent({ ...serie, ...x }, plein, "poster", reglages("D1"), "2026-12-06").line.duree;
+  assert.equal(duree({}), "2 saisons");
+  // Datée mais à venir : pas encore ; le jour venu : comptée.
+  assert.equal(duree({ seasons: saisons("2023-08-31", "2026-03-10", "2027-03-01") }), "2 saisons");
+  assert.equal(duree({ seasons: saisons("2023-08-31", "2026-03-10", "2026-12-06") }), "3 saisons");
+  // Une vieille saison sans date chez TMDB, avant le dernier épisode diffusé : sortie quand même.
+  assert.equal(duree({ seasons: saisons("", "2026-03-10", "") }), "2 saisons");
+  // Rien encore de diffusé : pas de nombre.
+  assert.equal(duree({ seasons: saisons(""), lastSeason: null, seasonsCount: 1 }), undefined);
+});
+
 test("v2_notes_multiples_et_couleur", () => {
   const notes = { rt: 94, mc: 81, lb: 4.1 };
   const c = posterContent(v2, { ...plein, notes }, "poster", reglages("R1b1co"), AUJ);
