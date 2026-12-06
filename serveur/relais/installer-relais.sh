@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Met en service le relais de fichiers sur le serveur déjà installé par installer.sh. Relançable sans risque.
 #   sudo bash /opt/affiches/depot/serveur/relais/installer-relais.sh
-# Il crée /etc/relais.env (avec une clé tirée au hasard) s'il n'existe pas, installe le service, ajoute la route
+# Il crée /etc/relais.env (avec un secret tiré au hasard) s'il n'existe pas, installe le service, ajoute la route
 # /relais/ à Caddy (sauvegarde, vérification, retour en arrière si Caddy refuse), puis démarre le tout.
 set -euo pipefail
 ICI=/opt/affiches/depot/serveur/relais
@@ -10,8 +10,8 @@ ICI=/opt/affiches/depot/serveur/relais
 echo "== réglages"
 if [ ! -f /etc/relais.env ]; then
   install -m 640 -o root -g affiches "$ICI/relais.env.exemple" /etc/relais.env
-  CLE=$(head -c 24 /dev/urandom | base64 | tr -d '/+=' | head -c 32)
-  sed -i "s|^RELAIS_CLE=.*|RELAIS_CLE=$CLE|" /etc/relais.env
+  SECRET=$(head -c 36 /dev/urandom | base64 | tr -d '/+=' | head -c 48)
+  sed -i "s|^RELAIS_SECRET=.*|RELAIS_SECRET=$SECRET|" /etc/relais.env
   echo "   /etc/relais.env créé : à compléter (RELAIS_ORIGINES, et RELAIS_HOTES si besoin), puis relancer : systemctl restart relais"
 fi
 
@@ -38,4 +38,5 @@ fi
 
 HOTE=$(grep -m1 -oE '[0-9-]+\.sslip\.io' /etc/caddy/Caddyfile || true)
 echo "== prêt : https://$HOTE/relais/sante doit répondre « ok »"
-echo "   La clé du relais est dans /etc/relais.env (sudo grep RELAIS_CLE /etc/relais.env) : à donner à Kalyo, jamais dans le dépôt."
+echo "   Le secret du relais est dans /etc/relais.env (sudo grep RELAIS_SECRET /etc/relais.env) : à donner au service de comptes de Kalyo"
+echo "   (wrangler secret put RELAIS_SECRET, et RELAIS_URL = https://$HOTE/relais), jamais dans le dépôt."

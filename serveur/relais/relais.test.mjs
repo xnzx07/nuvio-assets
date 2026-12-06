@@ -4,11 +4,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
+import { createHmac } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const CLE = 'cle-de-test-0123456789';
 const FICHIER = Buffer.from(Array.from({ length: 3 * 1024 * 1024 }, (_, i) => i % 251));
 const ORIGINE = 'http://page.test';
+const SECRET = 'secret-du-relais-assez-long';
+/** le laissez-passer que fait le service de comptes (server/comptes/src/relais.ts) */
+const passe = (compte, fin = Date.now() + 3600e3, secret = SECRET) => `${fin}.${compte}.${createHmac('sha256', secret).update(`${fin}.${compte}`).digest('base64url')}`;
 
 function fauxDebrideur() {
   return new Promise((ok) => {
@@ -25,7 +29,7 @@ function fauxDebrideur() {
 }
 function lancerRelais(port, extra = {}) {
   const p = spawn(process.execPath, [fileURLToPath(new URL('./relais.mjs', import.meta.url))], {
-    env: { ...process.env, RELAIS_CLE: CLE, RELAIS_PORT: String(port), RELAIS_ORIGINES: ORIGINE, RELAIS_ESSAI_LOCAL: '1', RELAIS_HOTES: 'localhost,127.0.0.1', ...extra },
+    env: { ...process.env, RELAIS_CLE: CLE, RELAIS_SECRET: SECRET, RELAIS_PORT: String(port), RELAIS_ORIGINES: ORIGINE, RELAIS_ESSAI_LOCAL: '1', RELAIS_HOTES: 'localhost,127.0.0.1', ...extra },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   return new Promise((ok) => p.stdout.once('data', () => ok(p)));
@@ -85,5 +89,26 @@ test('le relais', async (t) => {
       await a.arrayBuffer();
       assert.equal((await fetch(`http://127.0.0.1:18793/f/${id}`, { headers: { Range: 'bytes=0-9' } })).status, 429);
     } finally { court.kill(); }
+  });
+  await t.test('accepte un laissez-passer signé, refuse un faux, un périmé, un autre secret, un compte coupé', async () => {
+    assert.equal((await ouvrir(18791, lien, passe('7'))).status, 200);
+    assert.equal((await ouvrir(18791, lien, passe('7', Date.now() - 1000))).status, 401);
+    assert.equal((await ouvrir(18791, lien, passe('7', undefined, 'un-autre-secret-assez-long'))).status, 401);
+    assert.equal((await ouvrir(18791, lien, passe('7').replace('.7.', '.8.'))).status, 401);
+    const coupe = await lancerRelais(18794, { RELAIS_REFUSES: '9,12' });
+    try {
+      assert.equal((await ouvrir(18794, lien, passe('9'))).status, 401);
+      assert.equal((await ouvrir(18794, lien, passe('10'))).status, 200);
+    } finally { coupe.kill(); }
+  });
+  await t.test('un compte a son plafond, les autres gardent le leur', async () => {
+    const r = await lancerRelais(18795, { RELAIS_COMPTE_GO: '0.0000001' });
+    try {
+      const a = await (await ouvrir(18795, lien, passe('1'))).json();
+      await (await fetch(`http://127.0.0.1:18795/f/${a.id}`, { headers: { Range: 'bytes=0-1999' } })).arrayBuffer();
+      assert.equal((await fetch(`http://127.0.0.1:18795/f/${a.id}`, { headers: { Range: 'bytes=0-9' } })).status, 429);
+      const b = await (await ouvrir(18795, lien, passe('2'))).json();
+      assert.equal((await fetch(`http://127.0.0.1:18795/f/${b.id}`, { headers: { Range: 'bytes=0-9' } })).status, 206);
+    } finally { r.kill(); }
   });
 });
