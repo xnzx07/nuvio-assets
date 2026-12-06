@@ -3,6 +3,9 @@
  * année, note TMDB et dernière saison. Nuvio envoie « tt… » ou « tmdb:N » ; une série « tt… » passe par /find.
  */
 import { videosCinemeta, decoupageCinemeta, faitsRecomptes } from "./episodes.js";
+import { anneeSaison } from "./annee-saison.js";
+import { saisonAVenir } from "./statut.js";
+import { jourParis } from "./jour.js";
 
 export const TMDB = "https://api.themoviedb.org/3";
 const DELAI_MS = 3000;
@@ -258,8 +261,17 @@ export async function titleFacts(env, { type, id, imdb }, fetchImpl = fetch, opt
     seasons: type === "series" ? (d.seasons || []).map((s) => ({ season_number: s.season_number, air_date: s.air_date || "", episode_count: s.episode_count ?? null })) : [],
   };
   // Série d'animation : les saisons de Cinemeta quand TMDB les découpe autrement (lib/episodes.js). En panne : TMDB.
-  if (type !== "series" || !facts.imdbId || !facts.genreIds.includes(ANIMATION)) return facts;
+  if (type !== "series" || !facts.imdbId) return facts;
+  if (!facts.genreIds.includes(ANIMATION)) return avecAnnee(facts, fetchImpl);
   const videos = await videosCinemeta(facts.imdbId, fetchImpl);
   const decoupage = videos && decoupageCinemeta(facts.seasons, videos);
-  return decoupage ? faitsRecomptes(facts, decoupage) : facts;
+  return avecAnnee(decoupage ? faitsRecomptes(facts, decoupage) : facts, fetchImpl);
+}
+
+/** Une saison à venir sans date chez TMDB : son année chez Wikipédia, quand il la connaît (lib/annee-saison.js). */
+async function avecAnnee(facts, fetchImpl) {
+  const a = saisonAVenir(facts, jourParis());
+  if (!a || a.date) return facts;
+  const annee = await anneeSaison(facts.imdbId, a.saison, fetchImpl);
+  return annee ? { ...facts, anneeSaison: { saison: a.saison, annee } } : facts;
 }

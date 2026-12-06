@@ -272,6 +272,38 @@ test("saisons_annoncees_pas_comptees", () => {
   assert.equal(duree({ seasons: saisons(""), lastSeason: null, seasonsCount: 1 }), undefined);
 });
 
+// La saison à venir d'une série déjà là : sa date quand on la connaît, son année sinon, ou « annoncée ».
+test("saison_a_venir_sur_l_affiche", () => {
+  const s = (season_number, air_date = "") => ({ season_number, air_date, episode_count: 8 });
+  const serie = { ...v2, type: "series", runtime: null, releases: [], releaseDate: "", firstAir: "2023-08-31", status: "Returning Series",
+    lastSeason: 2, lastEpisodeNumber: 8, lastEpisode: "2026-03-10", nextEpisode: null, nextSeason: null, nextEpisodeNumber: null,
+    seasons: [s(1, "2023-08-31"), s(2, "2026-03-10"), s(3)] };
+  const c = (x, reg = "D1") => posterContent({ ...serie, ...x }, plein, "poster", reglages(reg), "2026-12-06");
+  const statut = (x, reg) => c(x, reg).statut;
+  assert.equal(statut({}), "SAISON 3 ANNONCÉE");
+  assert.equal(statut({ anneeSaison: { saison: 3, annee: "2027" } }), "SAISON 3 EN 2027");
+  // l'année d'une autre saison, ou déjà passée : pas dite
+  assert.equal(statut({ anneeSaison: { saison: 2, annee: "2027" } }), "SAISON 3 ANNONCÉE");
+  assert.equal(statut({ anneeSaison: { saison: 3, annee: "2025" } }), "SAISON 3 ANNONCÉE");
+  // une date lointaine ; à moins de 60 jours, « BIENTÔT »
+  const datee = (d) => ({ seasons: [s(1, "2023-08-31"), s(2, "2026-03-10"), s(3, d)] });
+  // en portrait, une date avec son année passerait sous le badge de qualité : sur deux lignes
+  const loin = c(datee("2027-03-12"));
+  assert.deepEqual([loin.statut, loin.statut2], ["SAISON 3", "LE 12 MARS 2027"]);
+  assert.equal(posterContent({ ...serie, ...datee("2027-03-12") }, plein, "landscape", reglages("D1"), "2026-12-06").statut, "SAISON 3 LE 12 MARS 2027");
+  assert.equal(statut(datee("2027-01-10")), "SAISON 3 BIENTÔT");
+  assert.equal(c({ nextEpisode: "2027-06-04", nextSeason: 3, nextEpisodeNumber: 1 }).statut2, "LE 4 JUIN 2027");
+  // série finie ou arrêtée, rien diffusé depuis des années, saison au numéro aberrant : rien
+  assert.equal(statut({ status: "Ended" }), null);
+  assert.equal(statut({ status: "Canceled" }), null);
+  assert.equal(statut({ lastEpisode: "2019-05-01" }), null);
+  assert.equal(statut({ seasons: [s(1, "2023-08-31"), s(2, "2026-03-10"), s(99)] }), null);
+  // rien d'annoncé, réglage Statut éteint : rien ; « NOUVEL ÉPISODE » passe avant
+  assert.equal(statut({ seasons: [s(1, "2023-08-31"), s(2, "2026-03-10")] }), null);
+  assert.equal(statut({}, "S0"), null);
+  assert.equal(statut({ lastEpisode: "2026-12-03" }, "D13c1"), "NOUVEL ÉPISODE");
+});
+
 test("v2_notes_multiples_et_couleur", () => {
   const notes = { rt: 94, mc: 81, lb: 4.1 };
   const c = posterContent(v2, { ...plein, notes }, "poster", reglages("R1b1co"), AUJ);

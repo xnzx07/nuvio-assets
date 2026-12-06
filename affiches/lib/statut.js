@@ -273,6 +273,21 @@ export function suiteSerie(facts, today) {
   return { episode, fin, avance };
 }
 
+/**
+ * La saison à venir d'une série déjà là : celle qui suit la dernière diffusée, quand TMDB la liste. { saison, date },
+ * date null tant qu'il n'en donne pas (One Piece, saison 3) ; null sans saison à venir. Pas pour une série finie ou
+ * arrêtée, ni sans épisode depuis trois ans (de vieilles fiches gardent une saison jamais tournée).
+ */
+export function saisonAVenir(facts, today) {
+  if (facts.type !== "series" || FINS[facts.status] || !(facts.lastSeason >= 1)) return null;
+  if (!facts.lastEpisode || facts.lastEpisode < ajoute(today, -3 * 365)) return null;
+  const s = (facts.seasons || []).find((x) => x.season_number === facts.lastSeason + 1);
+  if (!s || (s.air_date && s.air_date <= today)) return null;
+  const premier = facts.nextSeason === s.season_number && facts.nextEpisodeNumber === 1 ? facts.nextEpisode : null;
+  const date = [premier, s.air_date].find((d) => d && d > today) || null;
+  return { saison: s.season_number, date };
+}
+
 /** Le libellé de la suite (priorités 2 et 3 ci-dessus), selon les réglages du statut ; null sans rien à dire. */
 export function libelleSuite(suite, { episode, fin }) {
   if (episode && suite.episode) return "NOUVEL ÉPISODE";

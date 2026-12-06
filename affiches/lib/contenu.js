@@ -6,7 +6,7 @@
  */
 import { createHash } from "node:crypto";
 import { DEFAUT_REGLAGES, PALETTE } from "./lien-affiches.js";
-import { etatSortie, suiteSerie, libelleSuite, vffApresVo } from "./statut.js";
+import { etatSortie, suiteSerie, libelleSuite, saisonAVenir, vffApresVo } from "./statut.js";
 import { douteStudio } from "./studios-vff.js";
 import { filmRecent, prochaineVff, vffEstimee } from "./qualite.js";
 import { jourParis } from "./jour.js";
@@ -93,6 +93,15 @@ function saisonsSorties(facts, today) {
   const liste = (facts.seasons || []).filter((s) => s.season_number >= 1);
   if (!liste.length) return facts.seasonsCount;
   return liste.filter((s) => (s.air_date && s.air_date <= today) || s.season_number <= facts.lastSeason).length;
+}
+
+/** La saison à venir (lib/statut.js) en clair ; `annee` : { saison, annee } connue ailleurs que chez TMDB. */
+function libelleAVenir(a, annee, today) {
+  if (!a) return null;
+  const debut = `SAISON ${a.saison}`;
+  if (a.date) return jours(today, a.date) <= 60 ? `${debut} BIENTÔT` : `${debut} LE ${jourMois(a.date, today)}`;
+  const connue = annee && annee.saison === a.saison && annee.annee >= today.slice(0, 4);
+  return connue ? `${debut} EN ${annee.annee}` : `${debut} ANNONCÉE`;
 }
 
 /** « 2 h 46 », « 45 min » (film) ; « 3 saisons », « 1 saison » (série) ; null si inconnu. */
@@ -267,6 +276,13 @@ export function posterContent(facts, { imdbRating, rank, quality, notes, saga, s
   // de plus fort à dire (priorités : lib/statut.js).
   const suite = suiteSerie(facts, today);
   if (r.statut.on && !libelle) libelle = libelleSuite(suite, r.statut);
+  // En dernier, la saison à venir d'une série déjà là : « SAISON 3 LE 12 MARS », « EN 2027 » ou « ANNONCÉE ».
+  if (r.statut.on && !libelle && !pasSorti) {
+    libelle = libelleAVenir(saisonAVenir(facts, today), facts.anneeSaison, today);
+    // En portrait, une date avec son année passerait sous le badge de qualité : sur deux lignes.
+    const long = !paysage && libelle && libelle.length > 19 && /^(SAISON \d+) (LE .+)$/.exec(libelle);
+    if (long) [libelle, libelle2] = [long[1], long[2]];
+  }
   // Le doute : VFF ou VFQ, les noms et les dates ne le disent pas (lib/qualite.js, avecDatesVff). Dessous, la date de la
   // sortie numérique française annoncée : la VFF arrive avec elle.
   // En abonnement sur une plateforme en France qui le double : la VFF, jamais le doute, même d'après une réponse des
