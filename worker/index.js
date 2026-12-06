@@ -70,7 +70,7 @@ import { routeCpu } from "./cpu.js";
 import { routeReserve, nettoyerReserve } from "./reserve.js";
 import { looksDescriptive, aiTitles, aiMiss, resolveTitles, aiRecap, aiProfile, aiProfiles, aiRenewal, aiEnv, AI_WAIT_MS } from "./ai.js";
 
-const VERSION = "5.69.5";
+const VERSION = "5.69.6";
 // Format des réponses gardées dans le cache Cloudflare (pages de rangées, fiches) : à augmenter seulement quand
 // ce qu'elles contiennent change (champ ajouté, règle d'affichage…). Avec VERSION dans les clés, chaque mise à jour
 // vidait tous les caches d'un coup : pic d'appels TMDB et Gemini. Les réponses de Gemini ont leurs propres clés (ai.js).
@@ -754,10 +754,24 @@ function abonnementVf(wp, originalLanguage, kw) {
 }
 
 /**
+ * Film en français encore au cinéma : sorti en salle (en France, sinon ailleurs) depuis moins de 4 mois ou à venir, sans
+ * aucune sortie numérique, en disque ou à la télé passée, et sur aucune plateforme en France. Les fichiers qui circulent
+ * ne sont pas une sortie : sous-titres incrustés sans le dire (Coward), un autre film renommé ou doublé en russe (Les
+ * Misérables). Règle choisie le 6 décembre 2026, quels que soient les fichiers. La même que les affiches (statut.js).
+ */
+function seulementAuCinema(releases, langue, today, plateforme = false) {
+  if (langue !== "fr" || plateforme) return false;
+  const salle = releaseDates(releases || [], [2, 3], ["FR"])[0] || releaseDates(releases || [], [2, 3])[0];
+  return !!salle && addMonths(salle, VOD_FR_MOIS) > today && !releaseDates(releases, [4, 5, 6]).some((d) => d <= today);
+}
+
+/**
  * Les sources lues, en VF si le film est en abonnement sur une plateforme qui le double (abonnementVf) : la VFF, sans
  * doute VFQ (My Best Friend sur Netflix, « VFQ possible » le 4 novembre 2026 d'après une réponse gardée).
+ * auCinema (seulementAuCinema) : pas de VF, quoi que disent les sources.
  */
-const avecAbonnement = (lu, abonnement, langue = null) => {
+const avecAbonnement = (lu, abonnement, langue = null, auCinema = false) => {
+  if (lu && auCinema && !abonnement) return { vf: false, sources: lu.sources };
   if (langue === "fr") lu = vfDuFrancais(lu);
   if (!lu || !abonnement) return lu;
   const { vfqPossible, vffImpossible, vffLe, vffVers, quebec, ...reste } = lu;
@@ -768,11 +782,12 @@ const avecAbonnement = (lu, abonnement, langue = null) => {
  * Film en français : sa VO est la VF. Une vraie sortie chez Torrentio (tor : son nombre de sources, les copies filmées
  * en salle déjà écartées) le rend regardable, même sans « FRENCH » dans les noms (La Gradiva, le 27 novembre 2026 : « La
  * Gradiva 2026 1080p HC WEB-DL », sortie d'une plateforme étrangère ; la fiche disait « Dispo vers le 21 févr. »). Ni
- * VFQ ni date de VFF à attendre. Pas d'après le seul avis de Lumio : son « aucun résultat » compte une source. La même
- * règle que les affiches (affiches/lib/qualite.js).
+ * VFQ ni date de VFF à attendre. Pas d'après le seul avis de Lumio : son « aucun résultat » compte une source. Ni quand
+ * elles sont toutes doublées dans une autre langue (etranger : Les Misérables au cinéma, deux fichiers en russe, le 6
+ * décembre 2026). La même règle que les affiches (affiches/lib/qualite.js).
  */
 function vfDuFrancais(lu) {
-  if (!lu || !(lu.tor > 0)) return lu;
+  if (!lu || !(lu.tor > 0) || lu.etranger) return lu;
   const { vfqPossible, vffImpossible, vffLe, vffVers, quebec, ...reste } = lu;
   return { ...reste, vf: true };
 }
@@ -972,14 +987,35 @@ async function duBonFilm(env, cle, fichiers, texte) {
   const imdb = (/^movie\/(tt\d+)$/.exec(cle) || [])[1];
   if (!imdb || !fichiers.length || fichiers.length > 2) return fichiers;
   const d = await tmdb(env, `/find/${imdb}`, { external_source: "imdb_id" });
-  const annee = Number((((d.movie_results || [])[0] || {}).release_date || "").slice(0, 4));
+  const film = (d.movie_results || [])[0] || {};
+  const annee = Number((film.release_date || "").slice(0, 4));
   if (!annee) return fichiers;
+  const nomDe = (s) => (/🗂️\s*([^\n]+)/u.exec(texte(s)) || [])[1] || texte(s);
+  // Un disque (Blu-ray, REMUX) avant tout disque possible : un autre film, renommé (Les Misérables).
+  if (fichiers.some((s) => DISQUE.test(nomDe(s))) && await pasEncoreEnDisque(env, film.id)) {
+    fichiers = fichiers.filter((s) => !DISQUE.test(nomDe(s)));
+  }
   return fichiers.filter((s) => {
-    const t = texte(s), nom = (/🗂️\s*([^\n]+)/u.exec(t) || [])[1] || t;
+    const nom = nomDe(s);
     // Toutes les années du nom : un titre peut en contenir une (« 1917.2019 », « Blade.Runner.2049.2017 »).
     const ans = [...nom.matchAll(/(?:^|[\s._([-])((?:19|20)\d{2})(?=[\s._)\]-]|$)/g)].map((m) => Number(m[1]));
     return !ans.length || ans.some((a) => Math.abs(a - annee) <= 1);
   });
+}
+
+const DISQUE = /\b(blu-?ray|bd-?rip|br-?rip|bd-?remux|remux)\b/i;
+/**
+ * Le film est au cinéma depuis moins de 90 jours (ou pas encore), sans aucune sortie numérique ni en disque passée, nulle
+ * part : il ne peut pas exister de Blu-ray. Les Misérables, en salle le 14 octobre 2026 : un « [Bluray-1080p] » à son nom
+ * chez Lumio (un autre film, renommé par un logiciel de rangement) le disait « Déjà dispo ». Dates pas lues : false.
+ */
+async function pasEncoreEnDisque(env, id) {
+  if (!id) return false;
+  const sorties = (await tmdb(env, `/movie/${id}/release_dates`)).results || [];
+  const today = parisToday();
+  const salle = releaseDates(sorties, [2, 3])[0];
+  const chezSoi = releaseDates(sorties, [4, 5])[0];
+  return !!salle && salle > addDays(today, -90) && !(chezSoi && chezSoi <= today);
 }
 
 /**
@@ -1691,7 +1727,8 @@ async function toMetas(env, ctx, results, kind, opts, today) {
   const cnc = kind === "movie" && opts.cfg && opts.cfg.f ? await agesCnc() : null;
   return results.map((it, i) => {
     const recent = kind === "movie" && filmRecent(infos[i].releases, today);
-    const lu = recent ? douteStudio(avecAbonnement(sources.get(ids[i]), infos[i].abonnementVf, it.original_language), vffApresVo(infos[i].releases || [], today),
+    const lu = recent ? douteStudio(avecAbonnement(sources.get(ids[i]), infos[i].abonnementVf, it.original_language,
+      kind === "movie" && seulementAuCinema(infos[i].releases, it.original_language, today, infos[i].plateformeFr)), vffApresVo(infos[i].releases || [], today),
       { langue: it.original_language, abonnement: infos[i].abonnementVf, societes: infos[i].societes }) : null;
     // En VF chez soi aujourd'hui : la date américaine passée, ou les sources (voir enVfChezSoi), comme les affiches.
     const chezSoi = kind === "movie" ? dispoChezSoi(infos[i].releases, it.original_language, infos[i].vod, infos[i].abonnementVf) : { date: "", vers: false };
@@ -2032,7 +2069,8 @@ async function fetchPage(env, ctx, def, kind, page, today, opts) {
         // Sans dates (TMDB muet) : gardé. Une ressortie (Les Diables, 1971) aussi : un vieux film a sa VF, mais il
         // revient au cinéma, sa place est ici.
         if (!info.releases || !filmRecent(info.releases, today)) return true;
-        return !enVfChezSoi(info.releases, it.original_language, today, avecAbonnement(sources.get(info.imdb), info.abonnementVf, it.original_language), info.plateformeFr, info.vod);
+        return !enVfChezSoi(info.releases, it.original_language, today, avecAbonnement(sources.get(info.imdb), info.abonnementVf, it.original_language,
+          seulementAuCinema(info.releases, it.original_language, today, info.plateformeFr)), info.plateformeFr, info.vod);
       });
     };
     let gardes = await garder(data.results);
@@ -2169,7 +2207,8 @@ async function filmsRegardables(env, released, today, max, lire = lireVf) {
     if (!recent(it)) return true;
     const info = infos.get(it.id);
     if (sansImdb(info, it)) return false;
-    return enVfChezSoi(info.releases, it.original_language, today, avecAbonnement(sources.get(info.imdb), info.abonnementVf, it.original_language), info.plateformeFr, info.vod);
+    return enVfChezSoi(info.releases, it.original_language, today, avecAbonnement(sources.get(info.imdb), info.abonnementVf, it.original_language,
+          seulementAuCinema(info.releases, it.original_language, today, info.plateformeFr)), info.plateformeFr, info.vod);
   }).slice(0, max);
   return { picked, infos, sources };
 }
@@ -2976,7 +3015,8 @@ async function meta(env, kind, id, cfg, today, ctx, opts = {}) {
   // Sans date numérique américaine : l'estimation d'après son distributeur (table lue seulement dans ce cas). Lues
   // ensemble.
   const [lu, vod] = await Promise.all([
-    recent ? sourcesVf(env, [imdb]).then((m) => douteStudio(avecAbonnement(m.get(imdb), abonnementVf(wp, d.original_language, d.keywords), d.original_language), vffApresVo(releases || [], today),
+    recent ? sourcesVf(env, [imdb]).then((m) => douteStudio(avecAbonnement(m.get(imdb), abonnementVf(wp, d.original_language, d.keywords), d.original_language,
+      movie && seulementAuCinema(releases, d.original_language, today, vfSurPlateforme(wp, d.original_language, d.keywords))), vffApresVo(releases || [], today),
       { langue: d.original_language, abonnement: abonnementVf(wp, d.original_language, d.keywords), societes: (d.production_companies || []).map((c) => c.name) })) : null,
     movie && besoinEstimation(releases) ? estimationsVod().then((table) => estimationDe(table, imdb)) : null,
   ]);

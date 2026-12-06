@@ -58,6 +58,10 @@ const SALLE_FICHIER = /\b(19|20)\d{2}\b.*\b(HD-?CAM|CAM-?RIP|CAM|HD-?TS|TELESYNC
 // étrangère (La Gradiva, film français, le 27 novembre 2026 : « La.Gradiva.2026.1080p.HC.WEB-DL »).
 const INCRUSTE = /\b(HC|HARD[ ._-]?SUBS?|HARD[ ._-]?SUBBED|HARDCODED|HC[ ._-]?SUBS?)\b/i;
 export const sousTitresIncrustes = (t) => INCRUSTE.test(t);
+// Doublé dans une autre langue : des drapeaux sans 🇫🇷, ou un titre en cyrillique, sans rien qui dise le français. Pour un
+// film français, ce n'est pas sa VO (Les Misérables au cinéma, le 6 décembre 2026 : deux fichiers en russe seulement).
+const AUTRE_LANGUE = /[\u{1F1E6}-\u{1F1FF}]{2}|\p{Script=Cyrillic}/u;
+const doubleAilleurs = (t) => AUTRE_LANGUE.test(t) && !/🇫🇷/u.test(t) && !enVf(t) && !/\bOriginal[ ._-]*(Fra|Fre)/i.test(t);
 const incrustees = (tous) => {
   const fr = tous.filter((t) => /🇫🇷/u.test(t) || enVf(t));
   const base = fr.length ? fr : tous;
@@ -90,6 +94,7 @@ function qualiteCourte(textes) {
  * Et vfqDoute quand une VFQ est en vue sans rien de sûr pour la France : les autres flux « FRENCH », « MULTI » sont
  * peut-être la même VFQ renommée (Torrent9), et Lumio ou StreamFusion la prendraient pour de la VF même sans eux
  * (L'Invitation, en « MULTi.CA » seulement). Les dates de sortie le disent (avecDatesVff).
+ * Et etranger quand toutes les sources sont doublées dans une autre langue (doubleAilleurs) : voir vfDuFrancais.
  */
 export function parseQuality(streams) {
   const tous = (streams || []).filter((s) => !filmeEnSalle(s)).map((s) => `${s.name || ""} ${s.title || ""}`);
@@ -102,17 +107,19 @@ export function parseQuality(streams) {
     ...(!vff && tous.some((t) => VFQ.test(t)) ? { vfqDoute: true } : {}),
     // les sources en français (drapeau 🇫🇷 ou VF dans le nom ; sinon toutes) ont toutes des sous-titres incrustés : à dire
     // (affiche, fiche). La Gradiva : les fichiers français « HC », les autres en russe.
-    ...(incrustees(tous) ? { incruste: true } : {}) };
+    ...(incrustees(tous) ? { incruste: true } : {}),
+    ...(tous.length && tous.every(doubleAilleurs) ? { etranger: true } : {}) };
 }
 
 /**
  * Film en français : sa VO est la VF. Une vraie sortie dans les sources (les copies filmées en salle sont déjà écartées)
  * le rend regardable, même sans « FRENCH » dans les noms (La Gradiva, le 27 novembre 2026 : « La Gradiva 2026 1080p HC
  * WEB-DL », sortie d'une plateforme étrangère, sous-titres incrustés ; disait « Dispo vers le 21 févr. »). Ni VFQ ni
- * date de VFF à attendre. La même règle que l'addon (worker/index.js, vfDuFrancais).
+ * date de VFF à attendre. Pas quand elles sont toutes doublées dans une autre langue (etranger). La même règle que
+ * l'addon (worker/index.js, vfDuFrancais).
  */
 export function vfDuFrancais(q) {
-  if (!q || !(q.sources > 0)) return q;
+  if (!q || !(q.sources > 0) || q.etranger) return q;
   const { vfqPossible, vffImpossible, vffLe, vffVers, quebec, vfqDoute, ...reste } = q;
   return { ...reste, vf: true, langue: q.langue === "multi" ? "multi" : "vf" };
 }
@@ -254,7 +261,7 @@ async function lireRelais(relais, video, fetchImpl, cle, sf = false) {
         vf: typeof d.vf === "boolean" ? d.vf : null, sources: Number.isInteger(d.sources) ? d.sources : null, langue: LANGUES.includes(d.langue) ? d.langue : null,
         ...(d.vff === true && d.vfq && typeof d.vfq === "object" ? { vff: true, vfq: d.vfq } : {}), ...(d.quebec === true ? { quebec: true } : {}),
         ...(d.vfqPossible === true ? { vfqPossible: true } : {}), ...(d.vffImpossible === true ? { vffImpossible: true } : {}),
-        ...(/^\d{4}-\d{2}-\d{2}$/.test(d.vffLe || "") ? { vffLe: d.vffLe } : {}), ...(d.incruste === true ? { incruste: true } : {}) }
+        ...(/^\d{4}-\d{2}-\d{2}$/.test(d.vffLe || "") ? { vffLe: d.vffLe } : {}), ...(d.incruste === true ? { incruste: true } : {}), ...(d.etranger === true ? { etranger: true } : {}) }
       : null;
   } catch { return null; }
 }

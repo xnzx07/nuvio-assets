@@ -658,3 +658,28 @@ test("tournee_veille_relit_le_film_sorti_du_jour_sans_vf", async () => {
   const r = await tourneeVeille(e, async () => ({ metas: [film("tt981", 0), film("tt982", 1), film("tt983", 30)] }));
   assert.deepEqual(r.vff, ["movie/tt981", "movie/tt982"], "sortis aujourd'hui ou hier ; pas un ancien « Aucune date »");
 });
+
+// Un Blu-ray d'un film encore au cinéma, jamais sorti en numérique ni en disque : c'est un autre film, renommé (Les
+// Misérables, salle le 14 octobre 2026 : « Les Miserables (2026) - [Bluray-1080p] » chez Lumio le 6 décembre).
+test("blu_ray_avant_toute_sortie_chez_soi_ecarte", async () => {
+  const jour = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+  const dates = (...r) => ({ results: [{ iso_3166_1: "FR", release_dates: r.map(([type, n]) => ({ type, release_date: jour(n) + "T00:00:00.000Z" })) }] });
+  const films = { 841: dates([1, -200], [3, -50]), 842: dates([3, -50], [4, -2]), 843: dates([3, -200]), 844: dates([3, -50]) };
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    const lu = /^https:\/\/lumio\.test\/p\/stream\/movie\/tt(\d+)/.exec(u);
+    if (lu) return Response.json({ streams: [{ name: "[AD⚡️] Lumio", url: "https://lumio.test/play/x",
+      description: `1080p • HDTV\n🇫🇷 • 💾 9,1 Go • 🔎 Draupnirr\n🗂️ Film (${new Date().getFullYear()}) - ${lu[1] === "844" ? "[WEBDL-1080p]" : "[Bluray-1080p]"}[x265]-NYX.mkv` }] });
+    const trouve = /themoviedb\.org\/3\/find\/tt(\d+)/.exec(u);
+    if (trouve) return Response.json({ movie_results: [{ id: Number(trouve[1]), release_date: jour(-50) }] });
+    const sorties = /themoviedb\.org\/3\/movie\/(\d+)\/release_dates/.exec(u);
+    if (sorties) return Response.json(films[sorties[1]]);
+    return new Response("{}");
+  };
+  const e = { ...env, LUMIO_URL: "https://lumio.test/p/manifest.json", STREAMFUSION_URL: "" };
+  const vf = async (id) => (await (await sf(`movie/tt${id}`, "cle-relais", e)).json()).vf;
+  assert.equal(await vf(841), false, "au cinéma depuis 50 jours, rien chez soi : faux");
+  assert.equal(await vf(842), true, "sorti en numérique : possible");
+  assert.equal(await vf(843), true, "en salle il y a longtemps : possible");
+  assert.equal(await vf(844), true, "pas un disque : gardé");
+});

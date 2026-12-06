@@ -2008,7 +2008,7 @@ test("notes.json : les notes IMDb de plusieurs titres, celles des rangées ; un 
   assert.equal((await get("/abc/notes.json?ids=tt1")).status, 200);
 });
 
-// La Gradiva (film français) : en salle en France il y a 37 jours, des sorties WEB-DL d'une plateforme étrangère chez
+// La Gradiva (film français) : en salle en France il y a plus de 4 mois, des sorties WEB-DL d'une plateforme étrangère chez
 // Torrentio, sans « FRENCH » (sa VO est la VF), toutes avec des sous-titres incrustés. Regardable : « Déjà dispo »,
 // avec la précision ; sans source, la date française (le 27 novembre 2026, elle disait « Dispo vers le 21 févr. »).
 test("fiche_film_francais_sous_titres_incrustes", async () => {
@@ -2019,8 +2019,9 @@ test("fiche_film_francais_sous_titres_incrustes", async () => {
     calls.push(u);
     if (u.includes("/vf.json")) return sourcesDe(table)(u);
     const m = /\/movie\/(801[123])\?/.exec(u);
-    if (m) return new Response(JSON.stringify({ id: Number(m[1]), title: "La Gradiva", imdb_id: "tt" + (Number(m[1]) + 1000), release_date: jour(-37), original_language: "fr",
-      release_dates: { results: [{ iso_3166_1: "FR", release_dates: [{ type: 3, release_date: jour(-37) + "T00:00:00.000Z" }] }] } }));
+    const salle = m && m[1] === "8013" ? jour(-37) : jour(-150);
+    if (m) return new Response(JSON.stringify({ id: Number(m[1]), title: "La Gradiva", imdb_id: "tt" + (Number(m[1]) + 1000), release_date: salle, original_language: "fr",
+      release_dates: { results: [{ iso_3166_1: "FR", release_dates: [{ type: 3, release_date: salle + "T00:00:00.000Z" }] }] } }));
     return new Response("{}");
   };
   const ligne = async (id) => ((await (await get(`/meta/movie/tmdb:${id}.json`)).json()).meta.description || "").split("\n")[0];
@@ -2028,4 +2029,42 @@ test("fiche_film_francais_sous_titres_incrustes", async () => {
   assert.equal(await ligne(8012), "📅 Déjà dispo.");
   // aucune source (tt9013 pas lu) : la date française estimée
   assert.match(await ligne(8013), /^📅 Dispo vers le /);
+});
+
+// Les Misérables : au cinéma, les seules sources hors salle sont doublées en russe (etranger). Pas « Déjà dispo ».
+test("fiche_film_francais_seulement_double_ailleurs", async () => {
+  const jour = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("/vf.json")) return sourcesDe({ tt9021: { vf: false, sources: 2, langue: "vo", etranger: true } })(u);
+    if (u.includes("/movie/8021?")) return new Response(JSON.stringify({ id: 8021, title: "Les Misérables", imdb_id: "tt9021", release_date: jour(-50), original_language: "fr",
+      release_dates: { results: [{ iso_3166_1: "FR", release_dates: [{ type: 3, release_date: jour(-50) + "T00:00:00.000Z" }] }] } }));
+    return new Response("{}");
+  };
+  const m = (await (await get("/meta/movie/tmdb:8021.json")).json()).meta;
+  assert.match((m.description || "").split("\n")[0], /^📅 Dispo vers le /);
+});
+
+// Coward (film français) au cinéma depuis 18 jours, un WEB-DL et un avis « VF » : pas « Déjà dispo » (sous-titres
+// incrustés que rien ne dit dans le nom). Sorti en numérique, ou sur une plateforme en France : dispo.
+test("fiche_film_francais_au_cinema_pas_dispo_quoi_que_disent_les_sources", async () => {
+  const jour = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+  const films = { 8031: {}, 8032: { numerique: -2 }, 8033: { plateforme: true } };
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("/vf.json")) return sourcesDe({ tt9031: { vf: true, sources: 3 }, tt9032: { vf: true, sources: 3 }, tt9033: { vf: true, sources: 3 } })(u);
+    const m = /\/movie\/(803[123])\?/.exec(u);
+    if (m) {
+      const f = films[m[1]];
+      return new Response(JSON.stringify({ id: Number(m[1]), title: "Les Braves", imdb_id: "tt" + (Number(m[1]) + 1000), release_date: jour(-18), original_language: "fr",
+        release_dates: { results: [{ iso_3166_1: "FR", release_dates: [{ type: 3, release_date: jour(-18) + "T00:00:00.000Z" },
+          ...(f.numerique ? [{ type: 4, release_date: jour(f.numerique) + "T00:00:00.000Z" }] : [])] }] },
+        "watch/providers": { results: f.plateforme ? { FR: { flatrate: [{ provider_id: 8, provider_name: "Netflix" }] } } : {} } }));
+    }
+    return new Response("{}");
+  };
+  const ligne = async (id) => ((await (await get(`/meta/movie/tmdb:${id}.json`)).json()).meta.description || "").split("\n")[0];
+  assert.match(await ligne(8031), /^📅 Dispo vers le /);
+  assert.match(await ligne(8032), /^📅 (Déjà dispo|Dispo depuis)/);
+  assert.match(await ligne(8033), /^📅 (Déjà dispo|Dispo depuis)/);
 });

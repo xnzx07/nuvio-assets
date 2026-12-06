@@ -109,6 +109,20 @@ export function dispoChezSoi(releases, langue, vod = null) {
 }
 
 /**
+ * Film en français encore au cinéma : sorti en salle (en France, sinon ailleurs) depuis moins de 4 mois ou à venir, sans
+ * aucune sortie numérique, en disque ou à la télé passée, et sur aucune plateforme en France. Les fichiers qui circulent
+ * ne sont pas une sortie (Coward, Les Misérables). La même règle que l'addon (worker/index.js, seulementAuCinema).
+ */
+export function seulementAuCinema(facts, today) {
+  if (facts.type === "series" || facts.originalLanguage !== "fr" || facts.abonnementVf || facts.plateformeFrance) return false;
+  const salle = releaseDates(facts.releases, [2, 3], ["FR"])[0] || releaseDates(facts.releases, [2, 3])[0];
+  if (!salle) return false;
+  const d = new Date(`${salle}T12:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() + 4);
+  return d.toISOString().slice(0, 10) > today && !releaseDates(facts.releases, [4, 5, 6]).some((x) => x <= today);
+}
+
+/**
  * Un vieux film : sorti il y a plus d'un an, où que ce soit (même ressorti ou annoncé à nouveau). Les avant-premières
  * de festival (type 1) ne comptent pas : un film y passe souvent un an avant sa sortie (Bad Apples), sauf s'il n'a
  * jamais eu que ça, il y a plus de deux ans. Pas un vieux film s'il sort bientôt au cinéma en France pour la première

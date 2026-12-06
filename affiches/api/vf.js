@@ -43,7 +43,9 @@ export function makeVf({ fetchImpl = fetch, env = process.env } = {}) {
         ...(q.vff && q.vfq ? { vff: true, vfq: q.vfq } : {}), ...(q.quebec ? { quebec: true } : {}),
         ...(q.vfqPossible ? { vfqPossible: true } : {}), ...(q.vffImpossible ? { vffImpossible: true } : {}), ...(q.vffLe ? { vffLe: q.vffLe } : {}), ...(q.vffVers ? { vffVers: true } : {}),
         // incruste : toutes les sources ont des sous-titres incrustés (la fiche le dit)
-        ...(q.incruste ? { incruste: true } : {}) } : null];
+        ...(q.incruste ? { incruste: true } : {}),
+        // etranger : toutes les sources doublées dans une autre langue (un film français n'est pas regardable avec)
+        ...(q.etranger ? { etranger: true } : {}) } : null];
     }));
     const trou = lus.some(([, x]) => x === null);
     // Un titre pas lu : gardé dix minutes seulement, pour réessayer bientôt ; sans la clé, pas gardé du tout.

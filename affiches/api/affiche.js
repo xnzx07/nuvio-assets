@@ -14,7 +14,7 @@ import { lireNoteImdb } from "../lib/notes.js";
 import { lireRang, secondesAvantBascule, ADDON_URL } from "../lib/tendances.js";
 import { qualityOf, avisDuJour, qualiteDeQ, avecAvisDoute, vffProuvee, vfDuFrancais } from "../lib/qualite.js";
 import { posterContent, contentKey } from "../lib/contenu.js";
-import { etatSortie, sourcesUtiles, dispoChezSoi, estimationDe, besoinEstimation, LIBELLES_FIN } from "../lib/statut.js";
+import { etatSortie, sourcesUtiles, dispoChezSoi, estimationDe, besoinEstimation, LIBELLES_FIN, seulementAuCinema } from "../lib/statut.js";
 import { lireEstimations } from "../lib/estimations.js";
 import { lireSansVf } from "../lib/sans-vf.js";
 import { lireReglages, lireReglagesPaysage, ecrireReglages } from "../lib/lien-affiches.js";
@@ -343,7 +343,9 @@ export function makeHandler({ fetchImpl = fetch, env = process.env } = {}) {
             : avecAvisVf(qualiteTorrentio, photoLue.vf, photoLue.qualite);
       if (!(avisJour && avisJour.vff)) quality = avecAvisDoute(quality);
       // Film en français : une vraie sortie dans les sources suffit, sa VO est la VF (vfDuFrancais).
-      if (type === "movie" && facts.originalLanguage === "fr" && qualiteTorrentio && qualiteTorrentio.sources > 0) quality = vfDuFrancais({ ...quality, ...(qualiteTorrentio.incruste ? { incruste: true } : {}) });
+      if (type === "movie" && facts.originalLanguage === "fr" && qualiteTorrentio && qualiteTorrentio.sources > 0 && !qualiteTorrentio.etranger) quality = vfDuFrancais({ ...quality, ...(qualiteTorrentio.incruste ? { incruste: true } : {}) });
+      // Film en français encore au cinéma : pas de VF ni de qualité, quoi que disent les sources (seulementAuCinema).
+      if (type === "movie" && quality && seulementAuCinema(facts, aujourdhui)) quality = { ...SANS_QUALITE, vf: false, sources: quality.sources, langue: null };
       // Récent sans VF d'après l'avis du jour : « revoir », le serveur la redessine quelques heures plus tard.
       // Aussi sans avis du tout (plafond du jour, addon muet) : l'avis peut arriver dans l'heure par les rangées (Raison et
       // Sentiments, le 27 novembre 2026 : « Au cinéma » sur l'affiche, « VFQ possible » sur la fiche, d'après Lumio).

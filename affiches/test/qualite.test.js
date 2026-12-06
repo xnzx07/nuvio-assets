@@ -374,3 +374,35 @@ test("sous_titres_incrustes", async () => {
   assert.deepEqual([fr.vf, fr.langue, fr.incruste], [true, "vf", true]);
   assert.equal(vfDuFrancais({ vf: false, sources: 0 }).vf, false);
 });
+
+// Les Misérables (film français), au cinéma : chez Torrentio, des copies filmées en salle et deux fichiers doublés en
+// russe. Le russe n'est pas la VO : ça ne rend pas le film regardable (la fiche disait « Déjà dispo », le 6 décembre 2026).
+test("film_francais_double_dans_une_autre_langue_pas_dispo", async () => {
+  const { parseQuality, vfDuFrancais } = await import("../lib/qualite.js");
+  const flux = (...t) => t.map((title) => ({ name: "Torrentio\n1080p", title }));
+  const miserables = parseQuality([...flux("Дочь / Отверженные (2026) WEB-DL 1080p от ExKinoRay\n👤 14 ⚙️ Rutor / 🇷🇺",
+    "Дочь / Отверженные (2026) WEB-DLRip-AVC\n👤 132 ⚙️ Rutor / 🇷🇺"),
+    { name: "Torrentio\nCAM", title: "Les.miserables.2026.1080p.CAMRip.LAT.DUB.mp4\n🇲🇽" }]);
+  assert.deepEqual([miserables.sources, miserables.etranger], [2, true]);
+  assert.equal(vfDuFrancais(miserables).vf, false);
+  // une seule source qui peut porter la VO (sans drapeau, avec 🇫🇷, ou « Original Fra ») : regardable
+  for (const autre of ["Coward.2026.1080p.WEB-DL.CINEPHILIA", "Film 2026 WEB-DL\n🇬🇧 / 🇫🇷", "Градива [2026 WEB-DLRip] MVO + Original Fra\n🇬🇧 / 🇷🇺"]) {
+    const q = parseQuality(flux("Дочь (2026) WEB-DL\n🇷🇺", autre));
+    assert.equal(q.etranger, undefined, autre);
+    assert.equal(vfDuFrancais(q).vf, true, autre);
+  }
+});
+
+// La même règle que l'addon : film en français encore au cinéma, sans sortie chez soi.
+test("film_francais_seulement_au_cinema", async () => {
+  const { seulementAuCinema } = await import("../lib/statut.js");
+  const film = (dates, x = {}) => ({ type: "movie", originalLanguage: "fr", releases: [{ iso_3166_1: "FR", release_dates: dates.map(([type, d]) => ({ type, release_date: d })) }], ...x });
+  const oui = (f) => seulementAuCinema(f, "2026-12-06");
+  assert.equal(oui(film([[3, "2026-11-18"]])), true, "au cinéma");
+  assert.equal(oui(film([[3, "2026-12-20"]])), true, "pas encore sorti");
+  assert.equal(oui(film([[3, "2026-07-01"]])), false, "plus de 4 mois");
+  assert.equal(oui(film([[3, "2026-11-18"], [4, "2026-12-01"]])), false, "sortie numérique passée");
+  assert.equal(oui(film([[3, "2026-11-18"]], { plateformeFrance: true })), false, "sur une plateforme");
+  assert.equal(oui(film([[3, "2026-11-18"]], { originalLanguage: "en" })), false, "pas en français");
+  assert.equal(oui(film([[4, "2026-11-18"]])), false, "jamais en salle");
+});
