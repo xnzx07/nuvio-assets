@@ -5,6 +5,8 @@
 # et GEMINI_PUBLIC = "on" pour que la clé de l'instance serve aussi aux liens sans clé (voir worker/ai.js)
 # et RELAIS_KEY, la même valeur que la variable RELAIS_KEY du service d'affiches (Vercel) quand elle y est définie :
 # l'addon l'envoie à /vf.json pour faire lire la VF des sources d'une liste pas encore dans le cache du service.
+# Facultatif : TRACKERS_URL, TRACKERS_PSEUDO, TRACKERS_MDP, un compte sur un site de recherche de trackers, pour dater
+# l'arrivée de la VFF d'après les fichiers (worker/trackers.js) ; sans les trois, rien.
 # Copies auto-hébergées (voir README) : ADMIN_PASSWORD (espace hébergeur, 10 caractères au moins), DEPOT
 # (« pseudo/nuvio-assets ») et, conseillé, HOTE_SECRET (une longue suite de caractères au hasard).
 name = "nuvio-assets"

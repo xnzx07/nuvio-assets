@@ -1,0 +1,138 @@
+// La date d'arrivée de la VFF lue sur les trackers (worker/trackers.js, tourneeTrackers) : Toi, Moi et la Toscane, en
+// VFF depuis le 17 août 2026, était affiché « depuis le 4 déc. » (le jour où on l'avait vue).
+import { test, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { premiereVff } from "../worker/trackers.js";
+import worker, { tourneeTrackers, oublierAvis } from "../worker/index.js";
+import { fakeD1 } from "./support/d1.mjs";
+
+const H = 3600000;
+const jour = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+const midi = (n) => Date.parse(`${jour(n)}T11:00:00Z`);
+const fichier = (title, n, tmdbId = "900") => ({ title, publishedAt: midi(n), tmdbId });
+const VFF = [fichier("Film.2026.MULTi.TRUEFRENCH.1080p.WEB.H264-A", -2), fichier("Film.2026.MULTi.VF2.2160p.WEB.H265-B", -1)];
+
+test("premiereVff : le jour du plus ancien fichier VFF", () => {
+  assert.equal(premiereVff(VFF, 900), jour(-2));
+});
+test("premiereVff : un fichier seul ne suffit pas (L'Invitation, un seul « VFF » : en fait une VFQ)", () => {
+  assert.equal(premiereVff([VFF[0]], 900), null);
+});
+test("premiereVff : ni WEBRip, ni VFQ, ni MULTi seul, ni un autre film", () => {
+  assert.equal(premiereVff([
+    fichier("Film.2026.MULTi.VFF.2160p.WEBRIP.x265-HBO", -9), fichier("Film.2026.MULTi.VFF.1080p.HDTS-X", -9),
+    fichier("Film.2026.MULTi.VFQ.1080p.WEB-Q", -9), fichier("Film.2026.MULTi.1080p.WEB-M", -9),
+    fichier("Autre.2026.MULTi.VFF.1080p.WEB-A", -9, "1"), fichier("Autre.2026.MULTi.VFF.2160p.WEB-B", -9, "1"),
+  ], 900), null);
+});
+
+let env, appels, fichiers, rangees, trackersOk;
+beforeEach(() => {
+  oublierAvis();
+  globalThis.caches = { default: { match: async () => undefined, put: async () => {} } };
+  appels = []; fichiers = VFF; trackersOk = true;
+  rangees = { bientot: [{ id: "tt900", released: `${jour(1)}T00:00:00.000Z` }], semaine: [] };
+  globalThis.fetch = async (url, opts = {}) => {
+    const u = String(url);
+    if (u.includes("/find/tt")) {
+      const id = Number(/tt(\d+)/.exec(u)[1]);
+      return Response.json({ movie_results: [{ id, title: "Film", original_title: "Film", release_date: "2026-05-01" }] });
+    }
+    appels.push(u);
+    if (u === "https://t.test/api/auth/login") return new Response("{}", { headers: { "set-cookie": "s=1; Path=/; HttpOnly" } });
+    if (u.startsWith("https://t.test/api/streams/movie?")) {
+      assert.equal(opts.headers.Cookie, "s=1");
+      return Response.json({ trackers: [{ tracker: "A", ok: trackersOk, results: trackersOk ? fichiers : [] }] });
+    }
+    throw new Error("appel inattendu : " + u);
+  };
+  env = { TMDB_API_KEY: "tmdb", LIENS: fakeD1(), TRACKERS_URL: "https://t.test/", TRACKERS_PSEUDO: "p", TRACKERS_MDP: "m" };
+});
+const lire = async (p) => ({ metas: p.includes("skip") ? [] : p.includes("bientot") ? rangees.bientot : rangees.semaine });
+const tournee = (t = Date.now()) => tourneeTrackers(env, lire, { now: t, pause: 0 });
+const recherches = () => appels.filter((u) => u.includes("/api/streams/")).length;
+const avis = (cle = "movie/tt900") => env.LIENS.avis.has(cle) ? JSON.parse(env.LIENS.avis.get(cle).avis) : null;
+
+test("VFF trouvée : avis VFF daté du fichier, jour commun, affiche à redessiner", async () => {
+  const r = await tournee();
+  assert.deepEqual(r.vff, ["movie/tt900"]);
+  assert.equal(avis().vff, true);
+  assert.equal(avis().vffDepuis, jour(-2));
+  assert.equal(env.LIENS.jours.get("movie/tt900").depuis, jour(-2));
+  assert.ok(env.LIENS.nouvelles.has("movie/tt900"));
+});
+
+test("une date trop tardive déjà gardée est corrigée, sans redessiner une vieille VFF", async () => {
+  fichiers = [fichier("F.MULTi.VFF.1080p.WEB-A", -100), fichier("F.MULTi.VF2.2160p.WEB-B", -97)];
+  env.LIENS.jours.set("movie/tt900", { cle: "movie/tt900", vu: jour(-1), depuis: jour(-1) });
+  env.LIENS.avis.set("movie/tt900", { cle: "movie/tt900", avis: JSON.stringify({ vf: true, vff: true, sources: 3, l: 4, vffDepuis: jour(-1) }), t: Date.now(), depuis: null });
+  await tournee();
+  assert.equal(avis().vffDepuis, jour(-100));
+  assert.equal(env.LIENS.jours.get("movie/tt900").depuis, jour(-100));
+  assert.equal(env.LIENS.nouvelles.size, 0);
+});
+
+test("trouvée une fois : plus jamais redemandée, et remise si un autre avis l'a effacée", async () => {
+  await tournee();
+  env.LIENS.avis.set("movie/tt900", { cle: "movie/tt900", avis: JSON.stringify({ vf: false, sources: 1, l: 4 }), t: Date.now(), depuis: null });
+  env.LIENS.jours.delete("movie/tt900");
+  await tournee(Date.now() + 48 * H);
+  assert.equal(recherches(), 1);
+  assert.equal(avis().vffDepuis, jour(-2));
+});
+
+test("sans VFF : un film attendu est relu après 2 h, un autre après un jour", async () => {
+  fichiers = [];
+  rangees.semaine = [{ id: "tt901", released: `${jour(-30)}T00:00:00.000Z` }];
+  const t = Date.now();
+  await tournee(t);
+  assert.equal(recherches(), 2);
+  await tournee(t + H);
+  assert.equal(recherches(), 2);
+  await tournee(t + 2 * H);
+  assert.equal(recherches(), 3);
+  await tournee(t + 24 * H);
+  assert.equal(recherches(), 5);
+  assert.equal(avis(), null);
+});
+
+test("12 films au plus par passage, les attendus d'abord", async () => {
+  fichiers = [];
+  rangees.semaine = Array.from({ length: 19 }, (_, i) => ({ id: `tt${100 + i}`, released: `${jour(-30)}T00:00:00.000Z` }));
+  await tournee();
+  assert.equal(recherches(), 12);
+  assert.ok(appels.find((u) => u.includes("/api/streams/")).includes("tmdbId=900"));
+});
+
+test("aucun tracker n'a répondu : pas noté, relu au passage suivant", async () => {
+  trackersOk = false;
+  await tournee();
+  await tournee();
+  assert.equal(recherches(), 2);
+});
+
+test("réveil toutes les heures au quart, seulement avec les secrets", async () => {
+  const reveil = async (minute, e) => {
+    const demandes = [], attentes = [];
+    await worker.scheduled({ cron: "*/5 * * * *", scheduledTime: Date.UTC(2026, 11, 8, 10, minute) },
+      { ...e, SELF: { fetch: async (r) => { demandes.push(new URL(r.url).search); return Response.json({}); } } },
+      { waitUntil: (p) => attentes.push(p) });
+    await Promise.all(attentes);
+    return demandes;
+  };
+  assert.deepEqual(await reveil(15, env), ["?trackers=1"]);
+  assert.deepEqual(await reveil(20, env), []);
+  assert.deepEqual(await reveil(15, { TMDB_API_KEY: "tmdb" }), []);
+});
+
+test("sans les secrets : rien du tout", async () => {
+  delete env.TRACKERS_URL;
+  assert.deepEqual(await tournee(), { vus: 0, relus: 0, vff: [] });
+  assert.equal(appels.length, 0);
+});
+
+test("connexion refusée : une erreur dite, rien d'écrit", async () => {
+  globalThis.fetch = async () => new Response("{}", { status: 401 });
+  assert.equal((await tournee()).erreur, "connexion 401");
+  assert.equal(env.LIENS.ecritures.length, 0);
+});

@@ -48,6 +48,7 @@ import { hallPage } from "./hall.js";
 import { routeCinemeta } from "./cinemeta.js";
 import { animesDe } from "./anilist.js";
 import { douteStudio } from "./studios-vff.js";
+import { trackersRegles, connexion, fichiersDuFilm, premiereVff } from "./trackers.js";
 import { wikidataDe } from "./wikidata.js";
 import { videosCinemeta, videosReduites, oublierCinemeta, decoupageCinemeta, decoupageParDates, comptesDifferents, ficheRecomptee } from "./episodes.js";
 import { routeJeu } from "./jeu.js";
@@ -70,7 +71,7 @@ import { routeCpu } from "./cpu.js";
 import { routeReserve, nettoyerReserve } from "./reserve.js";
 import { looksDescriptive, aiTitles, aiMiss, resolveTitles, aiRecap, aiProfile, aiProfiles, aiRenewal, aiEnv, AI_WAIT_MS } from "./ai.js";
 
-const VERSION = "5.69.7";
+const VERSION = "5.70.0";
 // Format des réponses gardées dans le cache Cloudflare (pages de rangées, fiches) : à augmenter seulement quand
 // ce qu'elles contiennent change (champ ajouté, règle d'affichage…). Avec VERSION dans les clés, chaque mise à jour
 // vidait tous les caches d'un coup : pic d'appels TMDB et Gemini. Les réponses de Gemini ont leurs propres clés (ai.js).
@@ -1621,8 +1622,92 @@ export async function nouvellesVff(env) {
   return (results || []).map((r) => ({ cle: r.cle, t: r.t }));
 }
 
+/**
+ * La date d'arrivée de la VFF lue sur les trackers (worker/trackers.js), toutes les heures, sur les films de « Bientôt
+ * dispo » et « Dispo depuis peu » : la date vient du fichier, pas du jour où l'on a regardé (Toi, Moi et la Toscane, en
+ * VFF depuis le 17 août 2026, dit « depuis le 4 déc. »). Un film attendu (TRACKERS_AVANT jours avant sa date à
+ * TRACKERS_APRES après) est relu toutes les 2 heures, les autres une fois par jour ; TRACKERS_MAX par passage (50 appels
+ * sortants par requête). Trouvée, elle n'est plus jamais redemandée (table vff_trackers), et remise dans les avis si un
+ * autre l'a effacée. Rend { vus, relus, vff : [clés] }.
+ */
+const TRACKERS_MAX = 12, TRACKERS_AVANT = 5, TRACKERS_APRES = 7, TRACKERS_PAUSE_MS = 1500;
+// un peu moins que 2 h et qu'un jour : le réveil ne tombe pas à la seconde près
+const TRACKERS_PROCHE_MS = 110 * 60000, TRACKERS_LOIN_MS = 23 * 3600000;
+let trackersPrets = null;
+const preparerTrackers = (env) => (trackersPrets = trackersPrets || env.LIENS.prepare(
+  "CREATE TABLE IF NOT EXISTS vff_trackers (cle TEXT PRIMARY KEY, jour TEXT, t INTEGER NOT NULL)").run()
+  .catch((e) => { trackersPrets = null; throw e; }));
+export async function tourneeTrackers(env, lire, { now = Date.now(), pause = TRACKERS_PAUSE_MS } = {}) {
+  const rien = { vus: 0, relus: 0, vff: [] };
+  if (!env.LIENS || !trackersRegles(env)) return rien;
+  const films = new Map();
+  for (const [rangee, skips] of [["accueil-vod-bientot", [0, 20, 40]], ["accueil-vod-semaine", [0, 20]]]) {
+    for (const skip of skips) {
+      let metas = [];
+      try { metas = ((await lire(`/catalog/movie/${rangee}${skip ? `/skip=${skip}` : ""}.json`)) || {}).metas || []; } catch (e) { break; }
+      for (const m of metas) {
+        if (/^tt\d{1,10}$/.test(m.id || "")) films.set(`movie/${m.id}`, { cle: `movie/${m.id}`, imdb: m.id, jour: String(m.released || "").slice(0, 10) });
+      }
+      if (metas.length < 20) break;
+    }
+  }
+  if (!films.size) return rien;
+  await preparerTrackers(env);
+  const cles = [...films.keys()];
+  const { results } = await env.LIENS.prepare(`SELECT cle, jour, t FROM vff_trackers WHERE cle IN (${cles.map((_, i) => `?${i + 1}`).join(", ")})`).bind(...cles).all();
+  const notes = new Map((results || []).map((r) => [r.cle, r]));
+
+  // Les VFF déjà trouvées qu'un autre avis a effacées (Lumio relu sans elle) : remises, sans rien redemander.
+  const trouvees = cles.filter((c) => notes.get(c) && notes.get(c).jour);
+  const gardes = await lireAvisGardes(env, trouvees);
+  const aEcrire = new Map(trouvees.filter((c) => {
+    const a = (gardes.get(c) || {}).avis;
+    return !(a && a.vff && a.vffDepuis && a.vffDepuis <= notes.get(c).jour);
+  }).map((c) => [c, notes.get(c).jour]));
+
+  const avant = addDays(parisToday(), -TRACKERS_APRES), apres = addDays(parisToday(), TRACKERS_AVANT);
+  const choisis = [...films.values()]
+    .filter((f) => !(notes.get(f.cle) || {}).jour)
+    .map((f) => ({ ...f, proche: f.jour >= avant && f.jour <= apres, t: (notes.get(f.cle) || {}).t || 0 }))
+    .filter((f) => now - f.t >= (f.proche ? TRACKERS_PROCHE_MS : TRACKERS_LOIN_MS))
+    .sort((a, b) => b.proche - a.proche || a.t - b.t)
+    .slice(0, TRACKERS_MAX);
+
+  const lus = [];
+  if (choisis.length) {
+    const { cookie, erreur } = await connexion(env);
+    if (erreur) return { ...rien, vus: films.size, erreur };
+    for (const [i, f] of choisis.entries()) {
+      if (i && pause) await new Promise((r) => setTimeout(r, pause));
+      const d = await tmdb(env, `/find/${f.imdb}`, { external_source: "imdb_id" }).catch(() => null);
+      const film = d && (d.movie_results || [])[0];
+      if (!film) continue;
+      const fichiers = await fichiersDuFilm(env, cookie, film);
+      if (!fichiers) continue;
+      const jour = premiereVff(fichiers, film.id);
+      lus.push([f.cle, jour]);
+      if (jour) aEcrire.set(f.cle, jour);
+    }
+  }
+
+  if (aEcrire.size) {
+    await garderAvis(env, [...aEcrire].map(([cle, jour]) => {
+      const a = (gardes.get(cle) || {}).avis || {};
+      return [cle, { avis: { vf: true, vff: true, sources: Math.max(1, a.sources || 0), ...(a.qualite ? { qualite: a.qualite } : {}), l: AVIS_FORMAT, vffDepuis: jour, vffVu: jour }, t: now, depuis: null }];
+    }));
+  }
+  if (lus.length) {
+    const sql = "INSERT INTO vff_trackers (cle, jour, t) VALUES (?1, ?2, ?3) ON CONFLICT(cle) DO UPDATE SET jour = ?2, t = ?3";
+    await env.LIENS.batch(lus.map(([cle, jour]) => env.LIENS.prepare(sql).bind(cle, jour, now)));
+  }
+  // Les affiches redessinées tout de suite : seulement pour une VFF qui vient d'arriver.
+  const vff = lus.filter(([, jour]) => jour).map(([cle]) => cle);
+  await noterNouvellesVff(env, vff.filter((c) => aEcrire.get(c) >= addDays(parisToday(), -3))).catch((e) => console.warn(`nouvelles VFF : ${e && e.message}`));
+  return { vus: films.size, relus: lus.length, vff };
+}
+
 /** Pour les tests : oublie les plafonds atteints et la table des avis déjà préparée. */
-export const oublierAvis = () => { plafondsAtteints.clear(); avisPret = null; budgetPret = null; };
+export const oublierAvis = () => { plafondsAtteints.clear(); avisPret = null; budgetPret = null; joursPrets = null; nouvellesPret = null; trackersPrets = null; };
 
 async function lireVf(env, cles) {
   try {
@@ -3719,6 +3804,8 @@ export default {
       if (t.getUTCMinutes() < 5 && TOURNEES_JOUR_UTC.includes(t.getUTCHours())) lancerTourneeVfq(env, ctx);
       // Toutes les heures, à la demie : les films qui sortent demain (tourneeVeille).
       if (t.getUTCMinutes() >= 30 && t.getUTCMinutes() < 35) lancerTourneeVfq(env, ctx, true);
+      // Toutes les heures, au quart : la date d'arrivée de la VFF sur les trackers (tourneeTrackers).
+      if (t.getUTCMinutes() >= 15 && t.getUTCMinutes() < 20 && trackersRegles(env)) lancerTournee(env, ctx, "/vfq/tournee?trackers=1");
       return;
     }
     // Une demande à soi-même par photo (liaison SELF : chacune son budget de 50 appels sortants), sinon ici.
@@ -3737,8 +3824,11 @@ const CRON_TOPS = "tops";
 const TOURNEES_JOUR_UTC = [6, 9, 12, 15, 18, 21];
 /** Les films « VFQ possible » : une VFF sortie depuis (tourneeVfq). Par SELF : son propre budget d'appels. */
 function lancerTourneeVfq(env, ctx, veille = false) {
+  lancerTournee(env, ctx, `/vfq/tournee${veille ? "?veille=1" : ""}`);
+}
+function lancerTournee(env, ctx, chemin) {
   if (!env.SELF) return;
-  ctx.waitUntil(triCle(env).then((cle) => env.SELF.fetch(new Request(`https://self/vfq/tournee${veille ? "?veille=1" : ""}`, { method: "POST", headers: { "x-tri": cle } })))
+  ctx.waitUntil(triCle(env).then((cle) => env.SELF.fetch(new Request(`https://self${chemin}`, { method: "POST", headers: { "x-tri": cle } })))
     .catch((e) => console.warn(`tournée VFQ : ${e && e.message}`)));
 }
 
@@ -3994,6 +4084,11 @@ const app = {
         const res = ACTIF ? await fetch(SERVEUR_ADDON + p) : await app.fetch(new Request(url.origin + p), env, ctx);
         return res.ok ? res.json() : null;
       };
+      if (url.searchParams.get("trackers")) {
+        const r = await tourneeTrackers(env, lire);
+        console.log(`trackers : ${r.relus} lus sur ${r.vus}, ${r.vff.length} VFF${r.erreur ? `, ${r.erreur}` : ""}`);
+        return json(r, 0);
+      }
       return json(await (url.searchParams.get("veille") ? tourneeVeille : tourneeVfq)(env, lire), 0);
     }
     // Les listes Top du jour, lues une fois par jour par les copies sans clé TOP_10_KEY (prendreTops) : les mêmes que
