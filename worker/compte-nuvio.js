@@ -352,7 +352,7 @@ details.liens .dedans { display: grid; gap: 12px; padding: 0 14px 14px; }
 
   <section class="bloc" id="b-bascule" aria-label="Nouvelle adresse" hidden>
     <h2>Passe à la nouvelle adresse</h2>
-    <p class="aide">Ton compte utilise encore l'ancienne. Tout est gardé tel quel (addons, collections, accueil, affiches, profils) : seules les adresses changent.</p>
+    <p class="aide" id="bascule-aide">Ton compte utilise encore l'ancienne. Tout est gardé tel quel (addons, collections, accueil, affiches, profils) : seules les adresses changent.</p>
     <button type="button" class="principal" id="basculer">Passer à la nouvelle adresse</button>
     <button type="button" class="principal" id="recuperer" hidden>Récupérer aussi mes réglages du site</button>
   </section>
@@ -590,12 +590,23 @@ var __name = function (f) { return f; };
   const paires = () => JSON.parse([...PAIRES].reverse().join(""));
   const lireAddons = (n) => appelCompte("/rest/v1/addons?select=url,name,enabled,sort_order&profile_id=eq." + n + "&order=sort_order.asc");
   const numeros = () => (profilsNuvio.length ? profilsNuvio.map((x) => x.profile_index) : [1]);
+  // Les profils encore à l'ancienne adresse, par leur nom ; le bloc ne se montre que s'il y en a. Un profil qui prend les
+  // addons du principal ne compte pas : Nuvio ne lit plus sa liste à lui. Revérifié après un envoi et après la bascule.
   const proposer = async () => {
-    if (location.origin !== JUMELLES[1]) return;
+    if (location.origin !== JUMELLES[1]) return [];
+    const restent = [];
     for (const n of numeros()) {
+      const pr = profilsNuvio.find((x) => x.profile_index === n) || {};
+      if (n !== 1 && pr.uses_primary_addons) continue;
       const a = await lireAddons(n);
-      if (Array.isArray(a) && a.some((x) => String(x.url).startsWith(JUMELLES[0] + "/"))) { $("b-bascule").hidden = false; return; }
+      if (Array.isArray(a) && a.some((x) => String(x.url).startsWith(JUMELLES[0] + "/"))) restent.push("« " + (pr.name || "Profil " + n) + " »");
     }
+    $("b-bascule").hidden = !restent.length;
+    if (restent.length) {
+      $("bascule-aide").textContent = (restent.length > 1 ? "Les profils " + restent.join(", ") + " utilisent" : "Le profil " + restent[0] + " utilise") + " encore l'ancienne. Tout est gardé tel quel (addons, collections, accueil, affiches, profils) : seules les adresses changent.";
+      $("basculer").disabled = false; $("basculer").hidden = false;
+    }
+    return restent;
   };
   const basculer = async () => {
     const P = paires();
@@ -629,8 +640,12 @@ var __name = function (f) { return f; };
     const b = $("basculer"); b.disabled = true; etat("Passage à la nouvelle adresse…");
     try {
       await basculer();
+      // Relu dans le compte : on ne dit « fait » que si plus aucun profil n'a l'ancienne.
+      const restent = await proposer();
+      if (restent.length) { etat("Nuvio a gardé l'ancienne adresse (" + restent.join(", ") + ") : ferme Nuvio sur tes appareils, puis recommence.", true); return; }
       etat("C'est fait : ouvre Nuvio, tout est à la nouvelle adresse.");
-      b.hidden = true; $("recuperer").hidden = false;
+      $("bascule-aide").textContent = "Plus aucun profil n'a l'ancienne adresse.";
+      $("b-bascule").hidden = false; b.hidden = true; $("recuperer").hidden = false;
     } catch (e) { etat("Pas terminé : " + e.message + " Rien n'est perdu, recommence.", true); b.disabled = false; }
   });
   // Ce que le navigateur a gardé sur l'ancien site (réglages, clés des liens fixes, profils) : voir /transfert.
@@ -784,6 +799,7 @@ var __name = function (f) { return f; };
       e.append("C'est dans ton compte Nuvio", fin);
     }
     if (rates) $("p3").className = "";
+    await proposer().catch(() => {});
     fini();
     voir($("etat").textContent ? $("etat") : $("bilan"), "start");
   });

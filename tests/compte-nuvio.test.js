@@ -240,3 +240,37 @@ test("bascule : tout est gardé, seules les adresses et l'identifiant changent",
   assert.equal(envois.sync_push_home_catalog_settings.p_settings_json.items[0].addon_id, "fr.catalogue");
   assert.equal(envois.sync_push_profile_settings_blob, undefined);
 });
+
+test("bascule : le profil encore à l'ancienne adresse est nommé, et le bloc suit les envois", async () => {
+  const avant = "https://nuvio-assets.xnzxflix.workers.dev", ici = "https://cataloguefr.pages.dev";
+  const js = /<script>([\s\S]*?)<\/script>/.exec(compteNuvioPage({ origin: ici }))[1].replace("(() => {", "(() => { __name(() => {}, \"essai\");");
+  const els = {}, clics = {};
+  const el = (id) => els[id] || (els[id] = { id, value: "", hidden: false, textContent: "", className: "", checked: true, dataset: {}, append() {}, focus() {}, scrollIntoView() {},
+    addEventListener(t, f) { if (t === "click") clics[id] = f; } });
+  const addon = (base) => [{ url: base + "/fAbc/manifest.json", enabled: true, sort_order: 0 }];
+  // Le profil 3 prend les addons du principal : sa vieille liste ne sert plus, elle ne compte pas.
+  const comptes = { 1: addon(ici), 2: addon(avant), 3: addon(avant) };
+  const repond = (d) => Promise.resolve({ ok: true, status: 200, text: async () => JSON.stringify(d), json: async () => d });
+  const fetch = (u, o) => {
+    const a = String(u);
+    if (a.includes("well-known")) return repond({ backend_url: "https://n.test", publishable_key: "k" });
+    if (a.includes("sync_push_addons")) { const c = JSON.parse(o.body); comptes[c.p_profile_id] = c.p_addons; return repond(null); }
+    if (a.includes("/rest/v1/addons")) return repond(comptes[/profile_id=eq\.(\d+)/.exec(a)[1]]);
+    if (a.includes("pull_profiles")) return repond([{ profile_index: 1, name: "Moi" }, { profile_index: 2, name: "Salon" }, { profile_index: 3, name: "Invité", uses_primary_addons: true }]);
+    if (a.includes("/rest/")) return repond([]);
+    return repond({ id: "fr.catalogue" });
+  };
+  vm.runInNewContext(js, { document: { getElementById: el, createElement: () => el(String(Math.random())), querySelectorAll: () => [] },
+    location: { hash: "", origin: ici }, localStorage: { getItem: (k) => (/nuvio/i.test(k) ? JSON.stringify({ acces: "a.b.c", renouv: "r" }) : null), setItem() {} },
+    URLSearchParams, URL, fetch, atob, matchMedia: () => ({ matches: true }), setTimeout, clearTimeout, clearInterval, crypto: globalThis.crypto });
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(els["b-bascule"].hidden, false);
+  assert.match(els["bascule-aide"].textContent, /Salon/);
+  assert.doesNotMatch(els["bascule-aide"].textContent, /Moi|Invité/);
+  // Un envoi dans ce profil remplace l'ancien lien : le bloc disparaît sans recharger.
+  Object.assign(el("lien"), { value: ici + "/fAbc/manifest.json" });
+  Object.assign(el("profil"), { value: "2", selectedOptions: [] });
+  for (const id of ["e-coll", "e-acc", "e-aff"]) el(id).checked = false;
+  await clics.envoyer();
+  assert.equal(els["b-bascule"].hidden, true);
+});
