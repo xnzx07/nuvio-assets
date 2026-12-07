@@ -14,7 +14,7 @@ fi
 if [ ! -x wireproxy ]; then
   curl -sL "https://github.com/windtf/wireproxy/releases/download/v1.1.3/wireproxy_linux_$A.tar.gz" | tar xz wireproxy
 fi
-[ -f wgcf-account.toml ] || yes | ./wgcf register
+[ -f wgcf-account.toml ] || ./wgcf register --accept-tos
 [ -f wgcf-profile.conf ] || ./wgcf generate
 printf 'WGConfig = /opt/warp/wgcf-profile.conf\n\n[http]\nBindAddress = 127.0.0.1:40001\n' > wireproxy.conf
 chown -R root:affiches /opt/warp; chmod 750 /opt/warp; chmod 640 wgcf-account.toml wgcf-profile.conf wireproxy.conf
