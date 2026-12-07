@@ -1,0 +1,17 @@
+[Unit]
+Description=Sortie Cloudflare WARP en proxy HTTP local pour le relais (127.0.0.1:40001), sans toucher au réseau du serveur
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=affiches
+ExecStart=/opt/warp/wireproxy -c /opt/warp/wireproxy.conf
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -14,6 +14,7 @@ import http from 'node:http';
 import https from 'node:https';
 import dns from 'node:dns';
 import net from 'node:net';
+import tls from 'node:tls';
 import crypto from 'node:crypto';
 
 const env = process.env;
@@ -29,6 +30,9 @@ const HOTES = (env.RELAIS_HOTES ?? 'debrid.it,alldebrid.com,alldebrid.fr,real-de
   .split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 const ORIGINES = (env.RELAIS_ORIGINES ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 const EN_LOCAL = env.RELAIS_ESSAI_LOCAL === '1'; // essais seulement : accepte http et localhost
+// Sortie par un proxy HTTP local (RELAIS_PROXY=http://127.0.0.1:40001) : AllDebrid (debrid.it) refuse les adresses de serveurs
+// d'hébergement (503 « unavailable », essai du 2026-12-07 depuis Oracle), donc les fichiers sortent par Cloudflare WARP (wireproxy).
+const PROXY = env.RELAIS_PROXY ? new URL(env.RELAIS_PROXY) : null;
 const VIE_SESSION = 6 * 3600e3;
 const SAUTS_MAX = 5;
 
@@ -56,13 +60,41 @@ const lookupSur = (host, opts, cb) => {
   });
 };
 
+// Connexion à un serveur permis à travers le proxy : le DNS est résolu ICI (donc contrôlé par lookupSur, jamais d'adresse privée),
+// puis CONNECT vers l'adresse IP, puis TLS avec le nom du serveur.
+class AgentProxy extends https.Agent {
+  createConnection(opts, cb) {
+    const host = String(opts.servername || opts.host || opts.hostname), port = Number(opts.port) || 443;
+    lookupSur(host, {}, (err, ip) => {
+      if (err) return cb(err);
+      const s = net.connect(Number(PROXY.port), PROXY.hostname);
+      s.setTimeout(30000, () => s.destroy(new Error('délai du proxy')));
+      s.once('error', cb);
+      s.once('connect', () => { const cible = `${net.isIPv6(ip) ? `[${ip}]` : ip}:${port}`; s.write(`CONNECT ${cible} HTTP/1.1\r\nHost: ${cible}\r\n\r\n`); });
+      let tete = Buffer.alloc(0);
+      const onData = (c) => {
+        tete = Buffer.concat([tete, c]);
+        const i = tete.indexOf('\r\n\r\n');
+        if (i < 0) { if (tete.length > 4096) s.destroy(new Error('proxy illisible')); return; }
+        s.off('data', onData); s.off('error', cb); s.setTimeout(0);
+        if (!/^HTTP\/1\.[01] 200/.test(tete.toString('latin1', 0, 16))) { s.destroy(); return cb(new Error('proxy refuse')); }
+        const t = tls.connect({ socket: s, servername: host });
+        t.once('secureConnect', () => cb(null, t));
+        t.once('error', cb);
+      };
+      s.on('data', onData);
+    });
+  }
+}
+const agentProxy = PROXY ? new AgentProxy() : undefined;
+
 // ---- lecture amont, redirections suivies à la main (chaque saut revérifié)
 function amont(url, range, signal) {
   return new Promise((resolve, reject) => {
     const u = new URL(url);
     if (!(u.protocol === 'https:' || (EN_LOCAL && u.protocol === 'http:')) || !hoteOk(u.hostname)) return reject(Object.assign(new Error('hôte refusé'), { code: 'EREFUSE' }));
     const lib = u.protocol === 'https:' ? https : http;
-    const req = lib.request(u, { method: 'GET', lookup: lookupSur, signal, timeout: 30000, headers: { 'User-Agent': 'Mozilla/5.0', Accept: '*/*', ...(range ? { Range: range } : {}) } }, resolve);
+    const req = lib.request(u, { method: 'GET', lookup: lookupSur, ...(agentProxy && u.protocol === 'https:' ? { agent: agentProxy } : {}), signal, timeout: 30000, headers: { 'User-Agent': 'Mozilla/5.0', Accept: '*/*', ...(range ? { Range: range } : {}) } }, resolve);
     req.on('timeout', () => req.destroy(new Error('délai')));
     req.on('error', reject);
     req.end();
