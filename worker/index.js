@@ -70,7 +70,7 @@ import { routeCpu } from "./cpu.js";
 import { routeReserve, nettoyerReserve } from "./reserve.js";
 import { looksDescriptive, aiTitles, aiMiss, resolveTitles, aiRecap, aiProfile, aiProfiles, aiRenewal, aiEnv, AI_WAIT_MS } from "./ai.js";
 
-const VERSION = "5.69.6";
+const VERSION = "5.69.7";
 // Format des réponses gardées dans le cache Cloudflare (pages de rangées, fiches) : à augmenter seulement quand
 // ce qu'elles contiennent change (champ ajouté, règle d'affichage…). Avec VERSION dans les clés, chaque mise à jour
 // vidait tous les caches d'un coup : pic d'appels TMDB et Gemini. Les réponses de Gemini ont leurs propres clés (ai.js).
@@ -114,7 +114,7 @@ const SEASONS = {
 const JOUR_PARIS = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" });
 const HEURE_PARIS = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Paris", hour: "numeric", hourCycle: "h23" });
 function parisToday() {
-  return JOUR_PARIS.format(new Date());
+  return JOUR_PARIS.format(new Date(Date.now()));
 }
 
 function addDays(iso, days) {
@@ -1503,15 +1503,58 @@ export async function lireVfPhoto(env, cles) {
 }
 
 /**
- * La tournée de nuit des films « VFQ possible » de « Bientôt dispo » : Lumio relu pour chacun (VFQ_PLAFOND, 40 par
- * nuit, à part des autres plafonds), même avec un avis « VF » gardé, pour trouver une VFF prouvée par les noms
- * (TRUEFRENCH, VFF, VF2) dès qu'elle sort. Sans elle, un film que personne n'ouvre restait « VFQ possible » jusqu'à la
- * date française (Resident Evil, le 11 novembre 2026 : en VFF bien avant le 16 janvier). L'avis trouvé est gardé comme
- * les autres (mémoire commune) : fiches, rangées et affiches le lisent ensuite. lire(chemin) : une page de la rangée
- * (le serveur qui la sert). { vus, relus, vff : [clés] }.
+ * La tournée des films « VFQ possible » de « Bientôt dispo » : Lumio relu pour chacun (VFQ_PLAFOND, 40 par jour, à part
+ * des autres plafonds), même avec un avis « VF » gardé, pour trouver une VFF prouvée par les noms (TRUEFRENCH, VFF, VF2)
+ * dès qu'elle sort. Sans elle, un film que personne n'ouvre restait « VFQ possible » jusqu'à la date française (Resident
+ * Evil, le 11 novembre 2026 : en VFF bien avant le 16 janvier). L'avis trouvé est gardé comme les autres (mémoire
+ * commune) : fiches, rangées et affiches le lisent ensuite. lire(chemin) : une page de la rangée (le serveur qui la sert).
+ * { vus, relus, vff : [clés] }.
+ * Le plafond est étalé sur la journée et réparti entre tous les films (choixTournee) : les 6, 9 et 12 h UTC du 5 décembre
+ * 2026 relisaient les mêmes 18 premiers films et vidaient les 40 lectures avant 11 h ; la VFF de Clayface, sortie dans
+ * l'après-midi, n'a été vue que la nuit suivante (« depuis le 6 »).
  */
 export async function tourneeVfq(env, lire) {
-  return tourneeBientot(env, lire, (m) => /^📅 VFQ possible/u.test(m.description || ""), { budget: "vfq", relire: true });
+  return tourneeBientot(env, lire, (m) => /^📅 VFQ possible/u.test(m.description || ""), { budget: "vfq", relire: true, etaler: true });
+}
+/**
+ * Les lectures de la journée, étalées : la part du plafond déjà permise à cette heure de Paris (de 10 % la nuit à tout à
+ * 23 h), moins ce qui est lu. Les tournées de 5, 7, 10, 13, 16, 19 et 22 h se partagent ainsi le plafond au lieu de le
+ * vider à la première. Rend le nombre de lectures permises à ce passage.
+ */
+const PART_JOUR_MIN = 0.1;
+export async function lecturesPermises(env, source, now = Date.now()) {
+  const [variable, defaut, prefixe] = PLAFONDS[source];
+  const total = Number(env[variable]) > 0 ? Number(env[variable]) : defaut;
+  const heure = Number(HEURE_PARIS.format(new Date(now)));
+  const part = Math.min(1, Math.max(PART_JOUR_MIN, (heure - 3) / 20));
+  let prises = 0;
+  if (env.LIENS) {
+    try {
+      const r = await env.LIENS.prepare("SELECT n FROM sf_budget WHERE j = ?1").bind(prefixe + parisToday()).first();
+      prises = (r && r.n) || 0;
+    } catch (e) { /* pas de compteur : le plafond (reserver) reste seul juge */ }
+  }
+  return Math.max(0, Math.ceil(total * part) - prises);
+}
+/** Relue au plus tôt 2 h après sa dernière lecture, et d'autant plus vite qu'elle approche de sa date (7 jours : triple). */
+const RELECTURE_MIN_MS = 2 * 3600000, JOURS_PROCHES = 7, POIDS_PROCHE = 3;
+/**
+ * Les films à relire à ce passage, parmi tous ceux de la rangée : le plus longtemps resté sans lecture d'abord (un film
+ * jamais lu en tête), pondéré par la proximité de sa date de sortie chez soi ; pas ceux lus depuis moins de 2 h.
+ * films : [{ cle, jour }] (jour : la date affichée du film, AAAA-MM-JJ ou rien) ; lus : Map clé → { t }.
+ */
+export function choixTournee(films, lus, max, now = Date.now()) {
+  const proche = addDays(parisToday(), JOURS_PROCHES);
+  return films
+    .map((f, i) => {
+      const t = (lus.get(f.cle) || {}).t;
+      const age = t > 0 ? now - t : Infinity;
+      return { cle: f.cle, i, age, score: age * (f.jour && f.jour <= proche ? POIDS_PROCHE : 1) };
+    })
+    .filter((f) => f.age >= RELECTURE_MIN_MS)
+    .sort((a, b) => (b.score === a.score ? a.i - b.i : b.score - a.score))
+    .slice(0, max)
+    .map((f) => f.cle);
 }
 /**
  * Les films de « Bientôt dispo » qui sortent demain en France (« 📅 Dispo le 1 déc. ») : relus toutes les heures, même
@@ -1527,19 +1570,26 @@ export async function tourneeVeille(env, lire) {
   return tourneeBientot(env, lire, (m) => (m.description || "").startsWith(demain) || sortiSansVf(m), { budget: "veille", forcer: true });
 }
 async function tourneeBientot(env, lire, garder, opts) {
-  const cles = [];
+  const films = [];
   for (const skip of [0, 20, 40]) {
     let metas = [];
     try { metas = ((await lire(`/catalog/movie/accueil-vod-bientot${skip ? `/skip=${skip}` : ""}.json`)) || {}).metas || []; } catch (e) { break; }
     for (const m of metas) {
-      if (/^tt\d{1,10}$/.test(m.id || "") && garder(m)) cles.push(`movie/${m.id}`);
+      if (/^tt\d{1,10}$/.test(m.id || "") && garder(m)) films.push({ cle: `movie/${m.id}`, jour: String(m.released || "").slice(0, 10) });
     }
     if (metas.length < 20) break;
   }
-  const uniques = [...new Set(cles)].slice(0, SF_MAX);
+  const uniques = [...new Map(films.map((f) => [f.cle, f])).values()];
   if (!uniques.length) return { vus: 0, relus: 0, vff: [] };
-  const { avis, trace } = await avisDuJour(env, uniques, opts.budget, opts);
-  const vff = uniques.filter((c) => avis.get(c) && avis.get(c).vff);
+  let cles = uniques.slice(0, SF_MAX).map((f) => f.cle);
+  if (opts.etaler) {
+    // Tous les films de la rangée à tour de rôle, au rythme du jour (lecturesPermises, choixTournee).
+    const permises = await lecturesPermises(env, opts.budget);
+    cles = permises > 0 ? choixTournee(uniques, await lireAvisGardes(env, uniques.map((f) => f.cle)), Math.min(SF_MAX, permises)) : [];
+    if (!cles.length) return { vus: uniques.length, relus: 0, vff: [], rythme: permises > 0 ? "rien à relire" : "part du jour prise" };
+  }
+  const { avis, trace } = await avisDuJour(env, cles, opts.budget, opts);
+  const vff = cles.filter((c) => avis.get(c) && avis.get(c).vff);
   await noterNouvellesVff(env, vff).catch((e) => console.warn(`nouvelles VFF : ${e && e.message}`));
   return { vus: uniques.length, relus: avis.size, vff, trace };
 }

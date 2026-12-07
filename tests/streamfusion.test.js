@@ -27,6 +27,8 @@ const ctx = { waitUntil: () => {} };
 // La réserve de la photo tombe après 7 h à Paris : ces tests fixent l'heure.
 const aHeure = async (iso, fn) => { const h = mock.method(Date, "now", () => Date.parse(iso)); try { return await fn(); } finally { h.mock.restore(); } };
 const LA_NUIT = "2026-11-01T02:00:00Z";
+// Une tournée « n » heures plus tard (une tournée ne relit pas un film lu depuis moins de 2 h).
+const plusTard = (n, fn) => aHeure(new Date(Date.now() + n * 3600000).toISOString(), fn);
 const sf = (video, cle = "cle-relais", e = env) => worker.fetch(new Request(`https://x/sf/${video}.json`, { headers: cle ? { "X-Relais-Cle": cle } : {} }), e, ctx);
 
 // L'avis de StreamFusion pour le service d'affiches : seulement avec la clé du relais ; gardé un jour (un titre n'est
@@ -440,13 +442,14 @@ test("tournee_vfq_relit_lumio_pour_trouver_la_vff", async () => {
     { id: "tmdb:9", description: "📅 VFQ possible\nRésumé" } ] };
   const lus = [];
   const lire = async (p) => { lus.push(p); return rangee; };
-  const e = { ...env, LUMIO_URL: "https://lumio.test/p/manifest.json", VFQ_PLAFOND: "5" };
+  const e = { ...env, LUMIO_URL: "https://lumio.test/p/manifest.json", VFQ_PLAFOND: "50" };
   const premier = await tourneeVfq(e, lire);
-  assert.deepEqual(premier, { vus: 1, relus: 1, vff: [] });
+  assert.deepEqual({ vus: premier.vus, relus: premier.relus, vff: premier.vff }, { vus: 1, relus: 1, vff: [] });
   assert.deepEqual(lus, ["/catalog/movie/accueil-vod-bientot.json"], "moins de 20 : une page");
   // Le lendemain, la VFF est sortie : l'avis « VF » gardé 7 jours est relu quand même.
   vff = true;
-  assert.deepEqual(await tourneeVfq(e, lire), { vus: 1, relus: 1, vff: ["movie/tt951"] });
+  const deuxieme = await plusTard(3, () => tourneeVfq(e, lire));
+  assert.deepEqual({ vus: deuxieme.vus, relus: deuxieme.relus, vff: deuxieme.vff }, { vus: 1, relus: 1, vff: ["movie/tt951"] });
   assert.equal(appels.length, 2);
   // Noté pour le serveur des affiches, qui redessine tout de suite ses affiches (/vff/nouvelles.json, avec la clé).
   const nouvelles = async (cle) => worker.fetch(new Request("https://x/vff/nouvelles.json", { headers: cle ? { "X-Relais-Cle": cle } : {} }), e, ctx).then((r) => r.json());
@@ -477,7 +480,7 @@ test("vf_sans_vff_gardee_ailleurs_relue_dans_la_memoire_commune", async () => {
   const ailleurs = new Map(store);
   vff = true;
   const rangee = { metas: [{ id: "tt971", description: "📅 VFQ possible\nRésumé" }] };
-  assert.deepEqual((await tourneeVfq(e, async () => rangee)).vff, ["movie/tt971"]);
+  assert.deepEqual((await plusTard(3, () => tourneeVfq(e, async () => rangee))).vff, ["movie/tt971"]);
   store = ailleurs;
   const n = appels.length;
   assert.equal((await (await sf("movie/tt971", "cle-relais", e)).json()).vff, true);
@@ -682,4 +685,46 @@ test("blu_ray_avant_toute_sortie_chez_soi_ecarte", async () => {
   assert.equal(await vf(842), true, "sorti en numérique : possible");
   assert.equal(await vf(843), true, "en salle il y a longtemps : possible");
   assert.equal(await vf(844), true, "pas un disque : gardé");
+});
+
+// La tournée « VFQ possible » étale ses 40 lectures sur la journée et fait tourner tous les films. Clayface, le 5 décembre
+// 2026 : les mêmes 18 premiers films relus à 6, 9 et 12 h UTC, plafond vidé avant 11 h, VFF de l'après-midi vue la nuit suivante.
+test("tournee_vfq_etale_le_plafond_et_fait_tourner_les_films", async () => {
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.startsWith("https://lumio.test/p/stream/")) {
+      appels.push(u);
+      return Response.json({ streams: [{ name: "[AD⚡️] Lumio", description: "4K • WEB-DL | 🇫🇷 🇨🇦 ✓ | 🔎 C411 | 🗂️ Film.2026.MULTi.2160p.WEB.mkv", url: "https://lumio.test/play/x" }] });
+    }
+    return new Response("{}");
+  };
+  const e = { ...env, LUMIO_URL: "https://lumio.test/p/manifest.json", VFQ_PLAFOND: "40" };
+  const films = Array.from({ length: 30 }, (_, i) => ({ id: `tt${3000 + i}`, description: "📅 VFQ possible\nRésumé" }));
+  const lire = async (p) => ({ metas: p.includes("skip=20") ? films.slice(20) : p.includes("skip=40") ? [] : films.slice(0, 20) });
+  const lus = new Set();
+  const passage = async (heureUtc) => {
+    const avant = appels.length;
+    const r = await aHeure(`2026-12-05T${heureUtc}:00:00Z`, () => tourneeVfq(e, lire));
+    appels.slice(avant).forEach((u) => lus.add(/tt\d+/.exec(u)[0]));
+    return appels.length - avant;
+  };
+  // Les tournées de 4, 6, 9, 12, 15, 18 et 21 h UTC : à Paris 5, 7, 10, 13, 16, 19 et 22 h (de 4 à 8, 14, 20, 26, 32, 38 permises au total).
+  const n = [];
+  for (const h of ["04", "06", "09", "12", "15", "18", "21"]) n.push(await passage(h));
+  assert.deepEqual(n.map((x, i) => n.slice(0, i + 1).reduce((a, b) => a + b, 0)), [4, 8, 14, 20, 26, 32, 38], "la part du jour, pas tout le matin");
+  assert.ok(n[5] > 0 && n[6] > 0, "il reste des lectures pour le soir (19 h et 22 h)");
+  assert.equal(lus.size, 30, "tous les films lus à tour de rôle, pas seulement les 18 premiers");
+});
+
+// Un film lu depuis moins de 2 h n'est pas relu, et celui dont la date approche (7 jours) passe avant les autres de même âge.
+test("tournee_vfq_choix_ancien_et_date_proche", async () => {
+  const { choixTournee } = await import("../worker/index.js");
+  const maintenant = Date.parse("2026-12-05T12:00:00Z");
+  const h = (n) => maintenant - n * 3600000;
+  const lus = new Map([["movie/a", { t: h(10) }], ["movie/b", { t: h(5) }], ["movie/c", { t: h(1) }], ["movie/d", { t: h(4) }]]);
+  const films = [{ cle: "movie/a", jour: "2026-12-30" }, { cle: "movie/b", jour: "2026-12-08" }, { cle: "movie/c", jour: "2026-12-06" },
+    { cle: "movie/d", jour: "2026-12-30" }, { cle: "movie/e", jour: "" }];
+  assert.deepEqual(choixTournee(films, lus, 10, maintenant), ["movie/e", "movie/b", "movie/a", "movie/d"],
+    "jamais lu d'abord ; b (5 h × 3 = 15) avant a (10 h) ; c lu il y a 1 h : écarté");
+  assert.deepEqual(choixTournee(films, lus, 2, maintenant), ["movie/e", "movie/b"]);
 });
