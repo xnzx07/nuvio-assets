@@ -667,7 +667,9 @@ var __name = function (f) { return f; };
       $("code").textContent = s.user_code; $("ouvrir").href = s.verification_uri_complete;
       chargerQr().then((qrcode) => { $("qr").innerHTML = qrSvg(qrcode, s.verification_uri_complete, "QR code de connexion à Nuvio", true); }, () => {});
       montrer("code", true);
-      const fin = Date.parse(s.expires_at) || Date.now() + 600000, pas = Math.max(2, s.poll_interval_seconds || 3) * 1000;
+      // 5 minutes comptées d'ici, pas jusqu'à s.expires_at : un appareil dont l'horloge avance verrait son code déjà expiré.
+      // La vraie fin reste dite par Nuvio (statut « expired »).
+      const fin = Date.now() + 300000, pas = Math.max(2, s.poll_interval_seconds || 3) * 1000;
       const reste = () => { const t = Math.max(0, Math.round((fin - Date.now()) / 1000)); $("reste").textContent = "expire dans " + Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0"); };
       reste(); minuteur = setInterval(reste, 1000);
       const tour = async () => {

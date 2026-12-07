@@ -274,3 +274,28 @@ test("bascule : le profil encore à l'ancienne adresse est nommé, et le bloc su
   await clics.envoyer();
   assert.equal(els["b-bascule"].hidden, true);
 });
+
+test("connexion : un appareil dont l'horloge avance ne voit pas son code déjà expiré", async () => {
+  const ici = "https://cataloguefr.pages.dev";
+  const js = /<script>([\s\S]*?)<\/script>/.exec(compteNuvioPage({ origin: ici }))[1].replace("(() => {", "(() => { __name(() => {}, \"essai\");");
+  const els = {}, clics = {}, tours = [];
+  const el = (id) => els[id] || (els[id] = { id, value: "", hidden: false, textContent: "", className: "", dataset: {}, append() {}, focus() {}, scrollIntoView() {},
+    addEventListener(t, f) { if (t === "click") clics[id] = f; } });
+  const repond = (d) => Promise.resolve({ ok: true, status: 200, text: async () => JSON.stringify(d), json: async () => d });
+  const demandes = [];
+  const fetch = (u) => {
+    const a = String(u);
+    demandes.push(a);
+    if (a.includes("well-known")) return repond({ backend_url: "https://n.test", publishable_key: "k" });
+    // Vu d'un appareil en avance d'une heure, les 5 minutes du serveur sont finies depuis longtemps.
+    if (a.includes("start_device_login_session")) return repond([{ user_code: "ABC123", device_code: "d", verification_uri_complete: "https://nuvio.tv/link?code=ABC123", expires_at: new Date(Date.now() - 55 * 60000).toISOString(), poll_interval_seconds: 3 }]);
+    return repond([{ status: "pending" }]);
+  };
+  vm.runInNewContext(js, { document: { getElementById: el, createElement: () => el(String(Math.random())), querySelectorAll: () => [], head: { append() {} } },
+    location: { hash: "", origin: ici }, localStorage: { getItem: () => null, setItem() {} },
+    chargerQr: () => new Promise(() => {}), URLSearchParams, URL, fetch, atob, matchMedia: () => ({ matches: true }), setTimeout: (f) => tours.push(f), clearTimeout() {}, setInterval: () => 1, clearInterval() {}, crypto: globalThis.crypto });
+  await clics.connecter();
+  assert.match(els.reste.textContent, /expire dans (5:00|4:5\d)/);
+  await tours.at(-1)();
+  assert.ok(demandes.some((a) => a.includes("poll_tv_login_session")), "la page attend l'accord au lieu de dire « expiré »");
+});
