@@ -34,7 +34,11 @@ function correspond(query, nom) {
 }
 
 /**
- * Les références TMDB, d'après les éléments trouvés ([{ id, nom }]) et les lignes SPARQL. Le plus connu des éléments
+ * Les références TMDB, d'après les éléments trouvés ([{ id, nom }]) et les lignes SPARQL. Une œuvre ou un personnage dont
+ * le nom est exactement la requête passe devant ceux dont le nom ne fait que commencer par elle (« elsa » : le personnage de La
+ * Reine des neiges, pas l'actrice Elsa Lanchester, 37 pages Wikipédia contre 51), s'il est à peu près aussi connu (la moitié des pages au
+ * moins : « gabin » garde Jean Gabin, pas le groupe de musique Gabin) ; pas une personne (« jojo » : JoJo's Bizarre
+ * Adventure, pas la chanteuse JoJo) ; sinon le plus connu des éléments
  * qui mènent quelque part l'emporte, et le suivant seulement s'il est du même genre (deux œuvres : « got » →
  * Le Trône de fer ; pas une personne après une œuvre).
  */
@@ -57,7 +61,11 @@ export function referencesDe(elements, lignes) {
   }
   const out = [];
   let genre = null;
-  const tries = elements.map((e, i) => ({ ...e, i })).sort((a, b) => (connu.get(b.id) || 0) - (connu.get(a.id) || 0) || a.i - b.i);
+  const top = Math.max(0, ...elements.map((e) => connu.get(e.id) || 0));
+  const personne = (e) => { const x = par.get(e.id); return !!x && !!x.person && !x.tv && !x.movie; };
+  const exact = (e) => !!e.exact && !personne(e) && (connu.get(e.id) || 0) >= 0.5 * top;
+  const tries = elements.map((e, i) => ({ ...e, i }))
+    .sort((a, b) => exact(b) - exact(a) || (connu.get(b.id) || 0) - (connu.get(a.id) || 0) || a.i - b.i);
   for (const { id, nom } of tries) {
     const e = par.get(id);
     if (!e) continue;
@@ -89,7 +97,7 @@ const lire = (url) => fetch(url, { headers: ENTETES, signal: AbortSignal.timeout
 export async function wikidataDe(query) {
   const q = norm(query);
   if (q.replace(/ /g, "").length < MIN_LETTRES || q.split(" ").length > 4) return [];
-  const cle = new Request(`https://cache.local/wikidata-v1/${encodeURIComponent(q)}`);
+  const cle = new Request(`https://cache.local/wikidata-v2/${encodeURIComponent(q)}`);
   const hit = await caches.default.match(cle).catch(() => null);
   if (hit) return hit.json();
   if (Date.now() < pauseJusqua) return null;
@@ -100,7 +108,9 @@ export async function wikidataDe(query) {
       lire(`${API}?action=query&list=search&srsearch=${encodeURIComponent(`${query} haswbstatement:P4985|P4947|P4983|P1441`)}&srlimit=4&format=json`),
     ]);
     const elements = [];
-    for (const r of noms.search || []) if (correspond(query, r.match && r.match.text)) elements.push({ id: r.id, nom: r.label || r.match.text });
+    for (const r of noms.search || []) {
+      if (correspond(query, r.match && r.match.text)) elements.push({ id: r.id, nom: r.label || r.match.text, exact: norm(r.match.text) === q });
+    }
     for (const r of (texte.query && texte.query.search) || []) if (!elements.some((e) => e.id === r.title)) elements.push({ id: r.title, nom: null });
     const choisis = elements.slice(0, 11);
     if (!choisis.length) refs = [];
@@ -117,7 +127,7 @@ export async function wikidataDe(query) {
       const lignes = (r.results && r.results.bindings) || [];
       // Élément trouvé en plein texte : gardé si son nom contient les mots tapés (« Jean-Paul Belmondo »).
       const libelles = new Map(lignes.map((b) => [b.item.value.split("/").pop(), b.itemLabel && b.itemLabel.value]));
-      const retenus = choisis.map((e) => ({ ...e, nom: e.nom || libelles.get(e.id) }))
+      const retenus = choisis.map((e) => { const nom = e.nom || libelles.get(e.id); return { ...e, nom, exact: e.exact || norm(nom) === q }; })
         .filter((e) => e.nom && (correspond(query, e.nom) || (noms.search || []).some((s) => s.id === e.id)));
       refs = referencesDe(retenus, lignes);
     }

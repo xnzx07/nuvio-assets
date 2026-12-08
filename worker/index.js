@@ -54,7 +54,7 @@ import { videosCinemeta, videosReduites, oublierCinemeta, decoupageCinemeta, dec
 import { routeJeu } from "./jeu.js";
 import { routeEtat } from "./etat.js";
 import { statique } from "./statique.js";
-import { smartSearch, prepareWords, isExact, norm, capQuery, genreQuery, filmography, sansObscurs } from "./search.js";
+import { smartSearch, prepareWords, isExact, norm, capQuery, genreQuery, filmography, sansObscurs, scoreOf } from "./search.js";
 import { imdbRating, notesImdb } from "./ratings.js";
 import { ROWS as FAC_ROWS, facultativeCatalogs, laureats, SAGA_IDS, SAGA_CATALOGS, sagaCatalog, inReleaseOrder } from "./facultatives.js";
 import { transfertPage } from "./transfert.js";
@@ -71,7 +71,7 @@ import { routeCpu } from "./cpu.js";
 import { routeReserve, nettoyerReserve } from "./reserve.js";
 import { looksDescriptive, aiTitles, aiMiss, resolveTitles, aiRecap, aiProfile, aiProfiles, aiRenewal, aiEnv, AI_WAIT_MS } from "./ai.js";
 
-const VERSION = "5.70.2";
+const VERSION = "5.70.3";
 // Format des réponses gardées dans le cache Cloudflare (pages de rangées, fiches) : à augmenter seulement quand
 // ce qu'elles contiennent change (champ ajouté, règle d'affichage…). Avec VERSION dans les clés, chaque mise à jour
 // vidait tous les caches d'un coup : pic d'appels TMDB et Gemini. Les réponses de Gemini ont leurs propres clés (ai.js).
@@ -2693,19 +2693,27 @@ function searchWords() {
   return WORDS;
 }
 
+/** Date d'il y a trois ans (AAAA-MM-JJ) : avant, un titre presque sans votes est oublié. */
+const ilYa3Ans = () => new Date(Date.now() - 3 * 365 * 24 * 3600 * 1000).toISOString().slice(0, 10);
+
 /**
  * La recherche (chercher), le titre tapé en entier devant : « dans l'ombre » donnait « Dans l'ombre des Tudors »
  * d'abord, et un titre peu connu pris pour une description (« un homme en fuite ») disparaissait derrière les
  * propositions de Gemini. Identique en entier, article compris, à partir de deux mots (« nolan » garde ses films) ;
- * pas pour un genre ni pour une personne reconnue.
+ * pas pour un genre ni pour une personne reconnue. Pas non plus un vieux titre presque sans votes devant un titre connu
+ * qui contient les mots tapés : « silver surfer » mettait le court métrage de 1972 (1 vote) devant Les 4 Fantastiques
+ * et le Surfer d'argent (8 700 votes). Un titre récent reste devant (« Dans l'ombre », 2024, 5 votes).
  */
 async function runSearch(env, type, query, page, opts, trace) {
   const vus = { titres: [], stats: {} };
   const trouves = await chercher(env, type, query, page, opts, trace, vus);
   const q = norm(capQuery(query));
   if (page !== 1 || q.split(" ").length < 2 || vus.stats.personne || genreQuery(query, type)) return trouves;
+  const connuProche = trouves.some((it) => (it.vote_count || 0) >= 300 && scoreOf(query, it) >= 0.75);
+  const oublie = (it) => (it.vote_count || 0) < 100 && (it.release_date || it.first_air_date || "9999") < ilYa3Ans();
   const identiques = vus.titres.filter((it) => it.poster_path && (it.vote_count > 0 || it.popularity >= 2)
-    && [it.title, it.name, it.original_title, it.original_name].some((t) => t && norm(t) === q));
+    && [it.title, it.name, it.original_title, it.original_name].some((t) => t && norm(t) === q)
+    && !(connuProche && oublie(it)));
   const seen = new Set();
   return [...identiques, ...trouves].filter((it) => !seen.has(it.id) && seen.add(it.id));
 }
@@ -2774,7 +2782,7 @@ async function chercher(env, type, query, page, opts, trace, vus) {
     // mieux, le personnage ou la personne la plus connue : ses titres passent devant, sauf s'il désigne la même
     // personne (« nolan »). Gardé 7 jours, sans quota.
     const exactConnu = classic.some((it) => isExact(query, it) && (it.vote_count || 0) >= 300);
-    if (court && !exactConnu && (stats.personne || !stats.sure)) {
+    if (court && !exactConnu && ((stats.personne && !stats.personneConnue) || !stats.sure)) {
       const refs = await wikidataDe(query);
       if (refs === null) opts.partial = true;
       const autre = refs && refs.length && !(refs[0].type === "person" && refs[0].id === stats.personne);
@@ -4000,7 +4008,7 @@ const app = {
         ctx, lang: langOf(cfg), region: cfg.g, aiModel: url.searchParams.get("model") || undefined, aiFresh: url.searchParams.has("fresh"),
         aiThinking: url.searchParams.get("thinking") || undefined,
       }, trace);
-      trace.final = out.map((it) => `${it.title || it.name} (${(it.release_date || it.first_air_date || "").slice(0, 4)})`);
+      trace.final = sansObscurs(out, q, parisToday()).map((it) => `${it.title || it.name} (${(it.release_date || it.first_air_date || "").slice(0, 4)})`);
       return json(trace, 0);
     }
     // Saison suivante d'une série d'après les actualités (réponse de Gemini, erreurs) : /debug/renewal/<id TMDB>

@@ -27,6 +27,8 @@ const JULIAN_BLEACH = { ...personne(5000, "Julian Bleach", "Acting", 25000), pop
 const JOJO = { ...personne(5001, "JoJo", "Acting", 1854), popularity: 1.67 };
 const R_MADDEN = { ...personne(1337, "Richard Madden", "Acting", 28238), popularity: 2.65 };
 const HITCHCOCK = { ...personne(2636, "Alfred Hitchcock", "Directing", 11367), popularity: 3.98 };
+// Katie Holmes (Batman Begins) : son nom est aussi celui des Sherlock Holmes, plus vus qu'elle à eux tous.
+const K_HOLMES = personne(18997, "Katie Holmes", "Acting", 21000);
 
 const HEAT = film(949, "Heat", 1995, 8800);
 const PARRAIN2 = film(240, "Le Parrain, 2e partie", 1974, 14500);
@@ -53,6 +55,7 @@ const CREDITS = {
   "5000/movie": { cast: [{ ...film(99861, "Avengers : L'Ère d'Ultron", 2015, 25000), order: 30 }, { ...film(14784, "The Fall", 2008, 1600), order: 5 }] },
   "5001/tv": { cast: [{ ...serie(9103, "Une série de JoJo", 2010, 300), episode_count: 10 }] },
   "1337/movie": { cast: [{ ...film(1771, "Les Éternels", 2021, 7000), order: 0 }, { ...film(530915, "1917", 2019, 13000), order: 1 }] },
+  "18997/movie": { cast: [{ ...film(272, "Batman Begins", 2005, 21000), order: 1 }] },
   "2636/movie": { crew: [{ ...film(539, "Psychose", 1960, 11367), job: "Director" }, { ...film(426, "Sueurs froides", 1958, 6572), job: "Director" }] },
   "11108/movie": { cast: [{ ...film(4638, "Hot Fuzz", 2007, 7000), order: 1 }, { ...film(9999, "Un film ensemble", 2015, 400), order: 2 }] },
   "38025/movie": { cast: [{ ...film(9999, "Un film ensemble", 2015, 400), order: 0 }] },
@@ -65,7 +68,7 @@ const CREDITS = {
 
 const PEOPLE = {
   pacino: [PACINO], "de niro": [DE_NIRO], scorsese: [SCORSESE], "tom hanks": [HANKS], "meg ryan": [RYAN],
-  frost: [FROST], nixon: [NIXON], nolan: [NOLAN], bleach: [JULIAN_BLEACH], jojo: [JOJO], hitchcock: [HITCHCOCK], madden: [R_MADDEN],
+  frost: [FROST], nixon: [NIXON], nolan: [NOLAN], bleach: [JULIAN_BLEACH], jojo: [JOJO], hitchcock: [HITCHCOCK], madden: [R_MADDEN], holmes: [K_HOLMES],
 };
 
 // Résultats des recherches de titres (requête sans accents → résultats).
@@ -80,6 +83,8 @@ const TITLES = {
   jojo: [serie(45790, "JoJo's Bizarre Adventure", 2012, 1686)],
   // « madden » : le film du 18 novembre 2026, 62 votes mais très en vue, devant Richard Madden
   madden: [film(1131943, "Madden", 2026, 62, { popularity: 68.3 }), film(1076167, "Madden", 2023, 3, { popularity: 0.6 })],
+  holmes: [film(10528, "Sherlock Holmes", 2009, 14000), film(58574, "Sherlock Holmes : Jeu d'ombres", 2011, 10000),
+    film(497582, "Enola Holmes", 2020, 6500)],
   hitchcock: [film(112336, "Hitchcock", 2012, 1677), film(9102, "Hitchcock : la face cachée du maître du suspense", 2022, 20)],
   // la suite annoncée pour l'an prochain : 0 vote, mais on en parle
   beekeeper: [film(866398, "The Beekeeper", 2024, 3500), film(1300001, "The Beekeeper 2", 2099, 0, { popularity: 6 }),
@@ -285,6 +290,14 @@ test("une_seule_personne_inchangee", async () => {
   assert.deepEqual(r.names, ["Inception", "Interstellar"]);
   assert.deepEqual(personSearches(), ["nolan"]);
   assert.ok(!calls.some((c) => String(c.path).startsWith("/discover")));
+});
+
+// « holmes » donnait les films de Katie Holmes ; « marvel » dans Séries, ceux d'Elizabeth Marvel.
+test("nom_de_famille_moins_vu_que_les_titres_qui_le_portent", async () => {
+  const r = await cherche("holmes");
+  assert.equal(r.trace.head, null);
+  assert.deepEqual(r.names.slice(0, 3).sort(), ["Enola Holmes", "Sherlock Holmes", "Sherlock Holmes : Jeu d'ombres"]);
+  assert.ok(!r.names.includes("Batman Begins"));
 });
 
 test("pas_de_noms_ni_de_genre_pour_un_titre", async () => {
@@ -524,4 +537,11 @@ test("addon_titre_peu_connu_pris_pour_une_description_garde_en_tete", async () =
 test("addon_titre_identique_devant_un_titre_plus_connu", async () => {
   const noms = await chercheAvecGemini("les barbares", [film(2001, "Les Noces barbares", 1987, 900), film(2002, "Les Barbares", 2024, 120, { popularity: 3 })]);
   assert.equal(noms[0], "Les Barbares");
+});
+// « silver surfer » : le court métrage de 1972 (1 vote), au titre identique, passait devant Les 4 Fantastiques et le
+// Surfer d'argent (8 700 votes). Un vieux titre presque sans votes ne passe plus devant un titre connu qui contient les mots.
+test("addon_vieux_titre_identique_sans_votes_derriere_un_titre_connu", async () => {
+  const noms = await chercheAvecGemini("silver surfer", [film(2003, "Silver Surfer", 1972, 1, { popularity: 0.5 }),
+    film(1979, "Les 4 Fantastiques et le Surfer d'argent", 2007, 8700, { original_title: "Fantastic Four: Rise of the Silver Surfer" })]);
+  assert.equal(noms[0], "Les 4 Fantastiques et le Surfer d'argent");
 });

@@ -51,11 +51,13 @@ const P = (id) => ({ with_watch_providers: id, with_watch_monetization_types: "f
 const STUDIO_LIST = [
   [["pixar", "disney pixar"], { movie: C("3") }],
   [["ghibli", "studio ghibli"], { movie: C("10342") }],
-  [["marvel", "marvel studios", "mcu"], { movie: C("420") }],
-  [["dc", "dc comics"], { movie: C("429|128064") }],
+  // Séries : Marvel Studios (Loki, WandaVision) et Marvel Television (Daredevil, Agents of S.H.I.E.L.D.) ; DC Comics,
+  // DC Entertainment et DC Studios (Peacemaker, The Penguin, Arrow). « marvel » dans Séries donnait l'actrice Elizabeth Marvel.
+  [["marvel", "marvel studios", "mcu"], { movie: C("420"), series: C("420|38679") }],
+  [["dc", "dc comics"], { movie: C("429|128064"), series: C("429|9993|128064") }],
   [["dreamworks", "dreamworks animation"], { movie: C("521") }],
   [["illumination"], { movie: C("6704") }],
-  [["lucasfilm"], { movie: C("1") }],
+  [["lucasfilm"], { movie: C("1"), series: C("1") }],
   [["warner", "warner bros"], { movie: C("174") }],
   [["universal"], { movie: C("33") }],
   [["a24"], { movie: C("41077") }],
@@ -724,7 +726,8 @@ const PEN_FIXED = 0.06;   // requête corrigée (faute de frappe supposée)
 const FIRST_PAGE = 20;
 const PERSON_POP = 2;     // popularité TMDB d'une personne connue…
 const PERSON_VOTES = 1000; // …ou un de ses titres phares avec au moins autant de votes
-const PERSON_MAX = 15;    // films de la personne en tête, puis les titres qui correspondent
+const PERSON_MAX = 15;
+const PERSON_SURE_VOTES = 5000; // titre phare d'une personne assez connue pour ne pas être un personnage (Wikidata sauté)    // films de la personne en tête, puis les titres qui correspondent
 const FAMOUS = 300;       // un titre exact avec autant de votes l'emporte sur un studio (ou une personne peu connue)
 const STRONG_VOTES = 100; // titre qui correspond à la requête gardé devant les titres d'un genre ou de plusieurs personnes
 const HEAD_MAX = 15;
@@ -921,7 +924,9 @@ export async function smartSearch(query, page, search, kind, api, opts = {}) {
   if (otherKind) ranked = ranked.filter((it) => text.get(it.id) >= GOOD);
   else if (ranked.filter((it) => text.get(it.id) >= KEEP).length >= 5) ranked = ranked.filter((it) => text.get(it.id) >= KEEP || tmdbTop.has(it.id));
 
-  const famousExact = pool.some((it) => titleMatch(main, it) && it.vote_count >= FAMOUS);
+  // Un titre connu qui est vraiment ce nom, pas seulement une partie d'un titre composé : « Marvel : Les Agents du
+  // S.H.I.E.L.D. » ne cache pas les séries Marvel (Loki, WandaVision) pour « marvel ».
+  const famousExact = pool.some((it) => isExact(main, it) && it.vote_count >= FAMOUS);
   let head = [], headKind = null;
 
   // « dune 2 » : le bon film de la saga, puis toute la saga. Un titre identique et assez connu
@@ -956,11 +961,21 @@ export async function smartSearch(query, page, search, kind, api, opts = {}) {
   // Un titre exact connu, mais moins que la personne : il reste en tête, sa filmographie suit (« hitchcock » : le film
   // Hitchcock, 1 700 votes, puis Psychose, Fenêtre sur cour… d'Alfred Hitchcock, titres phares à 11 000 votes).
   const titres = Math.max(exactVotes, otherVotes);
-  let personId = null;
+  // Un nom de famille qui est aussi le mot de plusieurs titres connus : les titres l'emportent quand, ensemble, ils
+  // sont plus vus que le titre phare de la personne. « marvel » dans Séries : Daredevil, Agents of S.H.I.E.L.D., Luke
+  // Cage… (~20 000 votes) contre Elizabeth Marvel (True Grit, 6 000) ; « bourne » : les Jason Bourne, pas JR Bourne ;
+  // « holmes » : les Sherlock Holmes, pas Katie Holmes. « nolan », « jackson » (Percy Jackson, moins vu que Samuel L.
+  // Jackson), « hitchcock » gardent la personne. Un nom seul : un nom complet tapé désigne la personne, même si ses
+  // spectacles portent son nom (« gad elmaleh »).
+  const motsQ = norm(main).split(" ").filter(Boolean);
+  const contientMot = (it) => titlesOf(it).some((t) => norm(t).split(" ").includes(motsQ[0]));
+  const motsVotes = motsQ.length === 1 ? pool.filter(contientMot).reduce((n, it) => n + (it.vote_count || 0), 0) : 0;
+  let personId = null, personPop = 0, personTop = 0;
   if (people && !joint.length) {
     const person = results(people).slice(0, 5).find((p) => knownPerson(p) && personMatch(main, p.name)
       && (titres < Math.max(FAMOUS, 0.1 * renom(p)) || titres < renom(p))
-      && nearVotes < Math.max(FAMOUS, 2 * renom(p)));
+      && nearVotes < Math.max(FAMOUS, 2 * renom(p))
+      && motsVotes < Math.max(FAMOUS, renom(p)));
     if (person) {
       const credits = await api(`/person/${person.id}/${kind === "series" ? "tv" : "movie"}_credits`);
       const films = dedupe(usable(filmography(person, credits, kind))).slice(0, PERSON_MAX);
@@ -970,7 +985,10 @@ export async function smartSearch(query, page, search, kind, api, opts = {}) {
         && (it.popularity || 0) >= HOT_RATIO * (person.popularity || 0)).sort(byPop);
       const avant = titres < Math.max(FAMOUS, 0.1 * renom(person)) ? chaud
         : pool.filter((it) => isExact(main, it)).sort((a, b) => fame(b) - fame(a));
-      if (films.length) { head = dedupe([...avant, ...films]); headKind = `${avant.length ? "titre puis " : ""}personne ${person.name}`; personId = person.id; }
+      if (films.length) {
+        head = dedupe([...avant, ...films]); headKind = `${avant.length ? "titre puis " : ""}personne ${person.name}`;
+        personId = person.id; personPop = person.popularity || 0; personTop = topVotes(person);
+      }
     }
   }
 
@@ -996,6 +1014,10 @@ export async function smartSearch(query, page, search, kind, api, opts = {}) {
     opts.stats.strong = new Set(out.filter((it) => head.includes(it) || text.get(it.id) >= GOOD).map((it) => it.id));
     opts.stats.sure = !!headKind || otherKind || out.some((it) => text.get(it.id) >= EXACT && it.vote_count >= FAMOUS);
     opts.stats.personne = personId;   // la personne mise en tête (runSearch la compare à celle de Wikidata)
+    // Une personne très connue (Cillian Murphy, Denis Villeneuve) : pas un personnage du même nom, Wikidata n'est pas
+    // consulté (jusqu'à 6 s d'attente depuis Oracle). Les homonymes de personnages ont une popularité sous 1 (Jon Snow,
+    // Walter White, Victor Belmondo pour « belmondo »).
+    opts.stats.personneConnue = !!personId && (personPop >= PERSON_POP && personTop >= PERSON_SURE_VOTES);
     // Aucun titre ne contient les mots tapés (ou des mots qui commencent par eux), seulement des titres approchants
     // (« luffy » → Buffy par la correction d'orthographe, « eren » → Eden, « vegeta » → Vegas) : peut-être un nom
     // que TMDB ne connaît pas, un personnage d'anime. runSearch demande alors aussi à AniList.

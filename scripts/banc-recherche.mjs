@@ -2,7 +2,7 @@
  * Banc d'essai de la recherche : ~280 recherches courantes (animes, titres d'un mot, titres français, acteurs,
  * réalisateurs) lancées sur la vraie recherche de l'addon (worker local, vrai TMDB, sans Gemini : comme un lien sans
  * clé). Chaque cas de scripts/banc-recherche.json = [type, requête, titre attendu (a|b|…), "ia" si seul Gemini le
- * trouve] : le titre attendu doit être dans les 3 premiers. À relancer avant de toucher à la recherche (search.js,
+ * trouve, ou "1" s'il doit être le tout premier] : sinon le titre attendu doit être dans les 3 premiers. À relancer avant de toucher à la recherche (search.js,
  * runSearch) ; une recherche qui tombe mal signalée par quelqu'un s'ajoute au fichier.
  *
  *   node --import ./tests/support/register.mjs scripts/banc-recherche.mjs [mot pour ne lancer que ces cas]
@@ -37,12 +37,13 @@ const cas = JSON.parse(readFileSync(new URL("scripts/banc-recherche.json", racin
 const lignes = [];
 let rates = 0, ia = 0;
 for (let i = 0; i < cas.length; i += 4) {
-  await Promise.all(cas.slice(i, i + 4).map(async ([type, q, attendu, seulIa]) => {
+  await Promise.all(cas.slice(i, i + 4).map(async ([type, q, attendu, marque]) => {
+    const seulIa = marque === "ia";
     const lance = async () => (await worker.fetch(new Request(`https://x/${seg}/debug/search/${type}/${encodeURIComponent(q)}`), { TMDB_API_KEY: cle, GEMINI_API_KEY: G }, { waitUntil: () => {} })).json();
     let t = await lance();
     // AniList refuse au-delà de 30 demandes par minute : on attend la fin de sa pause, puis on réessaie une fois.
     if (t.ai && t.ai.anilist === "pas de réponse") { await new Promise((r) => setTimeout(r, 61e3)); t = await lance(); }
-    const top = (t.final || []).slice(0, 3);
+    const top = (t.final || []).slice(0, marque === "1" ? 1 : 3);
     const ok = attendu.split("|").some((a) => top.some((f) => norm(f).includes(norm(a))));
     if (ok) return;
     if (seulIa) ia++; else rates++;
