@@ -1908,16 +1908,17 @@ test("vfq_en_vue_levee_par_la_vff_prouvee_chez_lumio", async () => {
   assert.equal(durees.at(-1), 43200, "VF là : gardée 12 h");
   assert.ok(prouvee.lumio >= 1, "Lumio lu malgré la VFQ en vue");
   assert.doesNotMatch(prouvee.description, /VFQ/);
-  // En avance sur sa date française (salle en France + 4 mois), déjà là au premier avis : on ne sait pas depuis quand,
-  // aucune date (le premier jour où l'on a regardé n'est pas celui de l'arrivée).
-  assert.match(prouvee.description, /^📅 Déjà dispo en VFF · en avance\./);
+  // Avant sa date française (salle en France + 4 mois), déjà là au premier avis : on ne sait pas depuis quand,
+  // aucune date (le premier jour où l'on a regardé n'est pas celui de l'arrivée) ; sa sortie américaine est passée,
+  // pas « en avance ».
+  assert.match(prouvee.description, /^📅 Déjà dispo en VFF\./);
   const multi = await lancer("Resident.Evil.2026.MULTi.2160p.WEB.H265-SUPERFLU.mkv");
   assert.match(multi.description, /VFQ possible/);
   // Une fiche qui attend sa VF : gardée une heure seulement (sa VF peut arriver dans la journée).
   assert.equal(durees.at(-1), 3600);
 });
 
-// La VFF arrivée après la sortie (vffDepuis : en avance sur la date française, ou après la VO) : la fiche dit le jour, et
+// La VFF arrivée après la sortie (vffDepuis : avant la date française, ou après la VO) : la fiche dit le jour, et
 // « Dispo depuis peu » range le film à ce jour-là, en tête le jour même (Resident Evil : en VO le 3 novembre, en VFF le 11).
 test("vff_arrivee_en_tete_de_dispo_depuis_peu", async () => {
   const jour = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
@@ -1935,7 +1936,8 @@ test("vff_arrivee_en_tete_de_dispo_depuis_peu", async () => {
   };
   const metas = (await (await get("/catalog/movie/accueil-vod-semaine.json")).json()).metas;
   assert.deepEqual(metas.map((m) => m.name), ["Evil", "Autre"]);
-  assert.match(metas[0].description, /^📅 Dispo en VFF depuis le .+ · en avance\./);
+  assert.match(metas[0].description, /^📅 Dispo en VFF depuis le /);
+  assert.doesNotMatch(metas[0].description, /en avance/);
   assert.equal(metas[0]._vffDepuis, undefined, "champ interne retiré");
 });
 

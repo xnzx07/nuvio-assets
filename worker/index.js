@@ -1758,9 +1758,10 @@ function filmRecent(releases, today) {
  *   « Déjà dispo »                en VF avant la date (sources VF, ou plateforme en France quand on n'a pas lu les sources)
  *   « Dispo en VFF depuis le 11 nov. »   la VFF prouvée par les noms des sources (vff : TRUEFRENCH, VFF, VF2…), vue
  *                                 arriver ce jour-là (vffDepuis : l'avis d'avant disait autre chose), depuis moins de
- *                                 60 jours ; « · en avance » avant sa date française (vffApresVo). AppTV range le film
+ *                                 60 jours ; « · en avance » arrivée avant la sortie numérique américaine. AppTV range le film
  *                                 à ce jour-là dans l'Agenda.
- *   « Déjà dispo en VFF · en avance »   la même VFF avant sa date française, arrivée jamais observée : aucune date.
+ *   « Déjà dispo en VFF »         la même VFF avant sa date française (vffApresVo), arrivée jamais observée : aucune
+ *                                 date ; « · en avance » tant que la sortie numérique américaine est à venir.
  *                                 Commence par « Déjà dispo » : AppTV le montre en vert, sans rendez-vous.
  * etat = { vf: sources VF (ou plateforme en France en VF, sources pas lues), vo: sources sans VF, surPlateforme: sur
  * une plateforme en France sans savoir si c'est en VF (sources pas lues) }. vod = estimationDe (voir dispoChezSoi).
@@ -1783,12 +1784,14 @@ function noteDeSortie(releases, langue, today, etat = {}, vod = null) {
     return chezSoi.date && !chezSoi.vers && chezSoi.date >= today ? `${doute} · Dispo le ${shortDate(chezSoi.date)}` : doute;
   }
   if (etat.vff && langue !== "fr" && filmRecent(releases, today)) {
-    const avance = !!vffApresVo(releases || [], today) ? " · en avance" : "";
+    const avantLaFrance = !!vffApresVo(releases || [], today);
     // Seulement une arrivée observée (vffDepuis). Jamais vffVu, le premier jour où l'on a regardé : 1 151 films dits
     // « depuis le 2 déc. » alors qu'ils étaient là avant.
     const depuis = etat.vffDepuis;
+    // « En avance » : avant la sortie française et avant le jour où on l'attendait (la sortie numérique américaine).
+    const avance = avantLaFrance && (depuis || today) < dispoChezSoi(releases || [], langue, vod).date ? " · en avance" : "";
     if (depuis && depuis <= today && depuis >= addDays(today, -60)) return `Dispo en VFF depuis le ${shortDate(depuis)}${avance}`;
-    if (avance) return `Déjà dispo en VFF${avance}`;
+    if (avantLaFrance) return `Déjà dispo en VFF${avance}`;
   }
   const { date, vers } = dispoChezSoi(releases || [], langue, vod);
   const connuPasse = !!date && !vers && date <= today;

@@ -21,3 +21,17 @@ test("un film français le jour même : rien de changé", () => {
 test("« VFQ possible » le jour même : la ligne garde le jour de sortie", () => {
   assert.equal(releaseNote(sorties("2026-12-08"), "en", "2026-12-08", { vfq: true, vffLe: "2027-02-17" }), "VFQ possible · VFF le 17 févr. · Dispo le 8 déc.");
 });
+
+// « En avance » : seulement avant la sortie numérique américaine (How to Rob a Bank, en VFF le jour de sa sortie, le
+// 8 décembre 2026 : « en avance » alors qu'il était attendu ce jour-là).
+const vffLe = (vffDepuis) => ({ vf: true, vff: true, vffDepuis });
+test("VFF arrivée le jour de la sortie américaine : pas « en avance »", () => {
+  assert.equal(releaseNote(sorties("2026-12-08"), "en", "2026-12-08", vffLe("2026-12-08")), "Dispo en VFF depuis le 8 déc.");
+});
+test("VFF arrivée avant la sortie américaine : « en avance », encore dit après ce jour", () => {
+  assert.equal(releaseNote(sorties("2026-12-08"), "en", "2026-12-09", vffLe("2026-12-05")), "Dispo en VFF depuis le 5 déc. · en avance");
+});
+test("VFF jamais vue arriver : « en avance » seulement tant que la sortie américaine est à venir", () => {
+  assert.equal(releaseNote(sorties("2026-12-08"), "en", "2026-12-07", vffLe()), "Déjà dispo en VFF · en avance");
+  assert.equal(releaseNote(sorties("2026-12-08"), "en", "2026-12-08", vffLe()), "Déjà dispo en VFF");
+});
