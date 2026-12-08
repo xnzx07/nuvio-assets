@@ -48,7 +48,7 @@ import { hallPage } from "./hall.js";
 import { routeCinemeta } from "./cinemeta.js";
 import { animesDe } from "./anilist.js";
 import { douteStudio } from "./studios-vff.js";
-import { trackersRegles, connexion, fichiersDuFilm, premiereVff } from "./trackers.js";
+import { trackersRegles, connexion, fichiersDuFilm, premiereVff, vffFranche } from "./trackers.js";
 import { wikidataDe } from "./wikidata.js";
 import { videosCinemeta, videosReduites, oublierCinemeta, decoupageCinemeta, decoupageParDates, comptesDifferents, ficheRecomptee } from "./episodes.js";
 import { routeJeu } from "./jeu.js";
@@ -855,7 +855,7 @@ const avisPhotoUtile = (lu) => !(lu && (lu.vff || lu.quebec));
 function avecAvis(lu, a) {
   if (a.vff) {
     const { vfqPossible, vffImpossible, vffLe, vffVers, quebec, incruste, ...reste } = lu || {};
-    return { ...reste, vf: true, vff: true, sources: Math.max(1, a.sources || 0), ...(a.vffDepuis ? { vffDepuis: a.vffDepuis } : {}), ...(a.vffVu ? { vffVu: a.vffVu } : {}) };
+    return { ...reste, vf: true, vff: true, sources: Math.max(1, a.sources || 0), ...(a.vffDepuis ? { vffDepuis: a.vffDepuis } : {}), ...(a.vffVu ? { vffVu: a.vffVu } : {}), ...(a.franche ? { franche: true } : {}) };
   }
   if (lu && lu.quebec) return lu;
   return douteux({ ...(lu || {}), vf: a.vf, sources: Math.max(1, a.sources || 0) });
@@ -888,6 +888,12 @@ async function sourcesVf(env, imdbs, lire = lireVf) {
   const vus = await avecAvisPhoto(env, "movie", new Map(ids.map((i) => [i, lus.get("movie/" + i)]).filter(([, x]) => x)), lire);
   if (lire !== lireVf) return vus;
   const avecJour = await avecAvisDuJour(env, vus, ids.map((i) => [i, "movie/" + i]));
+  // Torrentio sûr (vff) : aucun avis demandé, mais la VFF franche des trackers est dans celui gardé.
+  const sures = [...avecJour].filter(([, lu]) => lu && lu.vff && !lu.franche).map(([imdb]) => imdb);
+  const gardes = await lireAvisGardes(env, sures.map((i) => "movie/" + i));
+  for (const imdb of sures) {
+    if (((gardes.get("movie/" + imdb) || {}).avis || {}).franche) avecJour.set(imdb, { ...avecJour.get(imdb), franche: true });
+  }
   await arriveesVff(env, avecJour);
   return avecJour;
 }
@@ -1246,7 +1252,7 @@ async function avisDuJour(env, cles, origine = "affiches", opts = {}) {
   const aVerifier = new Map();
   cles.forEach((cle, i) => {
     const d = enCache[i];
-    if (bon(d) && (d.avis.vff || !d.avis.vf)) avis.set(cle, sansFormat(d.avis));
+    if (bon(d) && (d.avis.franche || !d.avis.vf)) avis.set(cle, sansFormat(d.avis));
     else { manque.push(cle); if (d) vieux.set(cle, d); if (bon(d)) aVerifier.set(cle, d); }
   });
   // La mémoire commune : un titre déjà demandé ailleurs (un autre centre de données) n'est pas redemandé.
@@ -1303,7 +1309,7 @@ async function avisDuJour(env, cles, origine = "affiches", opts = {}) {
     // Le premier jour où cette VFF a été vue (vffVu), même au premier avis : la date d'une VFF en avance sur sa date
     // française, pour l'Agenda d'AppTV (releaseNote). Une VFF perdue puis revenue repart de ce jour-là.
     const vffVu = !a.vff ? null : (avant && avant.vff && avant.vffVu) || vffDepuis || parisToday();
-    return [cle, { avis: { ...a, l: AVIS_FORMAT, ...(vffDepuis ? { vffDepuis } : {}), ...(vffVu ? { vffVu } : {}) }, t: now, depuis: a.vf ? null : (v && v.avis && v.avis.vf === false && v.depuis) || now }];
+    return [cle, { avis: { ...a, l: AVIS_FORMAT, ...(vffDepuis ? { vffDepuis } : {}), ...(vffVu ? { vffVu } : {}), ...(a.vff && avant && avant.franche ? { franche: true } : {}) }, t: now, depuis: a.vf ? null : (v && v.avis && v.avis.vf === false && v.depuis) || now }];
   });
   await garderAvis(env, neufs);
   for (const [cle, d] of neufs) avis.set(cle, sansFormat(d.avis));
@@ -1628,8 +1634,8 @@ export async function nouvellesVff(env) {
  * dispo » et « Dispo depuis peu » : la date vient du fichier, pas du jour où l'on a regardé (Toi, Moi et la Toscane, en
  * VFF depuis le 17 août 2026, dit « depuis le 4 déc. »). Un film attendu (TRACKERS_AVANT jours avant sa date à
  * TRACKERS_APRES après) est relu toutes les 2 heures, les autres une fois par jour ; TRACKERS_MAX par passage (50 appels
- * sortants par requête). Trouvée, elle n'est plus jamais redemandée (table vff_trackers), et remise dans les avis si un
- * autre l'a effacée. Rend { vus, relus, vff : [clés] }.
+ * sortants par requête). Trouvée et franche (vffFranche), elle n'est plus redemandée ; pas encore franche, le film
+ * reste relu au même rythme. Le jour est gardé (table vff_trackers), et remis dans les avis si un autre l'a effacé. Rend { vus, relus, vff : [clés] }.
  */
 const TRACKERS_MAX = 12, TRACKERS_AVANT = 5, TRACKERS_APRES = 7, TRACKERS_PAUSE_MS = 1500;
 // un peu moins que 2 h et qu'un jour : le réveil ne tombe pas à la seconde près
@@ -1667,8 +1673,9 @@ export async function tourneeTrackers(env, lire, { now = Date.now(), pause = TRA
   }).map((c) => [c, notes.get(c).jour]));
 
   const avant = addDays(parisToday(), -TRACKERS_APRES), apres = addDays(parisToday(), TRACKERS_AVANT);
+  const franches = new Set(trouvees.filter((c) => ((gardes.get(c) || {}).avis || {}).franche));
   const choisis = [...films.values()]
-    .filter((f) => !(notes.get(f.cle) || {}).jour)
+    .filter((f) => !((notes.get(f.cle) || {}).jour && franches.has(f.cle)))
     .map((f) => ({ ...f, proche: f.jour >= avant && f.jour <= apres, t: (notes.get(f.cle) || {}).t || 0 }))
     .filter((f) => now - f.t >= (f.proche ? TRACKERS_PROCHE_MS : TRACKERS_LOIN_MS))
     .sort((a, b) => b.proche - a.proche || a.t - b.t)
@@ -1685,25 +1692,28 @@ export async function tourneeTrackers(env, lire, { now = Date.now(), pause = TRA
       if (!film) continue;
       const fichiers = await fichiersDuFilm(env, cookie, film);
       if (!fichiers) continue;
-      const jour = premiereVff(fichiers, film.id);
+      const jour = premiereVff(fichiers, film.id) || (notes.get(f.cle) || {}).jour || null;
+      if (jour && vffFranche(fichiers, film.id)) franches.add(f.cle);
       lus.push([f.cle, jour]);
       if (jour) aEcrire.set(f.cle, jour);
     }
   }
 
+  for (const [c, d] of await lireAvisGardes(env, [...aEcrire.keys()].filter((c) => !gardes.has(c)))) gardes.set(c, d);
+
   if (aEcrire.size) {
     await garderAvis(env, [...aEcrire].map(([cle, jour]) => {
       const a = (gardes.get(cle) || {}).avis || {};
-      return [cle, { avis: { vf: true, vff: true, sources: Math.max(1, a.sources || 0), ...(a.qualite ? { qualite: a.qualite } : {}), l: AVIS_FORMAT, vffDepuis: jour, vffVu: jour }, t: now, depuis: null }];
+      return [cle, { avis: { vf: true, vff: true, sources: Math.max(1, a.sources || 0), ...(a.qualite ? { qualite: a.qualite } : {}), ...(franches.has(cle) ? { franche: true } : {}), l: AVIS_FORMAT, vffDepuis: jour, vffVu: jour }, t: now, depuis: null }];
     }));
   }
   if (lus.length) {
     const sql = "INSERT INTO vff_trackers (cle, jour, t) VALUES (?1, ?2, ?3) ON CONFLICT(cle) DO UPDATE SET jour = ?2, t = ?3";
     await env.LIENS.batch(lus.map(([cle, jour]) => env.LIENS.prepare(sql).bind(cle, jour, now)));
   }
-  // Les affiches redessinées tout de suite : seulement pour une VFF qui vient d'arriver.
+  // Les affiches redessinées tout de suite : seulement pour une VFF qui vient d'arriver, ou devenue franche.
   const vff = lus.filter(([, jour]) => jour).map(([cle]) => cle);
-  await noterNouvellesVff(env, vff.filter((c) => aEcrire.get(c) >= addDays(parisToday(), -3))).catch((e) => console.warn(`nouvelles VFF : ${e && e.message}`));
+  await noterNouvellesVff(env, vff.filter((c) => franches.has(c) || aEcrire.get(c) >= addDays(parisToday(), -3))).catch((e) => console.warn(`nouvelles VFF : ${e && e.message}`));
   return { vus: films.size, relus: lus.length, vff };
 }
 

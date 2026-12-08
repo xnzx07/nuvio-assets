@@ -10,6 +10,9 @@ const RIP = /\b(WEB-?RIP|HD-?CAM|CAM-?RIP|CAM|HD-?TS|TELESYNC|TS|HD-?TC|TELECINE
  * en VFQ, avait un unique « MULTi.VFF.1080p.BluRay.REMUX ».
  */
 const FICHIERS_MIN = 2;
+const VFQ = /\b(VFQ|(FRENCH|MULTi)\.CA)\b/i;
+/** Équipes différentes qu'il faut en VFF pour qu'elle soit « franche » (vffFranche). */
+const EQUIPES_MIN = 3;
 const JOUR_PARIS = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" });
 
 /** Le jour (Paris) du plus ancien fichier VFF de ce film, ou null. fichiers : [{ title, publishedAt (ms), tmdbId? }]. */
@@ -18,6 +21,21 @@ export function premiereVff(fichiers, tmdbId) {
     && (!f.tmdbId || String(f.tmdbId) === String(tmdbId)));
   if (new Set(vff.map((f) => f.title.toLowerCase())).size < FICHIERS_MIN) return null;
   return JOUR_PARIS.format(new Date(Math.min(...vff.map((f) => f.publishedAt))));
+}
+
+/**
+ * La VFF est-elle franche ? EQUIPES_MIN équipes au moins la publient, et ses fichiers sont plus nombreux que ceux en
+ * VFQ. Elle passe alors devant la règle des studios (studios-vff.js), qui ne reconnaît pas tous les labels : Klara et le
+ * Soleil (3000 Pictures, de Sony), 14 fichiers VFF et aucun VFQ, restait « VFQ possible » le 8 décembre 2026 ; The Drama
+ * (A24), en Blu-ray français depuis septembre, de même. Les fausses VFF n'avaient qu'un fichier pour 18 à 31 en VFQ
+ * (Mutiny, L'Invitation), ou aucun (Pressure).
+ */
+export function vffFranche(fichiers, tmdbId) {
+  const bons = (fichiers || []).filter((f) => f && f.title && !RIP.test(f.title) && (!f.tmdbId || String(f.tmdbId) === String(tmdbId)));
+  const vff = new Set(bons.filter((f) => VFF.test(f.title)).map((f) => f.title.toLowerCase()));
+  const vfq = new Set(bons.filter((f) => !VFF.test(f.title) && VFQ.test(f.title)).map((f) => f.title.toLowerCase()));
+  const equipes = new Set([...vff].map((t) => (/-([a-z0-9]+)(\.mkv|\.mp4)?$/.exec(t) || [])[1]).filter(Boolean));
+  return equipes.size >= EQUIPES_MIN && vff.size > vfq.size;
 }
 
 const ATTENTE_MS = 20000;

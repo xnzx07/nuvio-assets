@@ -2,7 +2,7 @@
 // VFF depuis le 17 août 2026, était affiché « depuis le 4 déc. » (le jour où on l'avait vue).
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { premiereVff } from "../worker/trackers.js";
+import { premiereVff, vffFranche } from "../worker/trackers.js";
 import worker, { tourneeTrackers, oublierAvis } from "../worker/index.js";
 import { fakeD1 } from "./support/d1.mjs";
 
@@ -24,6 +24,21 @@ test("premiereVff : ni WEBRip, ni VFQ, ni MULTi seul, ni un autre film", () => {
     fichier("Film.2026.MULTi.VFQ.1080p.WEB-Q", -9), fichier("Film.2026.MULTi.1080p.WEB-M", -9),
     fichier("Autre.2026.MULTi.VFF.1080p.WEB-A", -9, "1"), fichier("Autre.2026.MULTi.VFF.2160p.WEB-B", -9, "1"),
   ], 900), null);
+});
+
+const equipes = (langue, ...noms) => noms.map((e) => fichier(`Film.2026.MULTi.${langue}.1080p.WEB.H264-${e}`, -2));
+const FRANCHE = equipes("VFF", "SUPPLY", "PiCKLES", "dAv");
+
+test("vffFranche : trois équipes en VFF, plus nombreuses que la VFQ (Klara, 8 décembre 2026)", () => {
+  assert.equal(vffFranche(FRANCHE, 900), true);
+  assert.equal(vffFranche([...FRANCHE, ...equipes("VFQ", "Q1", "Q2")], 900), true);
+});
+test("vffFranche : moins de trois équipes, ou la VFQ aussi nombreuse (Mutiny, L'Invitation) : non", () => {
+  assert.equal(vffFranche(VFF, 900), false);
+  assert.equal(vffFranche(equipes("VFF", "A", "A", "A"), 900), false);
+  assert.equal(vffFranche([...FRANCHE, ...equipes("VFQ", "Q1", "Q2", "Q3")], 900), false);
+  assert.equal(vffFranche([...FRANCHE.slice(0, 2), fichier("Film.2026.MULTi.VFF.1080p.WEBRip.x265-C", -2)], 900), false);
+  assert.equal(vffFranche(FRANCHE, 1), false);
 });
 
 let env, appels, fichiers, rangees, trackersOk;
@@ -72,13 +87,34 @@ test("une date trop tardive déjà gardée est corrigée, sans redessiner une vi
   assert.equal(env.LIENS.nouvelles.size, 0);
 });
 
-test("trouvée une fois : plus jamais redemandée, et remise si un autre avis l'a effacée", async () => {
+test("VFF franche : notée dans l'avis, et le film n'est plus redemandé", async () => {
+  fichiers = FRANCHE;
+  await tournee();
+  assert.equal(avis().franche, true);
+  await tournee(Date.now() + 48 * H);
+  assert.equal(recherches(), 1);
+});
+
+test("VFF trouvée mais pas encore franche : relue, jusqu'à l'être", async () => {
+  const t = Date.now();
+  await tournee(t);
+  assert.equal(avis().franche, undefined);
+  fichiers = FRANCHE;
+  await tournee(t + 3 * H);
+  assert.equal(recherches(), 2);
+  assert.equal(avis().franche, true);
+  assert.equal(avis().vffDepuis, jour(-2));
+});
+
+test("trouvée et franche : remise si un autre avis l'a effacée", async () => {
+  fichiers = FRANCHE;
   await tournee();
   env.LIENS.avis.set("movie/tt900", { cle: "movie/tt900", avis: JSON.stringify({ vf: false, sources: 1, l: 4 }), t: Date.now(), depuis: null });
   env.LIENS.jours.delete("movie/tt900");
   await tournee(Date.now() + 48 * H);
-  assert.equal(recherches(), 1);
-  assert.equal(avis().vffDepuis, jour(-2));
+  assert.equal(recherches(), 2);
+  assert.equal(avis().vffDepuis, jour(-2));
+  assert.equal(avis().franche, true);
 });
 
 test("sans VFF : un film attendu est relu après 2 h, un autre après un jour", async () => {

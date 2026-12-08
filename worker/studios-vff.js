@@ -10,10 +10,11 @@ export const grandStudio = (societes) => !societes || !societes.length || societ
 
 /**
  * L'avis VF corrigé : « VFF » d'après les noms, film en anglais d'un indépendant, date française pas passée (avo, voir
- * vffApresVo) : le doute (« VFQ possible »), avec cette date. Sinon, tel quel.
+ * vffApresVo) : le doute (« VFQ possible »), avec cette date. Sinon, tel quel. Une VFF franche sur les trackers
+ * (q.franche, vffFranche dans worker/trackers.js) est crue quel que soit le studio.
  */
 export function douteStudio(q, avo, { langue, abonnement, societes }) {
-  if (!q || !q.vf || !q.vff || !avo || langue !== "en" || abonnement || grandStudio(societes)) return q;
+  if (!q || !q.vf || !q.vff || q.franche || !avo || langue !== "en" || abonnement || grandStudio(societes)) return q;
   const { vff, vffDepuis, vffVu, ...reste } = q;
   return { ...reste, vfqPossible: true, vffLe: avo.date, ...(avo.vers ? { vffVers: true } : {}) };
 }

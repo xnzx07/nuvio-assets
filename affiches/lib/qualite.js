@@ -314,7 +314,7 @@ export function avecStreamFusion(t, avis) {
   const enVf = base.langue === "vf" || base.langue === "multi";
   const langue = avis.vf ? (enVf ? base.langue : "vf") : (enVf ? "vo" : base.langue);
   const lu = { ...base, ...qualite, vf: avis.vf, sources: Math.max(base.sources || 0, avis.sources || 0, 1), langue };
-  return avis.vff ? vffProuvee(lu) : avecAvisDoute(lu);
+  return avis.vff ? vffProuvee({ ...lu, ...(avis.franche ? { franche: true } : {}) }) : avecAvisDoute(lu);
 }
 
 /**

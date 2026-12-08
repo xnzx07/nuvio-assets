@@ -45,6 +45,14 @@ test("indépendant avant sa date française : VFQ possible, pas dans « Dispo de
   assert.match(meta.description, /^📅 VFQ possible/u);
 });
 
+test("indépendant, mais VFF franche sur les trackers : crue", async () => {
+  studio = "A24";
+  env.LIENS.avis.set("movie/tt901", { cle: "movie/tt901", avis: JSON.stringify({ vf: true, vff: true, franche: true, sources: 5, l: 4, vffDepuis: jour(-3), vffVu: jour(-3) }), t: Date.now(), depuis: null });
+  assert.deepEqual(await rangee(), ["Film"]);
+  const meta = (await (await worker.fetch(new Request("https://x/meta/movie/tt901.json"), env, { waitUntil: () => {} })).json()).meta;
+  assert.doesNotMatch(meta.description, /VFQ possible/u);
+});
+
 test("la même règle chez les affiches", () => {
   const lire = (p) => readFileSync(new URL(p, import.meta.url), "utf8").replace(/\r/g, "");
   assert.ok(lire("../worker/studios-vff.js").endsWith(lire("../affiches/lib/studios-vff.js")));
