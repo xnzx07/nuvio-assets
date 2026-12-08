@@ -31,7 +31,8 @@ jobs:
         with:
           python-version: "3.12"
       # Pillow : scripts/update_addon.py (le client TMDB commun) l'importe.
-      - run: pip install pillow==13.0.0 "scrapling[fetchers]==0.5.1"
+      # Versions et empreintes figées, dépendances comprises : ce passage peut écrire dans le dépôt.
+      - run: pip install --require-hashes -r scripts/requirements-collecte.txt
       - name: Lire les séries
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}

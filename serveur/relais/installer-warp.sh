@@ -4,15 +4,24 @@
 #   sudo bash /opt/affiches/depot/serveur/relais/installer-warp.sh
 set -euo pipefail
 ICI=/opt/affiches/depot/serveur/relais
-ARCH=$(uname -m); case "$ARCH" in aarch64) A=arm64;; x86_64) A=amd64;; *) echo "architecture $ARCH non prévue"; exit 1;; esac
+ARCH=$(uname -m)
+# Versions et empreintes figées : ces programmes viennent d'ailleurs et wgcf est lancé en root.
+case "$ARCH" in
+  aarch64) A=arm64; WGCF=710ab2d8ac145d81a4cf0c11bdb0e05914f77ae2a45f67b87e718d84b4cb7301; WIREPROXY=370e00bd2167960d1ecd1c3c1439715bbaa94a0a110a2040468670c9af6021b6;;
+  x86_64) A=amd64; WGCF=4fb7a136aa470ece11d17949c7db07b040ec9c604742dc8680bcf1889f85d0c8; WIREPROXY=e88c1d090740373fc606c1bafd81d9a5eadc642cce5667616e20e9d7a444f51c;;
+  *) echo "architecture $ARCH non prévue"; exit 1;;
+esac
 mkdir -p /opt/warp
 cd /opt/warp
 if [ ! -x wgcf ]; then
-  URL=$(curl -sL https://api.github.com/repos/ViRb3/wgcf/releases/latest | grep -o "https://[^\"]*linux_$A\"" | tr -d '"' | head -1)
-  curl -sL "$URL" -o wgcf && chmod +x wgcf
+  curl -sSfL "https://github.com/ViRb3/wgcf/releases/download/v2.3.1/wgcf_2.3.1_linux_$A" -o wgcf.neuf
+  echo "$WGCF  wgcf.neuf" | sha256sum -c -
+  mv wgcf.neuf wgcf && chmod +x wgcf
 fi
 if [ ! -x wireproxy ]; then
-  curl -sL "https://github.com/windtf/wireproxy/releases/download/v1.1.3/wireproxy_linux_$A.tar.gz" | tar xz wireproxy
+  curl -sSfL "https://github.com/windtf/wireproxy/releases/download/v1.1.3/wireproxy_linux_$A.tar.gz" -o wireproxy.tar.gz
+  echo "$WIREPROXY  wireproxy.tar.gz" | sha256sum -c -
+  tar xzf wireproxy.tar.gz wireproxy && rm wireproxy.tar.gz
 fi
 [ -f wgcf-account.toml ] || ./wgcf register --accept-tos
 [ -f wgcf-profile.conf ] || ./wgcf generate

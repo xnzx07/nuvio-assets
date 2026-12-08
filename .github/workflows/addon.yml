@@ -73,7 +73,8 @@ jobs:
       - name: Scrapling (RS Doublage, site du CNC)
         # Sans lui : pas de preuve de VF par RS Doublage (les films passent par l'avis de l'addon) ni de visas récents.
         continue-on-error: true
-        run: pip install "scrapling[fetchers]==0.5.1"
+        # Versions et empreintes figées, dépendances comprises : ce passage peut écrire dans le dépôt.
+        run: pip install --require-hashes -r scripts/requirements-collecte.txt
       - name: Vieux films sans VF (« SANS VF » sur les affiches)
         id: sansvf
         # En échec, ce qui a été lu est gardé et la liste de la veille reste valable (bilan en rouge).

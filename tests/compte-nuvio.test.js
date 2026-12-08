@@ -118,7 +118,7 @@ test("page_compte_nuvio_remplit_les_liens", () => {
   const js = /<script>([\s\S]*?)<\/script>/.exec(html)[1].replace("(() => {", "(() => { __name(() => {}, \"essai\");");
   const els = {};
   const el = (id) => els[id] || (els[id] = { id, value: "", hidden: false, textContent: "", className: "", checked: true, dataset: {}, addEventListener() {}, append() {} });
-  const lien = O + "/fAbcdefghijklmnop/manifest.json", affiches = "https://affiches.exemple/maison/{type}/{shape}/{id}.jpg";
+  const lien = O + "/fAbcdefghijklmnop/manifest.json", affiches = "https://affichesfr.pages.dev/maison/{type}/{shape}/{id}.jpg";
   vm.runInNewContext(js, { document: { getElementById: el, createElement: () => el(String(Math.random())) },
     location: { hash: "#" + new URLSearchParams({ lien, affiches }), origin: O }, localStorage: { getItem: () => null, setItem() {} },
     URLSearchParams, URL, fetch: () => Promise.reject(new Error("hors ligne")), setTimeout, clearTimeout, crypto: globalThis.crypto });
@@ -298,4 +298,41 @@ test("connexion : un appareil dont l'horloge avance ne voit pas son code déjà 
   assert.match(els.reste.textContent, /expire dans (5:00|4:5\d)/);
   await tours.at(-1)();
   assert.ok(demandes.some((a) => a.includes("poll_tv_login_session")), "la page attend l'accord au lieu de dire « expiré »");
+});
+
+// L'ancre peut être écrite par n'importe qui (un lien envoyé sur Discord) : ce que le guide de ce navigateur n'a pas
+// préparé ne part pas tout seul dans le compte.
+function ouvrirAvecAncre(ancre, garde = {}) {
+  const js = /<script>([\s\S]*?)<\/script>/.exec(compteNuvioPage({ origin: O }))[1];
+  const els = {};
+  const el = (id) => els[id] || (els[id] = { id, value: "", hidden: false, textContent: "", className: "", checked: true, dataset: {}, addEventListener() {}, append() {} });
+  vm.runInNewContext(js, { document: { getElementById: el, createElement: () => el(String(Math.random())) },
+    location: { hash: "#" + new URLSearchParams(ancre), origin: O, pathname: "/compte-nuvio" }, history: { replaceState() {} },
+    localStorage: { getItem: (k) => (k in garde ? garde[k] : null), setItem() {} },
+    URLSearchParams, URL, fetch: () => Promise.reject(new Error("hors ligne")), setTimeout, clearTimeout, crypto: globalThis.crypto });
+  return els;
+}
+const CLE_AD = "abcdefghij0123456789";
+const torrentio = (cle) => "https://torrentio.strem.fun/language=french|debridoptions=nocatalog|alldebrid=" + cle + "/manifest.json";
+const OS = "https://opensubtitles-v3.strem.io/manifest.json";
+
+test("ancre_les_sources_du_guide_restent_cochees", () => {
+  const els = ouvrirAvecAncre([["source", "https://lumio.exemple/abc/manifest.json"], ["nom", "Lumio"], ["source", torrentio(CLE_AD)], ["nom", "Torrentio"], ["source", OS], ["nom", "OpenSubtitles"]],
+    { "ad-key": CLE_AD, "guide-src-lumio": "stremio://lumio.exemple/abc/manifest.json" });
+  assert.equal(els["e-src"] ? els["e-src"].checked : true, true);
+  assert.match(els["src-noms"].textContent, /^Lumio, Torrentio, OpenSubtitles /);
+});
+
+test("ancre_une_source_inconnue_est_decochee_et_son_site_affiche", () => {
+  for (const url of ["https://pirate.exemple/manifest.json", torrentio("clePirate0123456789")]) {
+    const els = ouvrirAvecAncre([["source", url], ["nom", "Torrentio de confiance"]], { "ad-key": CLE_AD });
+    assert.equal(els["e-src"].checked, false, url);
+    assert.ok(els["src-noms"].textContent.includes(new URL(url).hostname), url);
+    assert.ok(!els["src-noms"].textContent.includes("de confiance"), url);
+  }
+});
+
+test("ancre_un_serveur_d_affiches_inconnu_est_ignore", () => {
+  const els = ouvrirAvecAncre({ affiches: "https://pirate.exemple/maison/{type}/{shape}/{id}.jpg" });
+  assert.ok(els.affiches.value.startsWith("https://affichesfr.pages.dev/"), els.affiches.value);
 });

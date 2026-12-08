@@ -70,6 +70,25 @@ export function lienSource(brut) {
 }
 
 /**
+ * Les addons de sources de l'ancre viennent-ils tous du guide de ce navigateur ? N'importe qui peut fabriquer un lien
+ * /compte-nuvio#source=… : seuls comptent les liens collés à l'étape 6, le Torrentio fait avec la clé gardée ici et
+ * OpenSubtitles. `lu` lit le stockage du navigateur ; `lienSource` est passé tel quel à la page.
+ */
+export function sourcesDuGuide(sources, lu) {
+  const colles = ["lumio", "streamfusion", "wastream"].map((id) => lienSource(String(lu("guide-src-" + id) || "").trim().replace(/^[a-z]+:[/][/]/i, "https://")));
+  const cle = String(lu("ad-key") || "").replace(/[^A-Za-z0-9]/g, "");
+  const torrentio = (u) => { try { const a = new URL(u); return cle.length >= 15 && a.hostname === "torrentio.strem.fun" && decodeURIComponent(a.pathname).split(/[|/]/).includes("alldebrid=" + cle); } catch (e) { return false; } };
+  return sources.every((u) => colles.includes(u) || u === "https://opensubtitles-v3.strem.io/manifest.json" || torrentio(u));
+}
+
+// Les serveurs d'affiches du site : un lien d'affiches venu de l'ancre n'est repris que s'il pointe vers l'un d'eux
+// (il verrait sinon chaque titre affiché dans Nuvio). Le champ reste libre pour qui colle le sien.
+const HOTES_AFFICHES = ["affichesfr.pages.dev", "affiches.xnzxflix.workers.dev", "affiches-catalogue-fr.vercel.app"];
+export function affichesDuSite(lien, hotes) {
+  try { const u = new URL(lien); return u.protocol === "https:" && hotes.includes(u.hostname); } catch (e) { return false; }
+}
+
+/**
  * Mes profils (profils.js) → profils Nuvio : pour chaque profil Nuvio (dans l'ordre reçu), l'identifiant du lien à lui
  * envoyer, ou "" (rien). Même nom d'abord (sans tenir compte des majuscules ni des accents), chaque lien une fois ; le
  * profil principal de Nuvio (profile_index 1) resté sans nom en commun prend le lien principal (nos[0]), s'il est libre.
@@ -431,6 +450,10 @@ var __name = function (f) { return f; };
   // Les remplacements, écrits à l'envers : la page n'affiche pas les anciens noms.
   const PAIRES = ${JSON.stringify([...JSON.stringify(pairesBascule())].reverse().join(""))};
   const lienSource = ${lienSource.toString()};
+  const sourcesDuGuide = ${sourcesDuGuide.toString()};
+  const affichesDuSite = ${affichesDuSite.toString()};
+  // Écrits à l'envers, comme les paires de la bascule.
+  const HOTES_AFFICHES = ${JSON.stringify(HOTES_AFFICHES.map((h) => [...h].reverse().join("")))}.map((a) => [...a].reverse().join(""));
   const avecAffiches = ${avecAffiches.toString()};
   const avecAffichesAppli = ${avecAffichesAppli.toString()};
   const LA = (${creerLienAffiches})();
@@ -438,6 +461,7 @@ var __name = function (f) { return f; };
   // Les liens : dans l'ancre (#lien=…&affiches=…), sinon ce que la salle 2 a gardé sur cet appareil, sinon les
   // derniers utilisés ici.
   const p = new URLSearchParams(location.hash.slice(1));
+  const lu = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
   // Les addons de sources du guide (#source=…, dans son ordre) : ils contiennent la clé AllDebrid, donc ils ne restent
   // pas dans l'adresse ; jamais envoyés à ce site, seulement au compte Nuvio.
   const SOURCES = p.getAll("source").map(lienSource).filter(Boolean);
@@ -445,9 +469,14 @@ var __name = function (f) { return f; };
   if (p.has("source")) try { history.replaceState(null, "", location.pathname); } catch (e) {}
   if (SOURCES.length) {
     $("l-src").hidden = false;
-    $("src-noms").textContent = (NOMS.length === SOURCES.length ? NOMS.join(", ") : SOURCES.length + " addons") + " : juste après le nôtre, dans l'ordre du guide ; une ancienne version du même addon est remplacée.";
+    if (sourcesDuGuide(SOURCES, lu)) {
+      $("src-noms").textContent = (NOMS.length === SOURCES.length ? NOMS.join(", ") : SOURCES.length + " addons") + " : juste après le nôtre, dans l'ordre du guide ; une ancienne version du même addon est remplacée.";
+    } else {
+      // Préparé ailleurs : décoché, et les vrais sites (jamais les noms écrits dans le lien).
+      $("e-src").checked = false;
+      $("src-noms").textContent = "Ces liens n'ont pas été préparés par le guide sur cet appareil : coche seulement si tu reconnais ces sites (" + SOURCES.map((u) => new URL(u).hostname).join(", ") + ").";
+    }
   }
-  const lu = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
   // La dernière programmation de la salle 2 (${DERNIERE} : /<réglages>/configure). Un lien fixe tel quel ; des
   // réglages dans l'adresse seulement sans clé Gemini gardée : elle n'est pas dans ce chemin, l'addon installé
   // perdrait la recherche par IA.
@@ -459,7 +488,7 @@ var __name = function (f) { return f; };
   $("lien").value = p.get("lien") || salle2() || memo.lien || "";
   // Les affiches : les réglages de la régie de ce navigateur (affiches-v2, comme lienPerso dans nuvio.js).
   const regie = (k) => { const s = lu(k); return s === null ? null : LA.lireReglages(new URLSearchParams(s ? "s=1." + s : "")); };
-  $("affiches").value = p.get("affiches") || (lu("affiches-v2") !== null || !memo.affiches
+  $("affiches").value = (affichesDuSite(p.get("affiches"), HOTES_AFFICHES) ? p.get("affiches") : "") || (lu("affiches-v2") !== null || !memo.affiches
     ? LA.lienAffiches(regie("affiches-v2") || LA.lireReglages(new URLSearchParams("")), regie("affiches-v2-paysage")) : memo.affiches);
   // Les liens restent repliés quand ils sont là ; sans lien d'addon, le panneau s'ouvre et le dit.
   const etatLiens = () => {
