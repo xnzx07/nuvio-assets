@@ -3,7 +3,7 @@
 // (Universal, Paramount, Sony, Warner, Disney…) : chez les indépendants, un nom « VFF » est le plus souvent une VFQ mal
 // nommée (Pressure, Mutiny, L'Invitation, vérifiés à l'oreille le 3 décembre 2026). Une règle observée sur 18 films, pas
 // une certitude : l'erreur possible est « VFQ possible » sur une vraie VFF, jusqu'à sa date française.
-const GRANDS = /walt disney|^disney|pixar|marvel studios|lucasfilm|20th century|universal pictures|universal animation|dreamworks|illumination|columbia pictures|sony pictures(?! classics)|tristar|screen gems|warner bros|new line|dc studios|dc films|paramount|legendary|amazon mgm|metro-goldwyn/i;
+const GRANDS = /walt disney|^disney|pixar|marvel studios|lucasfilm|20th century|universal pictures|universal animation|dreamworks|illumination|columbia pictures|3000 pictures|sony pictures(?! classics)|tristar|screen gems|warner bros|new line|dc studios|dc films|paramount|legendary|amazon mgm|metro-goldwyn/i;
 
 /** Une des sociétés de production (noms TMDB) est un grand studio. Sans aucune société connue : oui (rien à reprocher). */
 export const grandStudio = (societes) => !societes || !societes.length || societes.some((n) => GRANDS.test(n || ""));

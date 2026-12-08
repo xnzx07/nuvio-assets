@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { fakeD1 } from "./support/d1.mjs";
 
 test("grands studios et indépendants, d'après les films vérifiés le 3 décembre 2026", () => {
-  for (const s of ["Legendary Pictures", "20th Century Studios", "Columbia Pictures", "Universal Pictures", "Paramount Pictures", "DreamWorks Animation", "Amazon MGM Studios"]) assert.ok(grandStudio([s]), s);
+  for (const s of ["Legendary Pictures", "20th Century Studios", "Columbia Pictures", "Universal Pictures", "Paramount Pictures", "DreamWorks Animation", "Amazon MGM Studios", "3000 Pictures"]) assert.ok(grandStudio([s]), s);
   for (const s of ["A24", "NEON", "Focus Features", "Orion Pictures", "StudioCanal", "Black Bear Pictures", "Annapurna Pictures", "Blumhouse Atomic", "Sony Pictures Classics"]) assert.ok(!grandStudio([s]), s);
   assert.ok(grandStudio([]));
 });
