@@ -71,7 +71,7 @@ import { routeCpu } from "./cpu.js";
 import { routeReserve, nettoyerReserve } from "./reserve.js";
 import { looksDescriptive, aiTitles, aiMiss, resolveTitles, aiRecap, aiProfile, aiProfiles, aiRenewal, aiEnv, AI_WAIT_MS } from "./ai.js";
 
-const VERSION = "5.70.0";
+const VERSION = "5.70.1";
 // Format des réponses gardées dans le cache Cloudflare (pages de rangées, fiches) : à augmenter seulement quand
 // ce qu'elles contiennent change (champ ajouté, règle d'affichage…). Avec VERSION dans les clés, chaque mise à jour
 // vidait tous les caches d'un coup : pic d'appels TMDB et Gemini. Les réponses de Gemini ont leurs propres clés (ai.js).
@@ -1740,6 +1740,7 @@ function filmRecent(releases, today) {
  *                                 américain n'est pas sorti, on ne dit pas « Pas encore en VF »)
  *   « Dispo vers le 3 déc. »      pas de date annoncée : estimation (salle + la fenêtre du distributeur américain,
  *                                 sans le nommer)
+ *   « Dispo le 8 déc. · VF pas encore confirmée »   le jour même, sources sans VF
  *   « Dispo depuis le 9 oct. »    date passée depuis moins de 60 jours
  *   « Aucune date »               date passée, sources sans VF (Buddy) : on ne sait pas quand la VF viendra ; sauf
  *                                 si la France le dit (vffApresVo : « Dispo vers le 14 févr. », Malfaisante)
@@ -1768,7 +1769,7 @@ function noteDeSortie(releases, langue, today, etat = {}, vod = null) {
     const doute = etat.vffLe ? `VFQ possible · VFF ${etat.vffVers ? "vers le" : "le"} ${shortDate(etat.vffLe)}` : "VFQ possible";
     // Pas encore sorti chez soi, à une date annoncée : elle reste écrite (Clayface, le 8 décembre).
     const chezSoi = dispoChezSoi(releases || [], langue, vod);
-    return chezSoi.date && !chezSoi.vers && chezSoi.date > today ? `${doute} · Dispo le ${shortDate(chezSoi.date)}` : doute;
+    return chezSoi.date && !chezSoi.vers && chezSoi.date >= today ? `${doute} · Dispo le ${shortDate(chezSoi.date)}` : doute;
   }
   if (etat.vff && langue !== "fr" && filmRecent(releases, today)) {
     const avance = !!vffApresVo(releases || [], today) ? " · en avance" : "";
@@ -1784,6 +1785,8 @@ function noteDeSortie(releases, langue, today, etat = {}, vod = null) {
   // « Pas encore en VF », et seulement une fois le fichier sorti. Vieux film (L'Étrange Noël de monsieur Jack, en VF
   // sur Disney+) : évidemment dispo, rien à dire.
   if (!connuPasse && etat.vf) return filmRecent(releases, today) ? "Déjà dispo" : "";
+  // Le jour même, le fichier peut encore arriver : la date reste, l'Agenda d'AppTV garde le film à aujourd'hui.
+  if (etat.vo && !etat.vf && !vers && date === today && langue !== "fr") return `Dispo le ${shortDate(date)} · VF pas encore confirmée`;
   // Le fichier américain est sorti sans VF : plus de date à attendre (on ne sait pas quand la VF viendra) ; jamais la
   // VO (seule la VF compte).
   if (etat.vo && !etat.vf && !(date > today)) {
@@ -1873,6 +1876,8 @@ async function toMetas(env, ctx, results, kind, opts, today) {
     // En VO seulement : la VFF à sa date française, si on la connaît (vffApresVo).
     const apresVo = vo ? vffApresVo(infos[i].releases, today) : null;
     const date = it.release_date || it.first_air_date || "";
+    // Sorti chez soi aujourd'hui, VF pas encore sûre (releaseNote) : reste dans « Bientôt dispo », en tête.
+    const jourJ = !!lu && (!lu.vf || !!lu.vfqPossible) && !chezSoi.vers && chezSoi.date === today && it.original_language !== "fr";
     // Films : quand ils deviennent regardables (« Les plus attendus » : quand ils sortent au cinéma) ;
     // séries : l'épisode de la semaine.
     const note = kind !== "movie" ? episodeNote(infos[i].episode, today)
@@ -1884,7 +1889,7 @@ async function toMetas(env, ctx, results, kind, opts, today) {
     // complète ») devient la date de dispo plutôt que la sortie en salle.
     const dispo = chezSoi.date;
     const shownDate = opts.upcoming ? cinemaHere(infos[i].releases, opts.region, today) || date
-      : apresVo ? apresVo.date : dispo && dispo > today ? dispo : date;
+      : jourJ ? today : apresVo ? apresVo.date : dispo && dispo > today ? dispo : date;
     // Séries : identifiant TMDB direct. Avec l'identifiant IMDb, Nuvio refait la
     // correspondance IMDb → TMDB et tombe parfois sur une autre série (fiches TMDB
     // en double, ex. « Frères d'armes » affiché avec l'image d'une telenovela).
@@ -1928,6 +1933,7 @@ async function toMetas(env, ctx, results, kind, opts, today) {
       _vo: vo,
       // Sa VFF, annoncée ou estimée par la France (vffApresVo) : range « Bientôt dispo » à ce jour-là.
       _voVff: apresVo ? apresVo.date : "",
+      _jourJ: jourJ,
     };
     return meta;
   }).filter((_, i) => !tropDur(cnc ? ageFinal(infos[i], cnc[results[i].id]) : infos[i].age, opts.cfg));
@@ -2014,7 +2020,7 @@ export const oublierScenes = SCENES.oublier;
 const tropDur = (age, cfg) => Boolean(cfg && cfg.f && age != null && age > cfg.f);
 
 /** Une fiche sans les champs internes de toMetas (« _digital »…), telle qu'envoyée à Nuvio. */
-const sansInternes = ({ _digital, _guess, _vf, _vfLu, _vffSur, _vffDepuis, _vfq, _vffLe, _dejaVf, _vo, _voVff, ...m }) => m;
+const sansInternes = ({ _digital, _guess, _vf, _vfLu, _vffSur, _vffDepuis, _vfq, _vffLe, _dejaVf, _vo, _voVff, _jourJ, ...m }) => m;
 
 /** Paramètres TMDB d'une recherche « discover », avec les règles de qualité communes
  *  et les réglages de la config (pays, genres masqués, note et année minimales, famille). */
@@ -2529,7 +2535,8 @@ export async function candidatsVf(env, def, kind, today, opts) {
   for (let page = 1; page <= VF_PAGES_TMDB; page++) {
     const parPage = { ...base, page };
     const reqs = [tmdb(env, "/discover/movie", { ...parPage, with_release_type: "4",
-      "release_date.gte": addDays(today, def.digital[0]), "release_date.lte": addDays(today, def.digital[1]) }, opts.lang)];
+      // « Bientôt dispo » : dès aujourd'hui, les sorties du jour pas encore en VF y restent (_jourJ).
+      "release_date.gte": addDays(today, future ? 0 : def.digital[0]), "release_date.lte": addDays(today, def.digital[1]) }, opts.lang)];
     // Sorties en salle dont la sortie chez soi (annoncée ou estimée) peut tomber dans la fenêtre : de la plus longue à la
     // plus courte fenêtre des distributeurs (la même table que dispoChezSoi, déjà lue pour les fiches de la page). Pour
     // « Dispo depuis peu » aussi : la recherche de TMDB ignore une sortie numérique ajoutée le jour même (Verity, le 27
@@ -2634,6 +2641,8 @@ function trierRangeeVf(def, today, metas) {
     || (future || m._vfLu ? m._guess : "");
   // « Bientôt dispo » : à la fin, ceux dont on ne sait pas quand la VF viendra (pas encore en VF, doute sans date française).
   const sansDate = (m) => (m._vo && !m._voVff) || (m._vfq && !m._vffLe);
+  // Et avant tous, ceux qui sortent aujourd'hui sans VF sûre (_jourJ).
+  const rang = (m) => (m._jourJ ? 0 : sansDate(m) ? 2 : 1);
   // « Sorties en VOSTFR » (rangée à cocher) : l'inverse de « Dispo depuis peu », les films déjà chez soi dont les sources
   // n'ont pas la VF (_vo), du plus récent au plus ancien ; ceux qui l'ont reçue depuis en sortent d'eux-mêmes.
   if (def.vostfr) {
@@ -2646,7 +2655,7 @@ function trierRangeeVf(def, today, metas) {
     // « Bientôt dispo » : sans ceux déjà regardables en VF (sources VF, ou plateforme en France : date TMDB en retard).
     .filter((m) => !(future && m._dejaVf && !m._vfq))
     // « Bientôt dispo » : les dates les plus proches d'abord, « Aucune date » et le doute sans date française à la fin.
-    .sort((a, b) => (future ? (sansDate(a) !== sansDate(b) ? (sansDate(a) ? 1 : -1) : when(a) === when(b) ? 0 : when(a) < when(b) ? -1 : 1) : when(a) === when(b) ? 0 : when(a) > when(b) ? -1 : 1))
+    .sort((a, b) => (future ? (rang(a) !== rang(b) ? rang(a) - rang(b) : when(a) === when(b) ? 0 : when(a) < when(b) ? -1 : 1) : when(a) === when(b) ? 0 : when(a) > when(b) ? -1 : 1))
     .map(sansInternes);
 }
 

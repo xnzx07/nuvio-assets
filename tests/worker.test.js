@@ -1684,13 +1684,13 @@ test("bientot_dispo_trie_toute_la_rangee_pas_page_par_page", async () => {
   assert.match(metas[3].description || "", /Aucune date/);
 });
 
-// Malfaisante (en salle en France il y a 27 jours, en VO aux États-Unis aujourd'hui, sources sans VF) : à sa VFF
+// Malfaisante (en salle en France il y a 27 jours, en VO aux États-Unis depuis hier, sources sans VF) : à sa VFF
 // estimée (salle en France + 4 mois), parmi les dates ; Crawlers (jamais sorti en France) : « Aucune
 // date », à la fin — pas de date inventée.
 test("bientot_dispo_vff_estimee_apres_la_vo", async () => {
   rangeeFiches.clear();
-  rangeeFiches.set(1, filmVod(1, "en", [["FR", 3, jourDans(-27)], ["US", 3, jourDans(-32)], ["US", 4, jourDans(0)]]));
-  rangeeFiches.set(2, filmVod(2, "en", [["US", 3, jourDans(-25)], ["US", 4, jourDans(0)]]));
+  rangeeFiches.set(1, filmVod(1, "en", [["FR", 3, jourDans(-27)], ["US", 3, jourDans(-32)], ["US", 4, jourDans(-1)]]));
+  rangeeFiches.set(2, filmVod(2, "en", [["US", 3, jourDans(-25)], ["US", 4, jourDans(-1)]]));
   const vo = (id, nom) => ({ id, title: nom, original_language: "en", release_date: jourDans(-32), popularity: 99 - id });
   globalThis.fetch = rangeeSurPages([[vo(1, "Malfaisante"), vo(2, "Crawlers"), aVenir(3, 5), aVenir(4, 40)]], { tt901: { vf: false, sources: 30 }, tt902: { vf: false, sources: 20 } });
   const { metas } = await (await get("/catalog/movie/accueil-vod-bientot.json")).json();
@@ -2067,4 +2067,38 @@ test("fiche_film_francais_au_cinema_pas_dispo_quoi_que_disent_les_sources", asyn
   assert.match(await ligne(8031), /^📅 Dispo vers le /);
   assert.match(await ligne(8032), /^📅 (Déjà dispo|Dispo depuis)/);
   assert.match(await ligne(8033), /^📅 (Déjà dispo|Dispo depuis)/);
+});
+
+// Le jour de la sortie chez soi (Wildwood, Klara et le Soleil, le 8 décembre 2026) : à minuit ils quittaient « Bientôt
+// dispo » sans être dans « Dispo depuis peu », et l'Agenda d'AppTV n'avait rien à aujourd'hui.
+const jourParis = (n) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(new Date(Date.now() + n * 86400000));
+const jourJ = (lus) => async (url) => {
+  const u = String(url);
+  calls.push(u);
+  if (u.includes("/vf.json")) return sourcesDe(lus)(u);
+  const q = new URL(u).searchParams;
+  if (u.includes("/discover/movie") && q.get("with_release_type") === "4" && q.get("release_date.gte") >= jourParis(-30)) return new Response(JSON.stringify({ results: [
+    { id: 1, title: "Demain", original_language: "en", release_date: jourParis(-40), popularity: 9 },
+    { id: 2, title: "Aujourd'hui", original_language: "en", release_date: jourParis(-40), popularity: 1 },
+  ], page: 1, total_pages: 1 }));
+  const m = /\/movie\/(\d)\?/.exec(u);
+  if (m && m[1] === "1") return new Response(JSON.stringify(filmVod(1, "en", [["US", 4, jourParis(1)]])));
+  if (m && m[1] === "2") return new Response(JSON.stringify(filmVod(2, "en", [["US", 4, jourParis(0)], ["FR", 3, jourParis(-40)]])));
+  return new Response(JSON.stringify({ results: [] }));
+};
+
+test("jour_j_sans_vf_encore_en_tete_de_bientot_dispo", async () => {
+  globalThis.fetch = jourJ({ tt902: { vf: false, sources: 3 } });
+  const { metas } = await (await get("/catalog/movie/accueil-vod-bientot.json")).json();
+  assert.deepEqual(metas.map((m) => m.name), ["Aujourd'hui", "Demain"]);
+  assert.equal(metas[0].description.split("\n")[0], `📅 Dispo le ${court(jourParis(0))} · VF pas encore confirmée.`);
+  assert.equal(metas[0].released.slice(0, 10), jourParis(0));
+  assert.ok(!metas.some((m) => "_jourJ" in m));
+});
+
+test("jour_j_la_vf_arrive_le_film_passe_dans_dispo_depuis_peu", async () => {
+  globalThis.fetch = jourJ({ tt902: { vf: true, sources: 3 } });
+  const semaine = (await (await get("/catalog/movie/accueil-vod-semaine.json")).json()).metas;
+  assert.equal(semaine[0].name, "Aujourd'hui");
+  assert.equal(semaine[0].description.split("\n")[0], `📅 Dispo depuis le ${court(jourParis(0))}`);
 });

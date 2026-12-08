@@ -14,7 +14,7 @@ test("Bientôt dispo : un film à date numérique n'est pas chassé par les film
     if (u.searchParams.get("with_release_type") === "3|2") {
       return Response.json({ total_pages: 3, results: Array.from({ length: 40 }, (_, i) => ({ id: page * 1000 + i, popularity: 50 })) });
     }
-    const aVenir = u.searchParams.get("release_date.gte") > "2026-12-04";
+    const aVenir = u.searchParams.get("release_date.gte") >= "2026-12-04";
     return Response.json({ total_pages: 1, results: aVenir && page === 1 ? [{ id: 7, popularity: 1 }] : [] });
   };
   const def = { id: "accueil-vod-bientot", digital: [1, 45], discover: { sort_by: "popularity.desc", "vote_count.gte": 10 } };

@@ -1,0 +1,23 @@
+// La ligne de la fiche le jour de la sortie chez soi, tant que les sources n'ont pas la VF.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { releaseNote } from "../worker/index.js";
+
+const sorties = (us4) => [
+  { iso_3166_1: "US", release_dates: [{ type: 3, release_date: "2026-10-30" }, { type: 4, release_date: us4 }] },
+  { iso_3166_1: "FR", release_dates: [{ type: 3, release_date: "2026-10-30" }] },
+];
+const VO = { vf: false, vo: true };
+
+test("le jour même : la date reste, VF pas encore confirmée", () => {
+  assert.equal(releaseNote(sorties("2026-12-08"), "en", "2026-12-08", VO), "Dispo le 8 déc. · VF pas encore confirmée");
+});
+test("le lendemain : la date française, comme avant", () => {
+  assert.equal(releaseNote(sorties("2026-12-08"), "en", "2026-12-09", VO), "Dispo vers le 2 mars");
+});
+test("un film français le jour même : rien de changé", () => {
+  assert.doesNotMatch(releaseNote(sorties("2026-12-08"), "fr", "2026-12-08", VO), /confirmée/);
+});
+test("« VFQ possible » le jour même : la ligne garde le jour de sortie", () => {
+  assert.equal(releaseNote(sorties("2026-12-08"), "en", "2026-12-08", { vfq: true, vffLe: "2027-02-17" }), "VFQ possible · VFF le 17 févr. · Dispo le 8 déc.");
+});
