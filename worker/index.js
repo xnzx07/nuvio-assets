@@ -71,7 +71,7 @@ import { routeCpu } from "./cpu.js";
 import { routeReserve, nettoyerReserve } from "./reserve.js";
 import { looksDescriptive, aiTitles, aiMiss, resolveTitles, aiRecap, aiProfile, aiProfiles, aiRenewal, aiEnv, AI_WAIT_MS } from "./ai.js";
 
-const VERSION = "5.70.1";
+const VERSION = "5.70.2";
 // Format des réponses gardées dans le cache Cloudflare (pages de rangées, fiches) : à augmenter seulement quand
 // ce qu'elles contiennent change (champ ajouté, règle d'affichage…). Avec VERSION dans les clés, chaque mise à jour
 // vidait tous les caches d'un coup : pic d'appels TMDB et Gemini. Les réponses de Gemini ont leurs propres clés (ai.js).
@@ -1073,8 +1073,9 @@ async function lireVfLumio(env, cles) {
       const messages = streams.filter((s) => !s.url && !s.infoHash);
       const fichiers = await duBonFilm(env, cle, streams.filter((s) => !messages.includes(s) && !filmeEnSalle(s)), texte);
       // Les langues lues dans le fichier sont écrites en drapeaux : sans 🇫🇷, pas de VF, même si Lumio le garde (The
-      // Mongoose, le 4 novembre 2026 : un seul fichier, MULTI, « 🌍 🇬🇧 »). Sans aucun drapeau : on le croit.
-      const sansFrancais = (s) => /🌍|[\u{1F1E6}-\u{1F1FF}]{2}/u.test(texte(s)) && !texte(s).includes("🇫🇷");
+      // Mongoose, le 4 novembre 2026 : un seul fichier, MULTI, « 🌍 🇬🇧 »). « 💬 » : des sous-titres, pas le son (Scene, film
+      // tamoul, le 8 décembre 2026). Ni drapeau ni « 💬 » : on le croit.
+      const sansFrancais = (s) => /🌍|💬|[\u{1F1E6}-\u{1F1FF}]{2}/u.test(texte(s)) && !texte(s).includes("🇫🇷");
       const vraies = fichiers.filter((s) => !sansFrancais(s));
       if (vraies.length) return [cle, avisDesFichiers(vraies, texte)];
       if (fichiers.length) return [cle, { vf: false, sources: fichiers.length }];

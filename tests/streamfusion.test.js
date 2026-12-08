@@ -99,6 +99,9 @@ test("lumio_d_abord_streamfusion_en_secours", async () => {
       // Un fichier MULTI sans français lu dedans (The Mongoose, 4 nov. 2026) : « 🌍 🇬🇧 », pas de 🇫🇷. Pas une VF.
       if (u.includes("tt836")) return Response.json({ streams: [
         { name: "[AD⚡️] Lumio", description: "4K • WEB-DL • DV • HDR10 • 📶 9,9 Mb/s\n🌍 🇬🇧 • 💾 7,4 Go • 🔎 DMM\n🗂️ The.Mongoose.2026.MULTI.2160p.SREENER.WEB.DL.HDR.DV.HEVC.DDP5.1-MAXX.mkv", url: "https://lumio.test/play/m" }] });
+      // Des sous-titres seulement (« 💬 », Scene, 8 déc. 2026) : pas de drapeau, nom muet. Pas une VF.
+      if (u.includes("tt839")) return Response.json({ streams: [
+        { name: "[AD⚡️] Lumio", description: "4K • WEB-DL • 📶 16 Mb/s\n💬 • 💾 18,2 Go • 🔎 C411\n🗂️ Scene.2026.2160p.NF.WEB-DL.DDP5.1.H.265-TeamXEBEC.mkv", url: "https://lumio.test/play/s" }] });
       if (u.includes("tt837")) return Response.json({ streams: [
         { name: "[AD⚡️] Lumio", description: "1080p • WEB-DL • 📶 4,4 Mb/s\n🇫🇷 🇬🇧 ✓ • 💾 3,1 Go • 🔎 V3X\n🗂️ Thief.1981.MULTi.1080p.WEB.H265-CHiLL.mkv", url: "https://lumio.test/play/t" }] });
       if (u.includes("tt838")) return Response.json({ streams: [
@@ -121,6 +124,7 @@ test("lumio_d_abord_streamfusion_en_secours", async () => {
   assert.deepEqual(await (await sf("movie/tt832", "cle-relais", e)).json(), { vf: false, sources: 68 });
   assert.deepEqual(await (await sf("movie/tt835", "cle-relais", e)).json(), { vf: false, sources: 1 });
   assert.deepEqual(await (await sf("movie/tt836", "cle-relais", e)).json(), { vf: false, sources: 1 });
+  assert.deepEqual(await (await sf("movie/tt839", "cle-relais", e)).json(), { vf: false, sources: 1 });
   // Le seul fichier est celui d'un autre film (The Isolate Thief, 2026 : « Thief.1981 ») : écarté, pas de VF.
   assert.deepEqual(await (await sf("movie/tt837", "cle-relais", e)).json(), { vf: false, sources: 0 });
   // Une année dans le titre (« 1917 », sorti en 2019) : gardé.
