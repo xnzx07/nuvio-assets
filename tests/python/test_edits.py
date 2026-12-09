@@ -34,6 +34,21 @@ class Titres(unittest.TestCase):
         self.assertTrue(ed.convient_titre("Strike edit | Cormoran and Robin", "Strike"))
         self.assertTrue(ed.convient_titre("STRIKE (BBC) - Cormoran Strike edit", "Strike"))
 
+    def test_faux_positifs_des_chaines_d_edits(self):
+        """Rendus par la lecture de 7 chaînes d'edits (2 988 vidéos, 9 décembre 2026) avant la règle du morceau exact."""
+        for titre, nom in [("Joel's Death Scene Edit | The Last Of Us - Season 2 | Song - Kamin | #thelastofus #edit #shorts", "Scene"),
+                           ("He Made It Awkard 😭 | Venom: The Last Dance Edit | Song - Fragment #edit #shorts", "The Last Dance"),
+                           ('"Hope" - Superman Edit ("Man of Steel") | kill eva & encassator', "Hope"),
+                           ('I am the CHOSEN One - "Harry Potter and the Half Blood Prince" Edit | How Deep Is Your Love', "The Chosen"),
+                           ("The Bear Is Smart | His Dark Materials | Song - House Of Memories #edit #shorts", "The Bear"),
+                           ("He Got The Worse Golf Club | Stick Edit | Song - Fragment #edit #shorts", "Golf"),
+                           ("Bro Became Batman | The Office | Song - Raya (Slowed) #edit #shorts", "Batman")]:
+            self.assertFalse(ed.convient_titre(titre, nom), titre)
+        for titre, nom in [("Bro Became Batman | The Office | Song - Raya (Slowed) #edit #shorts", "The Office"),
+                           ("He Got The Worse Golf Club | Stick Edit | Song - Fragment #edit #shorts", "Stick"),
+                           ("\"You Are Done\" - Gustavo Fring 'Breaking Bad' Edit | 21 Savage", "Breaking Bad")]:
+            self.assertTrue(ed.convient_titre(titre, nom), titre)
+
     def test_pas_un_edit(self):
         for titre in ["Joker Official Trailer", "Joker edit reaction", "JOKER ending explained edit", "Joker review", "Joker theory edit",
                       "Joker full movie", "Joker interview", "Joker 2019 spoilers edit"]:
@@ -98,9 +113,9 @@ class Recherche(unittest.TestCase):
     def test_le_plus_vu_des_edits_qui_conviennent(self):
         appels = self.avec_youtube(
             [self.item("a", "Joker Official Trailer"), self.item("b", "Joker edit | sad"), self.item("c", "JOKER (2019) edit"),
-             self.item("d", "joker edit but private")],
+             self.item("d", "joker edit | private")],
             {"b": self.fiche("b", "Joker edit | sad", vues=900_000, aime=40_000), "c": self.fiche("c", "JOKER (2019) edit", vues=3_000_000, aime=100_000),
-             "d": self.fiche("d", "joker edit but private", vues=9_000_000, prive=True)})
+             "d": self.fiche("d", "joker edit | private", vues=9_000_000, prive=True)})
         r = ed.chercher("Joker", 2019, set())
         self.assertEqual((r["k"], r["v"], r["d"]), ("c", 3_000_000, 50))
         # une recherche, puis un seul appel de chiffres pour les trois titres qui ressemblent à un edit (pas la bande-annonce)
@@ -113,3 +128,41 @@ class Recherche(unittest.TestCase):
         self.assertIsNone(ed.chercher("Joker", 2019, {"c"}))                           # retiré à la main : jamais
         self.avec_youtube([self.item("z", "Autre chose")], {})
         self.assertIsNone(ed.chercher("Joker", 2019, set()))
+
+
+class DesChaines(unittest.TestCase):
+    """Les edits lus dans les chaînes d'edits, sans recherche (YouTube simulé)."""
+    def installer(self, par_chaine, fiches):
+        v1, v2 = ed.videos_de_la_chaine, ed.videos
+        ed.videos_de_la_chaine = lambda cid: par_chaine.get(cid, [])
+        ed.videos = lambda ids: [fiches[i] for i in ids if i in fiches]
+        self.addCleanup(lambda: (setattr(ed, "videos_de_la_chaine", v1), setattr(ed, "videos", v2)))
+
+    def fiche(self, vid, titre, vues=1_000_000, aime=50_000):
+        return {**video(vues=vues, aime=aime), "id": vid, "snippet": {"title": titre, "liveBroadcastContent": "none"}}
+
+    def test_un_edit_sert_a_un_seul_titre(self):
+        self.installer({"C1": [("a", "Paul Atreides | Dune Edit | #dune"), ("b", "Another Dune edit | #dune #edit")]},
+                       {"a": self.fiche("a", "Paul Atreides | Dune Edit | #dune", vues=9_000_000, aime=400_000), "b": self.fiche("b", "Another Dune edit | #dune #edit")})
+        titres = [{"cle": "movie:tt1", "nom": "Dune", "annee": 2021}, {"cle": "series:tt2", "nom": "Dune", "annee": 2001}]
+        r = ed.edits_des_chaines({"C1": "Chaîne"}, titres, set(), {})
+        self.assertEqual({k: v["k"] for k, v in r.items()}, {"movie:tt1": "a", "series:tt2": "b"})    # le plus vu au premier, l'autre à l'autre
+        self.assertEqual(r["movie:tt1"]["c"], "C1")
+
+    def test_pas_les_refuses_ni_ceux_deja_la(self):
+        self.installer({"C1": [("a", "Joker (2019) | Sad Edit | #joker"), ("b", "Joker edit | #joker")]},
+                       {"a": self.fiche("a", "Joker (2019) | Sad Edit | #joker"), "b": self.fiche("b", "Joker edit | #joker")})
+        titres = [{"cle": "movie:tt3", "nom": "Joker", "annee": 2019}]
+        self.assertEqual(ed.edits_des_chaines({"C1": ""}, titres, {"a"}, {})["movie:tt3"]["k"], "b")        # a est refusé
+        self.assertEqual(ed.edits_des_chaines({"C1": ""}, titres, set(), {"movie:tt3": {"k": "z"}}), {})      # déjà un edit : on n'y touche pas
+
+    def test_nouvelles_chaines(self):
+        def faux(chemin, cout=1, **p):
+            if chemin == "channels":
+                return {"items": [{"snippet": {"title": "Nom " + p["id"]}, "statistics": {"videoCount": "400" if p["id"] != "PETITE" else "5"}}]}
+            edits = ["X Edit | Song", "Y edit", "Z amv"] * 4
+            return {"items": [{"snippet": {"title": t if p["playlistId"] != "UUS_UNE" else "Vlog du jour"}} for t in edits]}
+        vieux, ed.yt = ed.yt, faux
+        self.addCleanup(setattr, ed, "yt", vieux)
+        r = ed.verifier_nouvelles({"CONNUE": "x"}, {"CONNUE", "NOUVELLE", "PETITE", "PAS_UNE"})
+        self.assertEqual(list(r), ["NOUVELLE"])           # connue : non ; peu de vidéos : non ; pas des edits : non
