@@ -1,7 +1,7 @@
 import { test, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import worker, { oublierInfos, oublierBandesAnnonces, oublierAvis, ageFinal, oublierAgesCnc, oublierFillers, creditsScene, afficheDeFrance } from "../worker/index.js";
+import worker, { oublierInfos, oublierBandesAnnonces, oublierEdits, oublierAvis, ageFinal, oublierAgesCnc, oublierFillers, creditsScene, afficheDeFrance } from "../worker/index.js";
 import { fakeD1 } from "./support/d1.mjs";
 import { resetFails } from "../worker/hote.js";
 
@@ -363,6 +363,46 @@ test("bande_annonce_sans_langue_du_fichier", async () => {
     assert.deepEqual(m.trailers.map((t) => t.ytId), attendu);
     if (attendu[0] === "betvfichier") assert.equal(m.trailers[0].name, "FILM : SANG TROUBLE | dès le 23.03 sur Be tv");
   }
+});
+
+// Un edit (data/edits.json) est ajouté À LA FIN des bandes-annonces, en « Clip » : jamais devant, jamais « officielle »
+// (Nuvio lance la première), sur la fiche comme dans les rangées.
+test("edit_a_la_fin_des_bandes_annonces", async () => {
+  oublierBandesAnnonces();
+  oublierEdits();
+  oublierInfos();
+  const id = 7406;
+  const sortie = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+  globalThis.fetch = async (url) => {
+    const u = decodeURIComponent(String(url));
+    if (u.endsWith("/data/edits.json")) return Response.json({ titres: { [`movie:tt${id}`]: { k: "editfichier1", t: "Film edit | slowed", v: 3000000, d: 50 } } });
+    if (u.includes(`/movie/${id}?`)) return Response.json({ id, imdb_id: `tt${id}`, title: "Film", release_date: sortie(400),
+      videos: { results: [{ site: "YouTube", type: "Trailer", key: "vftrailer001", iso_639_1: "fr", size: 1080, name: "Bande-annonce VF" }] }, "watch/providers": { results: {} } });
+    if (u.includes("/discover/movie")) return Response.json({ results: [{ id, title: "Film", release_date: sortie(400), original_language: "en" }], page: 1, total_pages: 1 });
+    return new Response("{}");
+  };
+  const m = (await (await get(`/meta/movie/tmdb:${id}.json`)).json()).meta;
+  assert.deepEqual(m.trailers.map((t) => t.ytId), ["vftrailer001", "editfichier1"]);
+  assert.deepEqual(m.trailers.map((t) => t.type), ["Trailer", "Clip"]);
+  assert.equal(m.trailers[0].official, true);
+  assert.ok(!m.trailers[1].official);
+  assert.equal(m.trailers[1].name, "Edit · Film edit | slowed");
+  const { metas } = await (await get(`/${seg({ x: [{ n: "Films", t: 0 }] })}/catalog/movie/perso-0.json`)).json();
+  assert.deepEqual(metas[0].trailers.map((t) => t.ytId), ["vftrailer001", "editfichier1"]);
+  assert.equal(metas[0].trailers[1].type, "Clip");
+  // Sans fichier d'edits : rien de changé
+  oublierEdits();
+  oublierInfos();
+  const id2 = 7407;
+  globalThis.fetch = async (url) => {
+    const u = decodeURIComponent(String(url));
+    if (u.includes(`/movie/${id2}?`)) return Response.json({ id: id2, imdb_id: `tt${id2}`, title: "Film", release_date: sortie(400),
+      videos: { results: [{ site: "YouTube", type: "Trailer", key: "vftrailer001", iso_639_1: "fr", size: 1080, name: "Bande-annonce VF" }] }, "watch/providers": { results: {} } });
+    if (u.includes("/discover/movie")) return Response.json({ results: [{ id: id2, title: "Film", release_date: sortie(400), original_language: "en" }], page: 1, total_pages: 1 });
+    return new Response("{}");
+  };
+  const sans = (await (await get(`/meta/movie/tmdb:${id2}.json`)).json()).meta;
+  assert.deepEqual(sans.trailers.map((t) => t.ytId), ["vftrailer001"]);
 });
 
 // ---------- audit de sécurité ----------

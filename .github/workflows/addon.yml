@@ -104,6 +104,13 @@ jobs:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
         run: python scripts/build_bandes_annonces.py
+      - name: Edits (API YouTube officielle)
+        # Après les bandes-annonces : elles passent d'abord sur le plafond de recherches du jour. Sans clé : rien.
+        continue-on-error: true
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          YOUTUBE_API_KEY_EDITS: ${{ secrets.YOUTUBE_API_KEY_EDITS }}
+        run: python scripts/build_edits.py
       - name: Enregistrer
         run: |
           git config user.name "github-actions[bot]"

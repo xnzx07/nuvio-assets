@@ -1872,6 +1872,7 @@ async function toMetas(env, ctx, results, kind, opts, today) {
   // VF déjà trouvée par une fiche (Allociné + YouTube) : un seul appel pour toute la page, pas pendant
   // la recherche (son budget d'appels est compté au plus juste).
   const vfIndex = opts.search ? {} : await (opts.vfIndex = opts.vfIndex || readVfIndex());
+  const editsIndex = opts.search ? {} : await (opts.editsIndex = opts.editsIndex || readEditsIndex());
   // VF des sources (« Dispo depuis peu », « Bientôt dispo », « Prochainement ») : un appel pour la page.
   const sources = opts.sources || (opts.lireSources && kind === "movie" ? await sourcesVf(env, ids) : new Map());
   const sansVfConnus = kind === "movie" ? await sansVfListe() : new Set();
@@ -1926,7 +1927,7 @@ async function toMetas(env, ctx, results, kind, opts, today) {
       released: shownDate ? `${shownDate}T00:00:00.000Z` : undefined,
       genres: (it.genre_ids || []).map((g) => GENRE_NAMES[g]).filter(Boolean).slice(0, 3),
       imdbRating: imdbRating(ids[i]),   // vraie note IMDb (rien si IMDb n'en a pas assez)
-      ...catalogTrailers(infos[i].trailers || [], vfIndex[`${kind}:${ids[i]}`]),
+      ...catalogTrailers(infos[i].trailers || [], vfIndex[`${kind}:${ids[i]}`], editsIndex[`${kind}:${ids[i]}`]),
       // Le jour de dispoChezSoi : annoncé (_digital) ou estimé (_guess), pour les rangées « Dispo depuis peu »,
       // « Bientôt dispo ».
       _digital: chezSoi.vers ? "" : chezSoi.date,
@@ -3091,6 +3092,29 @@ async function vfTrailer(kind, imdb) {
   return x && x.k ? { key: x.k, title: x.t, vost: x.l === "vost" || x.l === "fr", sansLangue: x.l === "fr" } : { key: null };
 }
 
+// Un « edit » (montage de fans qui donne envie de voir) par titre, trouvé la nuit par l'API YouTube officielle
+// (data/edits.json, scripts/build_edits.py) : ajouté à la fin des bandes-annonces, jamais devant (type « Clip » : Nuvio ne
+// lance et ne marque « officielle » que la première).
+const EDITS = donneesDuDepot("data/edits.json", "titres");
+export const oublierEdits = EDITS.oublier;
+async function editDe(kind, imdb) {
+  const table = await EDITS.lire();
+  const x = table && table[`${kind}:${imdb}`];
+  return x && x.k ? { key: x.k, title: x.t } : null;
+}
+/** Ceux du fichier pour les rangées : { "movie:tt…": { key, title } }. */
+async function readEditsIndex() {
+  const table = (await EDITS.lire()) || {};
+  const out = {};
+  for (const [cle, x] of Object.entries(table)) if (x && x.k) out[cle] = { key: x.k, title: x.t };
+  return out;
+}
+/** Les bandes-annonces avec l'edit du fichier à la fin (rien si la liste le contient déjà). */
+function withEdit(trailers, edit) {
+  if (!edit || !edit.key || trailers.some((t) => t.ytId === edit.key)) return trailers;
+  return [...trailers, { source: edit.key, ytId: edit.key, type: "Clip", name: `Edit · ${edit.title || ""}`.trim() }];
+}
+
 /** Celles du fichier pour les rangées (Nuvio y lance la bande-annonce sans ouvrir la fiche) : { "movie:tt…": { key, vost } }. */
 async function readVfIndex() {
   const table = (await BA_VF.lire()) || {};
@@ -3114,8 +3138,8 @@ function withFileTrailer(trailers, vf) {
 }
 
 /** Bandes-annonces d'un titre de rangée : celles de TMDB, avec celle de l'index à sa place (withFileTrailer). */
-function catalogTrailers(trailers, vf) {
-  const list = withFileTrailer(trailers, vf);
+function catalogTrailers(trailers, vf, edit = null) {
+  const list = withEdit(withFileTrailer(trailers, vf), edit);
   return list.length ? { trailers: list, trailerStreams: list.map((t) => ({ ytId: t.ytId })) } : {};
 }
 
@@ -3160,6 +3184,7 @@ async function meta(env, kind, id, cfg, today, ctx, opts = {}) {
   // Pas de VF sur TMDB : celle préparée la nuit (data/bandes-annonces-vf.json, une VF ou à défaut une VOSTFR), attendue
   // en fin de fiche.
   const vfJob = short === "fr" && imdb && !trailers.some((t) => isVf(t.lang, t.name)) ? vfTrailer(kind, imdb).catch(() => null) : null;
+  const editJob = short === "fr" && imdb ? editDe(kind, imdb).catch(() => null) : null;
   const keywords = ((movie ? brut.keywords && brut.keywords.keywords : brut.keywords && brut.keywords.results) || []).map((k) => k.name);
   // Lignes écrites par l'IA, lancées dès que possible, pendant que le reste de la fiche se construit :
   // « pour qui » n'a besoin que de la fiche TMDB ; la saison commandée part dès que les saisons sont recomptées, le
@@ -3376,9 +3401,9 @@ async function meta(env, kind, id, cfg, today, ctx, opts = {}) {
   }
   if (recap && recap !== "attente" && recap.recap) recapLine = `🔁 ${prev.label}, attention ça raconte la fin : ${recap.recap}`;
   m.description = [m.description, extras.filter(Boolean).join("\n"), recapLine].filter(Boolean).join("\n\n") || undefined;
-  if (vfJob) {
-    const vf = await vfJob;
-    const list = withFileTrailer(trailers, vf);
+  if (vfJob || editJob) {
+    const vf = vfJob ? await vfJob : null;
+    const list = withEdit(vfJob ? withFileTrailer(trailers, vf) : trailers, editJob ? await editJob : null);
     if (list !== trailers) {
       m.trailers = list;
       m.trailerStreams = list.map((t) => ({ ytId: t.ytId }));
