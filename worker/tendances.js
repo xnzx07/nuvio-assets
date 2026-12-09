@@ -18,6 +18,8 @@ const TOP = 100, GARDE_JOURS = 7;
 // « rangs7 » depuis le 25 octobre : celle de ce jour-là classait 空枪 N°4 (aucune source, v5.38.24). Séries : « rangs6 »
 // depuis le même jour, celle-ci classait Oh! My Guard N°10 (sans identifiant IMDb, v5.38.25).
 const VERSION_PHOTO = { movie: "rangs7", series: "rangs6" };
+// Durée de la photo corrigée (corriger) : elle est relue chaque heure, pas seulement à 4 h.
+export const CORRECTION_S = 3600;
 const CLE = (kind) => `${kind}:${VERSION_PHOTO[kind]}`;
 
 export function secondesAvantBascule(now = Date.now()) {
@@ -97,13 +99,16 @@ export async function photoDuJour(env, kind, now = Date.now(), classer = null) {
 export const prendrePhotos = (env, now = Date.now(), classer = null) => Promise.all(["movie", "series"].map((kind) => photoDuJour(env, kind, now, classer)));
 
 /** /tendances/{movie|series}.json : { ids }, gardé par Cloudflare (et ceux qui la lisent) jusqu'au changement. */
-export async function routeTendances(env, kind, headers, classer = null) {
+export async function routeTendances(env, kind, headers, classer = null, corriger = null) {
   if (!["movie", "series"].includes(kind)) return new Response(JSON.stringify({ error: "introuvable" }), { status: 404, headers: { ...headers, "Cache-Control": "public, max-age=3600" } });
   const cle = new Request(`https://tendances.cache/${VERSION_PHOTO[kind]}/${jourTendances()}/${kind}.json`);
   const rendre = (corps, s = secondesAvantBascule()) => new Response(corps, { headers: { ...headers, "Cache-Control": `public, max-age=${s}` } });
   const hit = await caches.default.match(cle);
-  if (hit) return rendre(await hit.text());
-  const photo = await photoDuJour(env, kind, Date.now(), classer);
+  if (hit) return rendre(await hit.text(), corriger ? Math.min(CORRECTION_S, secondesAvantBascule()) : undefined);
+  let photo = await photoDuJour(env, kind, Date.now(), classer);
+  // Corrigée à chaque heure (corriger) : un titre dont l'avis VF a changé depuis 4 h n'attend pas le lendemain.
+  if (photo && !photo.provisoire && corriger) photo = await corriger(env, kind, photo).catch((e) => { console.warn(`correction des tendances : ${e && e.message}`); return photo; });
+  const duree = Math.min(corriger ? CORRECTION_S : Infinity, secondesAvantBascule());
   if (!photo) return new Response(JSON.stringify({ error: "TMDB injoignable" }), { status: 503, headers: { ...headers, "Cache-Control": "no-store" } });
   // vf : l'avis VF des titres examinés (tmdbId → 1 ou 0), seulement s'il y en a.
   // q : la qualité des sources VF de StreamFusion (tmdbId → { u, x, p, f, a }), seulement s'il y en a.
@@ -112,6 +117,6 @@ export async function routeTendances(env, kind, headers, classer = null) {
     ...(photo.vfi && Object.keys(photo.vfi).length ? { vfi: photo.vfi } : {}) });
   // Classement brut (le classement a échoué) : 5 minutes, pour reprendre la vraie photo ensuite.
   if (photo.provisoire) return rendre(corps, Math.min(300, secondesAvantBascule()));
-  await caches.default.put(cle, new Response(corps, { headers: { "Cache-Control": `public, max-age=${secondesAvantBascule()}` } }));
-  return rendre(corps);
+  await caches.default.put(cle, new Response(corps, { headers: { "Cache-Control": `public, max-age=${duree}` } }));
+  return rendre(corps, duree);
 }

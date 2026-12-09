@@ -14,6 +14,8 @@ export const BASCULE_UTC_H = 4;
 export const TOP = 60;
 export const ADDON_URL = "https://nuvio-assets.xnzxflix.workers.dev";
 const DELAI_MS = 2500, GARDE_ECHEC_MS = 5 * 60 * 1000;
+// La photo est corrigée chaque heure par l'addon (corrigerTendances) : relue aussi souvent, pas seulement à 4 h.
+export const GARDE_PHOTO_MS = 60 * 60 * 1000;
 
 /** Heure (ms) du prochain changement de photo. */
 export function prochaineBascule(now = Date.now()) {
@@ -68,7 +70,7 @@ export function photoDuJour(env, type, fetchImpl = fetch, relais = null) {
   const cle = relais ? type + "@relais" : type, now = Date.now(), hit = memo.get(cle);
   if (hit && now < hit.until) return hit.promesse;
   const lue = relais ? lireRelais(relais, type, fetchImpl) : lireSource(env, type, fetchImpl);
-  const entry = { promesse: lue, until: prochaineBascule(now) };
+  const entry = { promesse: lue, until: Math.min(prochaineBascule(now), now + GARDE_PHOTO_MS) };
   memo.set(cle, entry);
   entry.promesse.then((p) => { if (!p || p.secours) entry.until = Date.now() + GARDE_ECHEC_MS; });
   return entry.promesse;

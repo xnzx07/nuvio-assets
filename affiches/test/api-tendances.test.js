@@ -23,7 +23,8 @@ test("photo_du_jour", async () => {
   const res = await makeTendances({ fetchImpl: sources(calls), env })(req("type=movie"));
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), { ids: [3, 1, 2] });
-  const s = secondesAvantBascule();
+  // Gardée une heure au plus : l'addon corrige la photo chaque heure (corrigerTendances).
+  const s = Math.min(3600, secondesAvantBascule());
   assert.ok(Math.abs(age(res, "Cache-Control") - s) <= 2, res.headers.get("Cache-Control"));
   assert.ok(Math.abs(age(res, "Vercel-CDN-Cache-Control") - s) <= 2);
   assert.deepEqual(calls, [`${ADDON}/tendances/movie.json`]);

@@ -2468,6 +2468,32 @@ async function trierIci(env, items, today) {
   return { ids: garde.picked.map((it) => it.id), complet: [...garde.infos.values()].every((info) => info.lu), ...avisVf(garde) };
 }
 
+/**
+ * La photo du jour remise à jour (chaque heure, voir routeTendances) : un film dont l'avis VF gardé dit maintenant « pas de
+ * VF » (frais : avisFrais) quitte les N°, les suivants remontent. La photo de 4 h l'avait pris pour de la VF, la VFQ d'un
+ * film encore au cinéma (You Can See Everything, N°10 le 9 décembre 2026, « AU CINÉMA » sur sa carte) : l'avis « VF » est
+ * gardé 7 jours, la photo une journée. Pas un film sur une plateforme qui le double (abonnementVf), ni sans avis gardé.
+ * Films seulement ; les séries gardent leur photo.
+ */
+async function corrigerTendances(env, kind, photo) {
+  if (kind !== "movie" || !env.LIENS || !Array.isArray(photo.ids)) return photo;
+  const classes = photo.ids.slice(0, RANGS).filter((id) => id > 0);
+  if (!classes.length) return photo;
+  const infos = await Promise.all(classes.map((id) => extraInfo(env, "movie", id)));
+  const cles = infos.map((info) => (info && info.imdb ? "movie/" + info.imdb : null));
+  const gardes = await lireAvisGardes(env, cles.filter(Boolean));
+  const now = Date.now();
+  const retires = new Set(classes.filter((id, i) => {
+    const d = cles[i] && gardes.get(cles[i]);
+    return d && avisFrais(d, now) && d.avis.vf === false && !(infos[i] && infos[i].abonnementVf);
+  }));
+  if (!retires.size) return photo;
+  const reste = photo.ids.filter((id) => !retires.has(id));
+  const tete = reste.slice(0, RANGS), suite = reste.slice(RANGS);
+  // Toujours 20 places (voir classerTendances) : les trous sont des 0, jamais un titre sans N° qui en prendrait un.
+  return { ...photo, ids: [...tete, ...Array(Math.max(0, RANGS - tete.length)).fill(0), ...suite] };
+}
+
 /** Les titres qui portent un N° sur la photo du jour (Map id → place), dans l'ordre. */
 const titresClasses = (photo) => [...photo].filter(([id, i]) => id && i < RANGS).sort((a, b) => a[1] - b[1]).map(([id]) => id);
 
@@ -3984,7 +4010,7 @@ const app = {
     if (path === "/programmation.json") return json(programmationPublique(cfg), fixedId ? 60 : 86400);
     // La photo du jour des tendances, lue par le service d'affiches (worker/tendances.js).
     const tend = !cfgSeg && /^\/tendances\/([a-z]+)\.json$/.exec(path);
-    if (tend) return routeTendances(env, tend[1], HEADERS, classerTendances);
+    if (tend) return routeTendances(env, tend[1], HEADERS, classerTendances, corrigerTendances);
     // L'avis de StreamFusion pour un titre récent, demandé par le service d'affiches (voir routeStreamFusion).
     const sfDemande = !cfgSeg && /^\/sf\/(movie\/tt\d{1,10}|series\/tt\d{1,10}:\d{1,3}:1)\.json$/.exec(path);
     if (sfDemande) return routeStreamFusion(request, env, sfDemande[1]);
