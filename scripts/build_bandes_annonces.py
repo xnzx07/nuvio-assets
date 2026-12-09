@@ -12,10 +12,12 @@ seulement l'API YouTube Data v3 (clé gratuite, 10 000 unités par jour) :
 4. Une vidéo convient si son titre dit VF (pas VOST), bande-annonce ou teaser, nomme l'œuvre, et pour la bonne année
    (les règles qu'avait l'addon). Sans VF nulle part, une VOSTFR qui suit les mêmes règles est gardée à sa place
    ("l": "vost") : l'ordre voulu partout est VF, sinon VOSTFR, sinon VO. Une VF trouvée plus tard la remplace.
+   Sans VF ni VOSTFR marquée, l'annonce d'une chaîne officielle francophone dont le titre ne dit pas sa langue (Be tv :
+   « C.B. STRIKE : SANG TROUBLE | dès le 23.03 sur Be tv », sous-titres incrustés) passe avant la VO ("l": "fr").
    Les vidéos gardées sont revérifiées chaque nuit (supprimées, privées : retirées).
 
 data/bandes-annonces-vf.json : { "maj", "source", "titres": { "movie:tt…": { "k": id YouTube, "t": titre, "hd", "l"? } } }
-("l": "vost" pour une VOSTFR ; rien pour une VF).
+("l": "vost" pour une VOSTFR, "fr" pour l'annonce d'une chaîne officielle francophone qui ne dit pas sa langue ; rien pour une VF).
 data/bandes-annonces-suivi.json : { "tmdb": { clé: [jour, VF chez TMDB, fin de diffusion] }, "cherche": { clé: jour } }.
 Exécuté chaque nuit par GitHub Actions (addon.yml, secrets YOUTUBE_API_KEY et TMDB_API_KEY). Sans clé YouTube : rien.
 """
@@ -49,7 +51,7 @@ REPRISES = {"UC_i8X3p8oZNaik8X513Zn1Q"}
 # de cinéma publient surtout des films : « Les Gardiens de la Galaxie » de Marvel n'est pas la série animée).
 PLATEFORMES = {"UCroNr00O68n25IqSNapMK8w", "UC4YtyYW5RpGBgQqChMyjfIg", "UCfrLPVjIxAJzNFu_TsevXVw", "UCdyJtenRnSPnmcUq8FtSPHg",
                "UCrZ9ku2VGO3DoaCZBPymlcw", "UCb4UAZwZqS4a35FrBcLlMXA", "UCh4o9ioiqbUveUrCLP8Wv6A", "UCf2L21tpe1P-Y4QjOXkCIvQ",
-               "UCguBmD8D2uN6Sn6Ch-cVk_g"}
+               "UCguBmD8D2uN6Sn6Ch-cVk_g", "UC8vMj6Acc4t6TIqczqUjq7w"}
 REVOIR_TMDB = 30
 REVOIR_RECHERCHE = 30
 # Série sans VF chez TMDB : ses saisons sont lues (TMDB range parfois la VF dans une saison : Pokémon, « les voyages
@@ -74,7 +76,7 @@ CHAINES = {
     "UCdyJtenRnSPnmcUq8FtSPHg": "Paramount+ France", "UCrZ9ku2VGO3DoaCZBPymlcw": "HBO Max France",
     "UCb4UAZwZqS4a35FrBcLlMXA": "CANAL+", "UCh4o9ioiqbUveUrCLP8Wv6A": "france.tv",
     "UCf2L21tpe1P-Y4QjOXkCIvQ": "Crunchyroll FR", "UCguBmD8D2uN6Sn6Ch-cVk_g": "ADN",
-    "UC_i8X3p8oZNaik8X513Zn1Q": "FilmsActu",
+    "UC_i8X3p8oZNaik8X513Zn1Q": "FilmsActu", "UC8vMj6Acc4t6TIqczqUjq7w": "Be tv",
 }
 # Mots permis avant le nom de l'œuvre dans le titre de la vidéo (« Bande-annonce VF : Dune ») : ceux de l'addon.
 TRAILER_WORDS = set("bande annonce d trailer teaser vf vost vostfr fr officielle officiel nouvelle new la le les l fx "
@@ -83,6 +85,15 @@ TRAILER_WORDS = set("bande annonce d trailer teaser vf vost vostfr fr officielle
 # famille : « Jumanji : Next Level », « Godzilla x Kong », « Dune 2 », « Les Bisounours et les Cousinours ».
 APRES_LE_NOM = set("bande ba trailer teaser vf vost vostfr officielle officiel nouvelle new saison season version en final finale "
                    "netflix disney prime apple hbo max canal paramount".split())
+# Une annonce qui ne dit pas « bande-annonce » (Be tv : « C.B. STRIKE : SANG TROUBLE | dès le 23.03 sur Be tv »).
+ANNONCE = r"\b(bande d? ?annonce|ba|trailer|teaser|nouvelle saison|des le \d+|a partir du|bientot|prochainement)\b"
+# … et ce qui n'en est pas une, même sur une chaîne officielle.
+PAS_UNE_ANNONCE = (r"\b(extrait|interview|making of|coulisses|clip|recap|resume|reaction|critique|replay|best of|concours|"
+                   r"episode \d+|episodes? complets?)\b")
+# Les trois sortes de bandes-annonces gardées, de la meilleure à la moins sûre (« l » dans le fichier) : la VF (rien),
+# la VOSTFR (« vost », « VOST » dans le titre), et celle d'une chaîne officielle francophone qui ne dit pas sa langue
+# (« fr » : en pratique une VF ou une VOSTFR, mais Be tv incruste ses sous-titres : YouTube ne le sait pas).
+RANG_LANGUE = {None: 0, "vost": 1, "fr": 2}
 unites = 0
 
 
@@ -93,8 +104,15 @@ def norm(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", s).strip()
 
 
+def sous_titre_apres(titre: str, nom: str) -> bool:
+    """Le nom de l'œuvre est suivi d'un sous-titre séparé (« C.B. STRIKE : SANG TROUBLE ») : le nom d'une saison."""
+    t = "".join(c for c in unicodedata.normalize("NFD", titre.lower()) if not unicodedata.combining(c))
+    mots = norm(nom).split()
+    return bool(mots and re.search(r"\b" + r"\W+".join(map(re.escape, mots)) + r"\s*[:\-–|]\s*\w", t))
+
+
 def convient(titre: str, nom: str, annee: int | None, serie: bool, officielle: bool | str = False, publiee: str = "",
-             fin: int | None = None, vost: bool = False) -> bool:
+             fin: int | None = None, vost: bool = False, sans_marque: bool = False) -> bool:
     """Le titre d'une vidéo est-il celui d'une bande-annonce VF de l'œuvre ? Les règles qu'avait l'addon (youtubeVf),
     resserrées après le premier passage :
     - le mot qui suit le nom de l'œuvre dit bande-annonce, VF, saison… (« Jumanji : Next Level » n'est pas « Jumanji ») ;
@@ -103,19 +121,27 @@ def convient(titre: str, nom: str, annee: int | None, serie: bool, officielle: b
     - sans année dans le titre, la date de publication (publiee : « 2021-06-01… ») en tient lieu : à 2 ans près pour un
       film d'une chaîne officielle (officielle : True, ou « plateforme ») ; pendant sa diffusion pour une série qui dit sa
       saison, ou venue d'une plateforme.
-    vost : la même chose pour une VOSTFR (« VOST » dans le titre) au lieu d'une VF."""
+    vost : la même chose pour une VOSTFR (« VOST » dans le titre) au lieu d'une VF.
+    sans_marque : une annonce ni VF ni VOSTFR dans son titre, d'une chaîne officielle (officielle, obligatoire) : la
+    langue n'est pas dite, mais une chaîne francophone ne publie que du français ; sa preuve de l'œuvre est la même, avec
+    en plus pour une série le nom d'une saison après le sien (« : SANG TROUBLE ») et des initiales devant (« C.B. »)."""
     t = norm(titre)
     want = f" {norm(nom)} "
-    if ((not est_vost(t)) if vost else (not est_vf(t))) or (
+    if sans_marque:
+        if (est_vf(t) or est_vost(t) or not officielle or not re.search(ANNONCE, t) or re.search(PAS_UNE_ANNONCE, t)
+                or want not in f" {t} "):
+            return False
+    elif ((not est_vost(t)) if vost else (not est_vf(t))) or (
             not re.search(r"\b(bande d? ?annonce|ba|trailer|teaser|nouvelle saison)\b", t) or want not in f" {t} "):
         return False
     suite = f" {t} "[f" {t} ".index(want) + len(want):].split()
-    if suite and suite[0] not in APRES_LE_NOM and not re.fullmatch(r"(?:19|20)\d\d", suite[0]):
+    if (suite and suite[0] not in APRES_LE_NOM and not re.fullmatch(r"(?:19|20)\d\d", suite[0])
+            and not (sans_marque and serie and sous_titre_apres(titre, nom))):
         return False
     if not annee:
         return True
     avant = f" {t} "[:f" {t} ".index(want)].split()
-    if any(w not in TRAILER_WORDS for w in avant):
+    if any(w not in TRAILER_WORDS and not (sans_marque and len(w) == 1) for w in avant):
         return False
     annees = [int(x) for x in re.findall(r"\b(?:19|20)\d\d\b", t)]
     mots_serie = bool(re.search(r"\b(saison|season|serie|series|episode)\b", t))
@@ -196,7 +222,8 @@ def videos_des_chaines() -> list[tuple[str, str, str, bool]]:
 class Index:
     """Vidéos VF et VOSTFR candidates, retrouvées par les mots de leur titre."""
     def __init__(self, videos):
-        self.videos = [v for v in videos if est_vf(norm(v[1])) or est_vost(norm(v[1]))]
+        self.videos = [v for v in videos if est_vf(norm(v[1])) or est_vost(norm(v[1]))
+                       or (len(v) > 3 and v[3] and re.search(ANNONCE, norm(v[1])))]
         self.par_mot = {}
         for i, v in enumerate(self.videos):
             titre = v[1]
@@ -211,11 +238,12 @@ class Index:
         candidats = [self.videos[i] for i in ids]
         # La VF d'abord ; sans VF, la VOSTFR (rendue avec "vost" en 5e place). Dans chaque langue, la plus récente des
         # bandes-annonces (les teasers ensuite).
-        for vost in (False, True):
-            bons = [v for v in candidats if convient(v[1], nom, annee, serie, v[3] if len(v) > 3 else False, v[2], fin, vost)]
+        for langue in (None, "vost", "fr"):
+            bons = [v for v in candidats if convient(v[1], nom, annee, serie, v[3] if len(v) > 3 else False, v[2], fin,
+                                                     vost=langue == "vost", sans_marque=langue == "fr")]
             bons.sort(key=lambda v: (rang(v[1]), -int(re.sub(r"\D", "", v[2])[:14] or 0)))
             if bons:
-                return (*bons[0][:4], "vost") if vost else bons[0]
+                return (*bons[0][:4], langue) if langue else bons[0]
         return None
 
 
@@ -344,7 +372,7 @@ def main() -> None:
             # Le nom entier : sans son sous-titre, « La casa de papel : Le phénomène » prendrait celle de la série.
             v = index.chercher(t["nom"], t["annee"], serie, fin)
             if v:
-                trouves[t["cle"]] = {"k": v[0], "t": v[1], **({"l": "vost"} if len(v) > 4 else {})}
+                trouves[t["cle"]] = {"k": v[0], "t": v[1], **({"l": v[4]} if len(v) > 4 else {})}
         print(f"chaînes : {len(index.videos)} vidéos en VF ou VOSTFR, {len(trouves)} titres trouvés "
               f"(dont {sum(1 for v in trouves.values() if v.get('l'))} en VOSTFR, {unites} unités)")
     except (urllib.error.URLError, TimeoutError, ValueError) as e:
@@ -376,7 +404,7 @@ def main() -> None:
             break
         faites += 1
         cherche[t["cle"]] = jour.isoformat()
-        vost = None
+        vost = fr = None
         for it in d.get("items", []):
             titre = it["snippet"]["title"].replace("&#39;", "'").replace("&quot;", '"').replace("&amp;", "&")
             cid = it["snippet"].get("channelId")
@@ -385,13 +413,16 @@ def main() -> None:
             args = (titre, t["nom"], t["annee"], serie, officielle, it["snippet"].get("publishedAt", ""), fin)
             if convient(*args):
                 trouves[t["cle"]] = {"k": it["id"]["videoId"], "t": titre}
-                vost = None
+                vost = fr = None
                 break
             if vost is None and convient(*args, vost=True):
                 vost = {"k": it["id"]["videoId"], "t": titre, "l": "vost"}
-        # Pas de VF : la première VOSTFR des résultats, si les chaînes n'en ont pas déjà donné une.
-        if vost and t["cle"] not in trouves:
-            trouves[t["cle"]] = vost
+            if fr is None and convient(*args, sans_marque=True):
+                fr = {"k": it["id"]["videoId"], "t": titre, "l": "fr"}
+        # Pas de VF : la première VOSTFR des résultats, sinon l'annonce d'une chaîne officielle sans langue dite, si les
+        # chaînes n'en ont pas déjà donné une.
+        if (vost or fr) and t["cle"] not in trouves:
+            trouves[t["cle"]] = vost or fr
     print(f"recherches : {faites}, {sum(1 for k in trouves if k in cherche and cherche[k] == jour.isoformat())} trouvées")
 
     # 4. Garder les anciennes encore en ligne, ajouter les nouvelles (avec leur définition).
@@ -402,8 +433,9 @@ def main() -> None:
         garde = {k: v for k, v in garde.items() if v["k"] in en_ligne}
     except (urllib.error.URLError, TimeoutError, ValueError) as e:
         print(f"vérification des vidéos : panne ({e}), toutes gardées", file=sys.stderr)
-    # Une VOSTFR ne remplace jamais une VF encore en ligne.
-    trouves = {k: v for k, v in trouves.items() if not (v.get("l") and k in garde and not garde[k].get("l"))}
+    # Une moins bonne ne remplace jamais une meilleure encore en ligne (VF, VOSTFR, annonce sans langue dite : RANG_LANGUE).
+    trouves = {k: v for k, v in trouves.items()
+               if not (k in garde and RANG_LANGUE.get(v.get("l"), 2) > RANG_LANGUE.get(garde[k].get("l"), 2))}
     nouveaux = {k: v for k, v in trouves.items() if garde.get(k, {}).get("k") != v["k"]}
     with ThreadPoolExecutor(8) as ex:
         for (k, v), h in zip(nouveaux.items(), ex.map(lambda v: hd(v["k"]), nouveaux.values())):

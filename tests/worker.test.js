@@ -341,6 +341,30 @@ test("bande_annonce_vostfr_du_fichier", async () => {
   }
 });
 
+// L'annonce d'une chaîne officielle qui ne dit pas sa langue (« l: "fr" », Be tv) : devant la VO de TMDB, derrière sa VOSTFR,
+// et son titre tel quel (on ne lui prête pas « VOSTFR » : c'est peut-être une VF).
+test("bande_annonce_sans_langue_du_fichier", async () => {
+  for (const [id, tmdbVideos, attendu] of [
+    [7404, [{ key: "vo_trailer1", iso_639_1: "en" }], ["betvfichier", "vo_trailer1"]],
+    [7405, [{ key: "vo_trailer1", iso_639_1: "en" }, { key: "vostf_tmdb1", iso_639_1: "fr", name: "Bande-annonce VOSTFR" }], ["vostf_tmdb1", "vo_trailer1"]],
+  ]) {
+    oublierBandesAnnonces();
+    oublierInfos();
+    const sortie = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+    globalThis.fetch = async (url) => {
+      const u = decodeURIComponent(String(url));
+      if (u.endsWith("/data/bandes-annonces-vf.json")) return Response.json({ titres: { [`movie:tt${id}`]: { k: "betvfichier", t: "FILM : SANG TROUBLE | dès le 23.03 sur Be tv", hd: true, l: "fr" } } });
+      if (u.includes(`/movie/${id}?`)) return Response.json({ id, imdb_id: `tt${id}`, title: "Film", release_date: sortie(400),
+        videos: { results: tmdbVideos.map((v) => ({ site: "YouTube", type: "Trailer", size: 1080, ...v })) }, "watch/providers": { results: {} } });
+      if (u.includes("/discover/movie")) return Response.json({ results: [{ id, title: "Film", release_date: sortie(400), original_language: "en" }], page: 1, total_pages: 1 });
+      return new Response("{}");
+    };
+    const m = (await (await get(`/meta/movie/tmdb:${id}.json`)).json()).meta;
+    assert.deepEqual(m.trailers.map((t) => t.ytId), attendu);
+    if (attendu[0] === "betvfichier") assert.equal(m.trailers[0].name, "FILM : SANG TROUBLE | dès le 23.03 sur Be tv");
+  }
+});
+
 // ---------- audit de sécurité ----------
 test("mot_de_passe_trop_simple_refuse", async () => {
   for (const ADMIN_PASSWORD of ["choisis-un-mot-de-passe", "court"]) {

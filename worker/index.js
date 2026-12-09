@@ -3088,14 +3088,14 @@ export const oublierBandesAnnonces = BA_VF.oublier;
 async function vfTrailer(kind, imdb) {
   const table = await BA_VF.lire();
   const x = table && table[`${kind}:${imdb}`];
-  return x && x.k ? { key: x.k, title: x.t, vost: x.l === "vost" } : { key: null };
+  return x && x.k ? { key: x.k, title: x.t, vost: x.l === "vost" || x.l === "fr", sansLangue: x.l === "fr" } : { key: null };
 }
 
 /** Celles du fichier pour les rangées (Nuvio y lance la bande-annonce sans ouvrir la fiche) : { "movie:tt…": { key, vost } }. */
 async function readVfIndex() {
   const table = (await BA_VF.lire()) || {};
   const out = {};
-  for (const [cle, x] of Object.entries(table)) if (x && x.k) out[cle] = { key: x.k, vost: x.l === "vost" };
+  for (const [cle, x] of Object.entries(table)) if (x && x.k) out[cle] = { key: x.k, vost: x.l === "vost" || x.l === "fr" };
   return out;
 }
 
@@ -3107,7 +3107,8 @@ async function readVfIndex() {
 function withFileTrailer(trailers, vf) {
   if (!vf || !vf.key) return trailers;
   if (vf.vost ? trailers.some((t) => t.lang === "fr") : trailers.some((t) => isVf(t.lang, t.name))) return trailers;
-  const name = vf.vost ? (/\bVOST/i.test(vf.title || "") ? vf.title : "VOSTFR") : vf.title;
+  // sansLangue (« fr » : l'annonce d'une chaîne officielle qui ne dit pas sa langue) : son titre tel quel, sans lui prêter « VOSTFR ».
+  const name = vf.vost && !vf.sansLangue ? (/\bVOST/i.test(vf.title || "") ? vf.title : "VOSTFR") : vf.title;
   const item = { source: vf.key, ytId: vf.key, type: "Trailer", ...(name ? { name } : {}), lang: "fr" };
   return [item, ...trailers];
 }

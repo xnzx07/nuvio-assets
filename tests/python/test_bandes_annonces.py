@@ -147,3 +147,73 @@ class Divers(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SansLangueDite(unittest.TestCase):
+    """L'annonce d'une chaîne officielle francophone sans « VF » ni « VOST » dans son titre (Be tv, sous-titres incrustés)."""
+    BETV = "C.B. STRIKE : SANG TROUBLE | dès le 23.03 sur Be tv"
+
+    def fr(self, titre, nom="Strike", annee=2017, serie=True, officielle="plateforme", pub="2023-02-13T10:44:05Z", fin=None):
+        return ba.convient(titre, nom, annee, serie, officielle, pub, fin, sans_marque=True)
+
+    def test_be_tv_strike(self):
+        self.assertTrue(self.fr(self.BETV))
+        # ni VF ni VOSTFR au sens strict : ces deux-là ne la prennent pas
+        self.assertFalse(ba.convient(self.BETV, "Strike", 2017, True, "plateforme", "2023-02-13T10:44:05Z"))
+        self.assertFalse(ba.convient(self.BETV, "Strike", 2017, True, "plateforme", "2023-02-13T10:44:05Z", vost=True))
+
+    def test_officielle_obligatoire(self):
+        self.assertFalse(self.fr(self.BETV, officielle=False))            # FilmsActu, ou une recherche : pas sûr
+        self.assertFalse(self.fr(self.BETV, officielle=""))
+
+    def test_pas_une_annonce(self):
+        self.assertFalse(self.fr("C.B. STRIKE : SANG TROUBLE | Interview de Tom Burke sur Be tv"))
+        self.assertFalse(self.fr("C.B. STRIKE : SANG TROUBLE | extrait exclusif dès le 23.03"))
+        self.assertFalse(self.fr("C.B. STRIKE : les coulisses du tournage | dès le 23.03 sur Be tv"))
+        self.assertFalse(self.fr("C.B. STRIKE : SANG TROUBLE | l'épisode 3 en replay sur Be tv"))
+        self.assertFalse(self.fr("C.B. STRIKE : SANG TROUBLE | notre sélection du mois"))   # aucune annonce dite
+
+    def test_une_autre_oeuvre(self):
+        self.assertFalse(self.fr("STRIKE BACK : SAISON 2 | dès le 23.03 sur Be tv"))        # « Strike Back » n'est pas « Strike »
+        self.assertFalse(self.fr("STRIKE BACK | dès le 23.03 sur Be tv"))
+        self.assertFalse(self.fr("LIGHTNING SEASON | dès le 23.03 sur Be tv"))
+        self.assertFalse(self.fr("Le Prince Strike | bande-annonce", annee=2017))           # un mot devant le nom
+        self.assertFalse(self.fr("THE BEAR : SAISON 3 | dès le 23.03 sur Be tv"))
+
+    def test_sous_titre_pour_une_serie_seulement(self):
+        # Un film garde la règle stricte : « Dune : Deuxième partie » n'est pas « Dune » (2021)
+        self.assertFalse(self.fr("DUNE : DEUXIÈME PARTIE | dès le 28 février au cinéma", "Dune", 2021, False, True, "2023-05-01T00:00:00Z"))
+        self.assertFalse(self.fr("DUNE : DEUXIÈME PARTIE | bande-annonce", "Dune", 2021, False, True, "2023-05-01T00:00:00Z"))
+        # Une série avec son sous-titre de saison, d'une plateforme
+        self.assertTrue(self.fr("THE BEAR : LA SAISON 3 | Bande-annonce | Disney+", "The Bear", 2022, True, "plateforme", "2024-05-01T00:00:00Z"))
+
+    def test_annee_et_date(self):
+        self.assertFalse(self.fr(self.BETV, pub="2012-02-13T10:44:05Z"))                    # publiée avant la série
+        self.assertFalse(self.fr(self.BETV, fin=2019, pub="2023-02-13T10:44:05Z"))          # série finie en 2019
+        self.assertTrue(self.fr("STRIKE : SAISON 5 | dès le 23.03 sur Be tv", pub="2021-02-13T10:44:05Z"))
+
+    def test_initiales_seulement(self):
+        self.assertTrue(self.fr("C.B. STRIKE | dès le 23.03 sur Be tv"))
+        self.assertFalse(self.fr("LE NOUVEAU STRIKE | dès le 23.03 sur Be tv"))             # des mots, pas des initiales
+
+
+class OrdreDesTroisSortes(unittest.TestCase):
+    V = "2023-02-13T10:44:05Z"
+
+    def test_vf_puis_vostfr_puis_sans_langue(self):
+        be = ("be1", "C.B. STRIKE : SANG TROUBLE | dès le 23.03 sur Be tv", self.V, "plateforme")
+        vost = ("vo1", "STRIKE Bande-annonce VOSTFR 2017", self.V, "plateforme")
+        vf = ("vf1", "STRIKE Bande-annonce VF 2017", self.V, "plateforme")
+        self.assertEqual(ba.Index([be]).chercher("Strike", 2017, True)[:2], ("be1", be[1]))
+        self.assertEqual(ba.Index([be]).chercher("Strike", 2017, True)[4], "fr")
+        self.assertEqual(ba.Index([be, vost]).chercher("Strike", 2017, True)[4], "vost")
+        self.assertEqual(ba.Index([be, vost, vf]).chercher("Strike", 2017, True)[0], "vf1")
+        self.assertEqual(len(ba.Index([be, vost, vf]).chercher("Strike", 2017, True)), 4)
+
+    def test_sans_chaine_officielle_rien(self):
+        # trois éléments seulement (pas de « officielle ») : jamais, comme avant
+        self.assertIsNone(ba.Index([("x1", "STRIKE | dès le 23.03 sur Be tv", self.V)]).chercher("Strike", 2017, True))
+        self.assertIsNone(ba.Index([("x1", "Dune Bande-annonce 2021", "2021-09-01T00:00:00Z")]).chercher("Dune", 2021, False))
+
+    def test_rang(self):
+        self.assertTrue(ba.RANG_LANGUE[None] < ba.RANG_LANGUE["vost"] < ba.RANG_LANGUE["fr"])
