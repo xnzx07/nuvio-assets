@@ -59,7 +59,10 @@ EST_UN_EDIT = r"\b(edit|edits|amv|tribute|hommage)\b"
 # … et pas autre chose : une annonce, un avis, une explication, une fin dévoilée.
 PAS_UN_EDIT = (r"\b(trailer|teaser|bande d? ?annonce|reaction|react|review|critique|explained|explication|theory|theorie|"
                r"spoilers?|ending|fin|recap|resume|interview|podcast|tier list|ranking|vs|versus|gameplay|"
-               r"tutorial|tuto|how to|full movie|film complet|episode|streaming)\b")
+               r"tutorial|tuto|how to|full movie|film complet|episode|streaming|"
+               # un jeu vidéo (« ghost the mask #callofduty » n'est pas Ghost, 1990)
+               r"callofduty|cod|mw2|mw3|warzone|fortnite|minecraft|roblox|gta|valorant|fifa|fc24|fc25|gaming|game|gamer|"
+               r"apex|overwatch|pubg|freefire|brawlstars|clashroyale|genshin|lol)\b")
 # Le mot qui suit le nom : une suite ou une œuvre de la même famille (« Dune 2 », « Jumanji Next Level »).
 SUITE = re.compile(r"^(?:[2-9]|1\d|ii|iii|iv|part|partie|chapter|chapitre|season|saison|s\d+|e\d+|episode|origins|returns|"
                    r"reloaded|resurrections|back|force|forever|legacy|next|new|dawn|rise|rising|revenge|return|begins|reborn|legend|"

@@ -42,7 +42,8 @@ class Titres(unittest.TestCase):
                            ('I am the CHOSEN One - "Harry Potter and the Half Blood Prince" Edit | How Deep Is Your Love', "The Chosen"),
                            ("The Bear Is Smart | His Dark Materials | Song - House Of Memories #edit #shorts", "The Bear"),
                            ("He Got The Worse Golf Club | Stick Edit | Song - Fragment #edit #shorts", "Golf"),
-                           ("Bro Became Batman | The Office | Song - Raya (Slowed) #edit #shorts", "Batman")]:
+                           ("Bro Became Batman | The Office | Song - Raya (Slowed) #edit #shorts", "Batman"),
+                           ("ghost the mask 💀 #callofduty #cod #modernwarfare #mw2 #ghost #ghostedit", "Ghost")]:
             self.assertFalse(ed.convient_titre(titre, nom), titre)
         for titre, nom in [("Bro Became Batman | The Office | Song - Raya (Slowed) #edit #shorts", "The Office"),
                            ("He Got The Worse Golf Club | Stick Edit | Song - Fragment #edit #shorts", "Stick"),
