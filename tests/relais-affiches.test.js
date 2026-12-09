@@ -36,3 +36,13 @@ test("affichesfr_suit_la_surveillance", () => {
   assert.match(retour, /action == 'retablir'/);
   assert.match(retour, /node construire\.mjs\n[\s\S]*pages deploy --branch main/);
 });
+
+// Un secours qui rate doit se voir : « continue-on-error » a caché des semaines que les sites Pages ne se publiaient
+// plus (clé sans le droit). Et un échec n'empêche pas les étapes suivantes.
+test("surveillance_un_secours_rate_se_voit", () => {
+  const w = lire(".github/workflows/surveillance.yml");
+  assert.doesNotMatch(w, /continue-on-error/);
+  const etapes = w.split("      - name: ").filter((e) => /action == '(couper|retablir)'/.test(e));
+  assert.ok(etapes.length >= 8, String(etapes.length));
+  for (const e of etapes) assert.match(e, /if: .*(always\(\)|!cancelled\(\)) && steps\.decision/, e.split("\n")[0]);
+});

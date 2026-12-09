@@ -44,6 +44,8 @@ jobs:
             affiches
             relais
             relais-affiches
+      # Chaque étape du secours est tentée même si une autre a échoué, et un échec met le passage en rouge (jamais masqué :
+      # les sites Pages ne se publiaient plus, clé sans le droit, et le passage restait vert).
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
@@ -57,14 +59,13 @@ jobs:
             *) node scripts/surveiller-oracle.mjs ;;
           esac
       - name: Couper (catalogues et fiches sur le Worker)
-        if: steps.decision.outputs.action == 'couper'
+        if: ${{ !cancelled() && steps.decision.outputs.action == 'couper' }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           ADDON_ORACLE: coupe
         run: npx --yes wrangler@4.156.0 deploy
       - name: Couper (adresse courte)
-        continue-on-error: true
-        if: steps.decision.outputs.action == 'couper'
+        if: ${{ !cancelled() && steps.decision.outputs.action == 'couper' }}
         working-directory: relais
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -75,7 +76,7 @@ jobs:
       # Les affiches, que le Worker « affiches » renvoie au serveur : remises dans le Worker, à leur adresse. Le serveur,
       # revenu, les reprend de lui-même (affiches/serveur.js, renvoieAuServeur).
       - name: Couper les affiches (servies par le Worker « affiches »)
-        if: steps.decision.outputs.action == 'couper'
+        if: ${{ !cancelled() && steps.decision.outputs.action == 'couper' }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
@@ -94,13 +95,12 @@ jobs:
           node construire.mjs coupe
           npx --yes wrangler@4.156.0 pages deploy --branch main
       - name: Rétablir (catalogues et fiches sur le serveur)
-        if: steps.decision.outputs.action == 'retablir'
+        if: ${{ !cancelled() && steps.decision.outputs.action == 'retablir' }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: npx --yes wrangler@4.156.0 deploy
       - name: Rétablir (adresse courte)
-        continue-on-error: true
-        if: steps.decision.outputs.action == 'retablir'
+        if: ${{ !cancelled() && steps.decision.outputs.action == 'retablir' }}
         working-directory: relais
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -108,8 +108,7 @@ jobs:
           node construire.mjs
           npx --yes wrangler@4.156.0 pages deploy --branch main
       - name: Rétablir (affichesfr)
-        continue-on-error: true
-        if: steps.decision.outputs.action == 'retablir'
+        if: ${{ !cancelled() && steps.decision.outputs.action == 'retablir' }}
         working-directory: relais-affiches
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -117,7 +116,7 @@ jobs:
           node construire.mjs
           npx --yes wrangler@4.156.0 pages deploy --branch main
       - name: Prévenir
-        if: steps.decision.outputs.action == 'couper'
+        if: ${{ !cancelled() && steps.decision.outputs.action == 'couper' }}
         run: |
           echo "::error::Serveur Oracle injoignable : catalogues et fiches repassés sur le Worker (comptés dans les 100 000 requêtes par jour)."
           exit 1
