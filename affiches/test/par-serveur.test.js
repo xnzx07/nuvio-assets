@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { STYLES } from "../lib/styles.js";
-import { creerCloudflare, publierEtEnregistrer, PREFIXE, LISTE, reglesRedirection } from "../lib/statiques.js";
+import { creerCloudflare, publierEtEnregistrer, PREFIXE, LISTE, reglesRedirection, empreinte } from "../lib/statiques.js";
 import { creerServeur } from "../serveur.js";
 
 // Une publication vers une fausse API de Cloudflare : la liste des fichiers envoyée et la configuration du Worker.
@@ -128,4 +128,55 @@ test("serveur_redessine_les_nouvelles_vff", async () => {
   appels.length = 0;
   await s.nouvellesVff();
   assert.deepEqual(appels, ["https://addon.test/vff/nouvelles.json"], "une fois seulement");
+});
+
+// Une affiche en ligne : lue une fois à son fichier, puis servie d'ici (un renvoi de moins pour chaque affiche).
+function serveurEnLigne(fichier) {
+  const lus = [];
+  const s = creerServeur({ env: { TMDB_API_KEY: "x", PORT: "8798", SERVEUR_URL: "https://srv.test", AFFICHES_PAR_SERVEUR: "on", AFFICHES_STATIQUES: "https://statiques.test" },
+    fetchImpl: async (u) => { lus.push(String(u)); return fichier(); } });
+  const chemin = "/maison/movie/poster/tt9.jpg";
+  const image = () => new Response("octets", { headers: { "Content-Type": "image/jpeg" } });
+  return { s, lus, image, chemin, req: (entetes = {}) => ({ url: chemin, headers: entetes }) };
+}
+const HASH = empreinte(Buffer.from("octets"));
+
+test("serveur_sert_lui_meme_une_affiche_en_ligne", async () => {
+  const t = serveurEnLigne(() => t.image());
+  t.s.enLigne.connu = new Map([[t.chemin, { chemin: t.chemin, hash: HASH }]]);
+  for (let i = 0; i < 2; i++) {
+    const r = await t.s.route(t.req());
+    assert.equal(r.status, 200);
+    assert.equal(await r.text(), "octets");
+    assert.equal(r.headers.get("ETag"), `"${HASH}"`);
+    assert.equal(r.headers.get("Cache-Control"), "public, max-age=3600");
+    assert.equal(r.headers.get("Access-Control-Allow-Origin"), "*");
+    assert.equal(r.headers.get("Content-Type"), "image/jpeg");
+  }
+  assert.deepEqual(t.lus, [`https://statiques.test${PREFIXE}${t.chemin}`]);
+  const inchangee = await t.s.route(t.req({ "if-none-match": `"${HASH}"` }));
+  assert.equal(inchangee.status, 304);
+});
+
+// Publication en cours : la liste annonce déjà la nouvelle, le fichier est encore l'ancien. Montré, jamais gardé.
+test("serveur_ne_garde_pas_une_affiche_d_avant_la_publication", async () => {
+  const t = serveurEnLigne(() => t.image());
+  t.s.enLigne.connu = new Map([[t.chemin, { chemin: t.chemin, hash: "f".repeat(32) }]]);
+  const r = await t.s.route(t.req());
+  assert.equal(await r.text(), "octets");
+  assert.equal(r.headers.get("ETag"), null);
+  assert.equal(r.headers.get("Cache-Control"), "public, max-age=300");
+  await t.s.route(t.req());
+  assert.equal(t.lus.length, 2);
+});
+
+// Fichier illisible d'ici (panne, pas encore en ligne) : renvoyé à son adresse, comme avant.
+test("serveur_renvoie_au_fichier_s_il_ne_peut_pas_le_lire", async () => {
+  for (const fichier of [() => new Response("non", { status: 404 }), () => { throw new Error("réseau"); }]) {
+    const t = serveurEnLigne(fichier);
+    t.s.enLigne.connu = new Map([[t.chemin, { chemin: t.chemin, hash: HASH }]]);
+    const r = await t.s.route(t.req());
+    assert.equal(r.status, 302);
+    assert.equal(r.headers.get("Location"), `https://statiques.test${PREFIXE}${t.chemin}`);
+  }
 });

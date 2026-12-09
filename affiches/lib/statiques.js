@@ -41,9 +41,9 @@ export const ENTETES = "/*\n  Access-Control-Allow-Origin: *\n  Cache-Control: p
 /**
  * Affiches servies par le serveur (parServeur : son adresse) : chaque demande de Nuvio au Worker coûtait une requête
  * dans les 100 000 par jour du compte dès qu'elle manquait au stock (67 000 le 10 novembre 2026). Le Worker renvoie
- * chaque style au serveur par son fichier _redirects (sans se lancer, hors quota) ; le serveur renvoie une affiche en
- * ligne à son fichier, sous PREFIXE (Cloudflare suit une redirection même quand le fichier existe : sans ce dossier, la
- * redirection tournerait en rond), et dessine les autres. La liste (LISTE) reste à sa place.
+ * chaque style au serveur par son fichier _redirects (sans se lancer, hors quota) ; le serveur lit une affiche en ligne à
+ * son fichier, sous PREFIXE (Cloudflare suit une redirection même quand le fichier existe : sans ce dossier, la
+ * redirection tournerait en rond), la sert lui-même, et dessine les autres. La liste (LISTE) reste à sa place.
  * Sans parServeur (machine GitHub, serveur absent) : comme avant, les fichiers à leur adresse et le Worker pour le reste.
  */
 export const PREFIXE = "/f";

@@ -60,7 +60,7 @@ export const envDesPassages = (env) => ({ ...env, RENDUS_MINUTE: "1000000000", R
 export const envDuWorker = (env) => ({ ...env, RENDUS_MINUTE: "600", RENDUS_HEURE: "20000" });
 /**
  * Les affiches de Nuvio servies par ce serveur, pas par le Worker (lib/statiques.js, PREFIXE) : AFFICHES_PAR_SERVEUR=on
- * ou off pour forcer l'un ou l'autre. Une affiche en ligne est renvoyée à son fichier statique, servi par Cloudflare.
+ * ou off pour forcer l'un ou l'autre. Une affiche en ligne est lue à son fichier statique, puis servie d'ici (servirEnLigne).
  */
 export const AFFICHES_PAR_LE_SERVEUR = true;
 const STATIQUES = "https://affiches.xnzxflix.workers.dev";
@@ -144,6 +144,47 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
     return jpgDuServeur(r.jpg, r.retard);
   }
   /** Le Worker renvoie-t-il au serveur ? true, false, ou null (pas de réponse claire). */
+  // Une affiche en ligne : lue à son fichier (gratuit, sans lancer le Worker), puis servie d'ici. Renvoyer l'appli au
+  // fichier lui coûtait un aller-retour de plus par affiche. Gardée en mémoire sous son empreinte : une affiche
+  // redessinée a une autre empreinte, rien à vider. 1,2 Go (le stock plein en pèse 0,94), les moins demandées partent.
+  const gardees = new Map(), lectures = new Map();   // empreinte → jpg ; chemin → lecture en cours
+  const GARDEES_MAX = (Number(env.AFFICHES_MEMOIRE_MO) || 1200) * 1e6;
+  let octets = 0;
+  async function lireEnLigne(adresse, hash) {
+    try {
+      const r = await fetchImpl(adresse, { redirect: "manual", signal: AbortSignal.timeout(5000) });
+      if (r.status !== 200 || !(r.headers.get("Content-Type") || "").startsWith("image/")) return null;
+      const jpg = Buffer.from(await r.arrayBuffer());
+      // Publication en cours : la liste annonce déjà la nouvelle, le fichier est encore l'ancien. Jamais gardé sous elle.
+      const sure = empreinte(jpg) === hash;
+      if (sure && !gardees.has(hash)) {
+        gardees.set(hash, jpg);
+        octets += jpg.length;
+        for (const [k, v] of gardees) {
+          if (octets <= GARDEES_MAX) break;
+          gardees.delete(k);
+          octets -= v.length;
+        }
+      }
+      return { jpg, sure };
+    } catch { return null; }
+  }
+  const renvoiAuFichier = (p) => new Response(null, { status: 302, headers: { ...CORS_AFFICHE, Location: `${statiques}${PREFIXE}${p}`, "Cache-Control": "public, max-age=300" } });
+  async function servirEnLigne(p, hash, connue) {
+    const etag = `"${hash}"`, tetes = { ...CORS_AFFICHE, "Content-Type": "image/jpeg" };
+    const entieres = { ...tetes, "Cache-Control": "public, max-age=3600", ETag: etag };
+    if (String(connue || "").includes(etag)) return new Response(null, { status: 304, headers: entieres });
+    const jpg = gardees.get(hash);
+    if (jpg) {
+      gardees.delete(hash);
+      gardees.set(hash, jpg);
+      return new Response(jpg, { headers: entieres });
+    }
+    if (!lectures.has(p)) lectures.set(p, lireEnLigne(`${statiques}${PREFIXE}${p}`, hash).finally(() => lectures.delete(p)));
+    const lu = await lectures.get(p);
+    if (!lu) return renvoiAuFichier(p);
+    return new Response(lu.jpg, { headers: lu.sure ? entieres : { ...tetes, "Cache-Control": "public, max-age=300" } });
+  }
   async function renvoieAuServeur() {
     try {
       const r = await fetchImpl(statiques + TEMOIN, { redirect: "manual", signal: AbortSignal.timeout(10000) });
@@ -173,9 +214,9 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
       if (!cheminValable(chemin)) return new Response("introuvable", { status: 404, headers: { ...CORS_AFFICHE, "Cache-Control": "public, max-age=3600" } });
       const att = enAttente.get(chemin);
       if (att) return jpgDuServeur(att.jpg, att.retard);
-      if (!enLigne.connu || enLigne.connu.has(chemin)) {
-        return new Response(null, { status: 302, headers: { ...CORS_AFFICHE, Location: `${statiques}${PREFIXE}${p}`, "Cache-Control": "public, max-age=300" } });
-      }
+      if (!enLigne.connu) return renvoiAuFichier(p);   // liste pas encore lue : on ne sait pas
+      const x = enLigne.connu.get(chemin);
+      if (x) return servirEnLigne(p, x.hash, req.headers["if-none-match"]);
       return dessinerPourNuvio(chemin);
     }
     const a = /^\/(movie|series)\/(poster|landscape)\/([^/]+)\.jpg$/.exec(p);

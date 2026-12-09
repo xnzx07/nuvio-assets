@@ -43,6 +43,7 @@ jobs:
             logo
             affiches
             relais
+            relais-affiches
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
@@ -82,6 +83,16 @@ jobs:
         run: |
           (cd affiches && npm ci --omit=dev --no-audit --no-fund)
           node scripts/affiches-statiques.mjs coupe
+      # « affichesfr » va droit au serveur (relais-affiches/construire.mjs) : retournée vers le Worker, même si une étape
+      # d'avant a échoué.
+      - name: Couper (affichesfr)
+        if: always() && steps.decision.outputs.action == 'couper'
+        working-directory: relais-affiches
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          node construire.mjs coupe
+          npx --yes wrangler@4.156.0 pages deploy --branch main
       - name: Rétablir (catalogues et fiches sur le serveur)
         if: steps.decision.outputs.action == 'retablir'
         env:
@@ -91,6 +102,15 @@ jobs:
         continue-on-error: true
         if: steps.decision.outputs.action == 'retablir'
         working-directory: relais
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          node construire.mjs
+          npx --yes wrangler@4.156.0 pages deploy --branch main
+      - name: Rétablir (affichesfr)
+        continue-on-error: true
+        if: steps.decision.outputs.action == 'retablir'
+        working-directory: relais-affiches
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
