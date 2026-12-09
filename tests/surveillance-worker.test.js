@@ -93,3 +93,11 @@ test("le_cron_est_declare", async () => {
   const toml = (await import("node:fs")).readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8");
   assert.ok(toml.includes(`crons = ["0 4 * * *", "${CRON_SURVEILLANCE}"]`));
 });
+
+test("github_reveille_si_affichesfr_est_restee_sur_le_secours", async () => {
+  const s = scene({ addon: 307, serveur: 200 });
+  const fetchImpl = async (u, init) => (String(u).startsWith("https://affichesfr.pages.dev/")
+    ? new Response("", { status: 302, headers: { Location: "https://affiches.xnzxflix.workers.dev/x.jpg" } }) : s.fetchImpl(u, init));
+  await surveiller(env, { fetchImpl });
+  assert.equal(s.github().length, 1);
+});

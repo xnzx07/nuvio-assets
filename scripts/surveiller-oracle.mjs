@@ -5,7 +5,7 @@
  */
 import { appendFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { ACTIF, SERVEUR_ADDON } from "../worker/construire/redirections.mjs";
+import { ACTIF, SERVEUR_ADDON, affichesCoupees } from "../worker/construire/redirections.mjs";
 
 const ADDON = "https://nuvio-assets.xnzxflix.workers.dev";
 const PAGE = "/catalog/movie/accueil-top10.json", AFFICHE = "/maison/movie/poster/tt0133093.jpg";
@@ -39,7 +39,9 @@ export async function decider({ fetchImpl = fetch, attente = (ms) => new Promise
   if (!actif) return { action: "rien", raison: "bascule retirée dans le code (ACTIF)" };
   const active = await redirectionActive(fetchImpl);
   if (active === null) return { action: "rien", raison: "l'addon ne répond pas clairement" };
-  if (active) {
+  // Renvois en place mais « affichesfr » restée sur le secours (une construction a remis les uns sans l'autre) : à
+  // rétablir aussi, avec les mêmes cinq réponses de suite.
+  if (active && !(await affichesCoupees(fetchImpl))) {
     for (let i = 1; i <= ESSAIS_COUPER; i++) {
       if (await serveurRepond(fetchImpl)) return { action: "rien", raison: i === 1 ? "le serveur répond" : `le serveur répond (essai ${i})` };
       if (i < ESSAIS_COUPER) await attente(PAUSE_COUPER_MS);
@@ -47,7 +49,7 @@ export async function decider({ fetchImpl = fetch, attente = (ms) => new Promise
     return { action: "couper", raison: `le serveur n'a pas répondu ${ESSAIS_COUPER} fois de suite` };
   }
   for (let i = 1; i <= ESSAIS_RETABLIR; i++) {
-    if (!(await serveurRepond(fetchImpl))) return { action: "rien", raison: "catalogues sur le Worker : le serveur ne répond pas encore" };
+    if (!(await serveurRepond(fetchImpl))) return { action: "rien", raison: "sur le secours : le serveur ne répond pas encore" };
     if (i < ESSAIS_RETABLIR) await attente(PAUSE_RETABLIR_MS);
   }
   return { action: "retablir", raison: `le serveur a répondu ${ESSAIS_RETABLIR} fois de suite` };

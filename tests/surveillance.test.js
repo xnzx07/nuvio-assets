@@ -97,3 +97,20 @@ test("deploiement_sans_redirections_si_le_serveur_ne_repond_pas", async () => {
   let n = 0;
   assert.equal(await serveurPret({ fetchImpl: async () => (n++ ? page() : new Response("", { status: 502 })), attente }), true);
 });
+
+// Vu à l'exercice du 9 décembre 2026 : une construction automatique peut remettre les renvois des fiches sans
+// qu'« affichesfr » soit rétablie. Serveur en forme : la surveillance le voit et rétablit.
+const cheminAffiches = (s, location) => {
+  const avant = s.fetchImpl;
+  s.fetchImpl = async (u, init) => (String(u).startsWith("https://affichesfr.pages.dev/")
+    ? new Response("", { status: 302, headers: { Location: location } }) : avant(u, init));
+  return s;
+};
+
+test("affichesfr_restee_sur_le_secours_est_retablie", async () => {
+  const s = cheminAffiches(scene({ serveur: ["ok"] }), "https://affiches.xnzxflix.workers.dev/maison/movie/poster/tt0133093.jpg");
+  assert.equal((await decider(s)).action, "retablir");
+  assert.equal(s.appels.serveur, 5);
+  const droit = cheminAffiches(scene({ serveur: ["ok"] }), `${SERVEUR_ADDON}/maison/movie/poster/tt0133093.jpg`);
+  assert.equal((await decider(droit)).action, "rien");
+});

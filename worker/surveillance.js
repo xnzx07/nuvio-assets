@@ -5,7 +5,7 @@
  * le passage de GitHub est lancé ; c'est lui qui confirme et déploie.
  * Seulement avec SURVEILLANCE_GITHUB (un jeton GitHub limité à ce dépôt, droit Actions) : pas sur les copies.
  */
-import { ACTIF, SERVEUR_ADDON } from "./construire/redirections.mjs";
+import { ACTIF, SERVEUR_ADDON, affichesCoupees } from "./construire/redirections.mjs";
 
 export const CRON_SURVEILLANCE = "*/5 * * * *";
 const ADDON = "https://nuvio-assets.xnzxflix.workers.dev";
@@ -29,7 +29,7 @@ export async function surveiller(env, { fetchImpl = fetch } = {}) {
   const etat = await fetchImpl(ADDON + PAGE, { redirect: "manual", signal: AbortSignal.timeout(DELAI_MS) }).then((r) => r.status, () => 0);
   if (etat !== 307 && etat !== 200) return;
   const repond = await serveurRepond(fetchImpl);
-  if ((etat === 307) === repond) return;
+  if ((etat === 307) === repond && !(repond && await affichesCoupees(fetchImpl, DELAI_MS))) return;
   if (await caches.default.match(DEJA).catch(() => null)) return;
   const res = await fetchImpl(LANCEMENT, { method: "POST", signal: AbortSignal.timeout(DELAI_MS),
     headers: { Authorization: `Bearer ${env.SURVEILLANCE_GITHUB}`, Accept: "application/vnd.github+json", "User-Agent": "catalogue-fr-surveillance" },

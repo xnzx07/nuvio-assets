@@ -35,3 +35,14 @@ export const regles = (serveur = SERVEUR_ADDON) => ["catalog", "meta"].flatMap((
 
 // Ces réponses 307 doivent laisser passer les pages web et les applis qui lisent l'addon depuis un navigateur.
 export const ENTETES_REDIRECTIONS = "/*\n  Access-Control-Allow-Origin: *\n  Access-Control-Allow-Headers: *\n";
+
+/**
+ * « affichesfr » (relais-affiches/) est-elle restée sur le secours, le Worker « affiches », au lieu d'aller droit au
+ * serveur ? Une réponse claire seulement : dans le doute, non.
+ */
+export async function affichesCoupees(fetchImpl, delaiMs = 15000) {
+  try {
+    const r = await fetchImpl("https://affichesfr.pages.dev/maison/movie/poster/tt0133093.jpg", { redirect: "manual", signal: AbortSignal.timeout(delaiMs) });
+    return (r.headers.get("Location") || "").startsWith("https://affiches.xnzxflix.workers.dev/");
+  } catch { return false; }
+}
