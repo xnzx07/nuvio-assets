@@ -71,7 +71,7 @@ test("tache_de_4h", async () => {
   await Promise.all(pas);
   assert.equal(jourTendances(quatreHeures), "2026-10-22");
   assert.equal(jourTendances(quatreHeures - 1), "2026-10-21");
-  assert.deepEqual(JSON.parse(env.LIENS.rows.get("2026-10-22/movie:rangs7")).ids, [...vides(), 1, 2, 3]);
+  assert.deepEqual(JSON.parse(env.LIENS.rows.get("2026-10-22/movie:rangs8")).ids, [...vides(), 1, 2, 3]);
   assert.deepEqual(JSON.parse(env.LIENS.rows.get("2026-10-22/series:rangs6")).ids, [...vides(), 1, 2, 3]);
   assert.ok(!env.LIENS.rows.has("2026-10-01/movie"));
   // Plus tard dans la journée, le classement a bougé : toujours la photo de 4 h.
@@ -112,7 +112,7 @@ test("photo_renumerotee_comme_la_rangee", async () => {
     return new Response("{}");
   };
   assert.deepEqual(await (await get("/tendances/movie.json")).json(), { ids: [2, 3, ...vides(18), 1, 4] });
-  assert.deepEqual(JSON.parse(env.LIENS.rows.get(`${jourTendances()}/movie:rangs7`)).ids, [2, 3, ...vides(18), 1, 4]);
+  assert.deepEqual(JSON.parse(env.LIENS.rows.get(`${jourTendances()}/movie:rangs8`)).ids, [2, 3, ...vides(18), 1, 4]);
   // Le classement échoue : le classement brut, provisoire (la route le garde 5 minutes), jamais enregistré.
   env.LIENS.rows.clear();
   const brut = await photoDuJour(env, "movie", Date.now(), async () => { throw new Error("TMDB en panne"); });
@@ -207,8 +207,8 @@ test("photo_publie_l_avis_vf", async () => {
 });
 
 // Films : beaucoup encore au cinéma (un sur quatre seulement regardable en VF ici). La photo les examine par lots de 20,
-// chaque lot dans un appel de l'addon à lui-même (SELF, son budget de 50 appels), jusqu'à remplir les 20 N° : 4 lots
-// sur les 5 pages de TMDB. Sans la clé de l'instance, /tendances/tri refuse (StreamFusion ne se dépense pas d'ailleurs).
+// chaque lot dans un appel de l'addon à lui-même (SELF, son budget de 50 appels), jusqu'à remplir les 20 N° et les 5 de
+// réserve (les remplaçants de la correction horaire) : 5 lots sur les 5 pages de TMDB. Sans la clé de l'instance, /tendances/tri refuse (StreamFusion ne se dépense pas d'ailleurs).
 test("photo_des_films_remplie_par_lots", async () => {
   const jour = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
   const regardable = (id) => id % 4 === 0;
@@ -234,9 +234,10 @@ test("photo_des_films_remplie_par_lots", async () => {
   const e = { ...env };
   e.SELF = { fetch: (url, init) => { lots.push(init.headers["x-tri"]); return worker.fetch(new Request(url, init), e, ctx); } };
   const { ids } = await (await get("/tendances/movie.json", e)).json();
-  const attendus = Array.from({ length: 100 }, (_, k) => 1000 + k).filter(regardable).slice(0, 20);
-  assert.deepEqual(ids.slice(0, 20), attendus);
-  assert.equal(lots.length, 4);
+  const tries = Array.from({ length: 100 }, (_, k) => 1000 + k).filter(regardable);
+  assert.deepEqual(ids.slice(0, 20), tries.slice(0, 20));
+  assert.equal(lots.length, 5);
+  if (e.LIENS && e.LIENS.rows) assert.deepEqual(JSON.parse([...e.LIENS.rows.entries()].find(([k]) => k.endsWith("movie:rangs8"))[1]).r, tries.slice(20, 25));
   assert.ok(lots.every((h) => h && h === lots[0]));
   const refus = await worker.fetch(new Request("https://x/tendances/tri", { method: "POST", headers: { "x-tri": "faux" },
     body: JSON.stringify({ items: [{ id: 1000, release_date: jour(-80), original_language: "en" }] }) }), e, ctx);

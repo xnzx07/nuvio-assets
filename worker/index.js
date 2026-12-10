@@ -2401,20 +2401,22 @@ async function seriesRegardables(env, released, today, max, lire = lireVf) {
  * des 0 (aucun titre), pour qu'un titre écarté n'hérite jamais d'un N°. Une fiche TMDB pas lue : on ne sait pas
  * trier, la photo n'est pas enregistrée (worker/tendances.js la reprend quelques minutes plus tard).
  */
-const RANGS = 20;
+const RANGS = 20, RESERVE = 5;
 async function classerTendances(env, kind, results) {
   const today = parisToday();
   const released = results.filter((it) => { const date = it.release_date || it.first_air_date; return date && date <= today; });
-  let ids, vf, q, vfi;
+  let ids, vf, q, vfi, r = [];
   if (kind === "movie") {
     // Films : beaucoup sont encore au cinéma ou en VO (9 sur les 30 premiers gardés un jour d'octobre). Examinés par
     // lots de 20, dans l'ordre, jusqu'à en avoir 20 : chaque lot dans un appel de l'addon à lui-même (son budget de 50).
     ids = []; vf = {}; q = {}; vfi = {};
-    for (let i = 0; i < released.length && ids.length < RANGS; i += TRI_LOT) {
+    // RESERVE de plus : les remplaçants de la correction horaire (corrigerTendances), triés comme les autres.
+    for (let i = 0; i < released.length && ids.length < RANGS + RESERVE; i += TRI_LOT) {
       const lot = await trierLot(env, released.slice(i, i + TRI_LOT), today);
       if (!lot.complet) throw new Error("fiches TMDB pas toutes lues");
       ids.push(...lot.ids); Object.assign(vf, lot.vf); Object.assign(q, lot.q); Object.assign(vfi, lot.vfi || {});
     }
+    r = ids.slice(RANGS, RANGS + RESERVE);
     ids = ids.slice(0, RANGS);
   } else {
     // La VF : StreamFusion s'il est réglé (lireVfPhoto), sinon Torrentio.
@@ -2427,7 +2429,7 @@ async function classerTendances(env, kind, results) {
     ids = garde.picked.map((it) => it.id);
     ({ vf, q, vfi } = avisVf(garde));
   }
-  return { ids: [...ids, ...Array(RANGS - ids.length).fill(0)], vf, q, vfi };
+  return { ids: [...ids, ...Array(RANGS - ids.length).fill(0)], vf, q, vfi, r };
 }
 
 /**
@@ -2471,28 +2473,34 @@ async function trierIci(env, items, today) {
 
 /**
  * La photo du jour remise à jour (chaque heure, voir routeTendances) : un film dont l'avis VF gardé dit maintenant « pas de
- * VF » (frais : avisFrais) quitte les N°, les classés suivants remontent (la dernière place reste vide). La photo de 4 h l'avait pris pour de la VF, la VFQ d'un
+ * VF » (frais : avisFrais) quitte les N°, les suivants remontent et la réserve du matin (photo.r) comble la fin. La photo de 4 h l'avait pris pour de la VF, la VFQ d'un
  * film encore au cinéma (You Can See Everything, N°10 le 9 décembre 2026, « AU CINÉMA » sur sa carte) : l'avis « VF » est
  * gardé 7 jours, la photo une journée. Pas un film sur une plateforme qui le double (abonnementVf), ni sans avis gardé.
  * Films seulement ; les séries gardent leur photo.
  */
 async function corrigerTendances(env, kind, photo) {
   if (kind !== "movie" || !env.LIENS || !Array.isArray(photo.ids)) return photo;
+  const reserve = Array.isArray(photo.r) ? photo.r.filter((id) => id > 0) : [];
   const classes = photo.ids.slice(0, RANGS).filter((id) => id > 0);
+  const examines = [...classes, ...reserve];
   if (!classes.length) return photo;
-  const infos = await Promise.all(classes.map((id) => extraInfo(env, "movie", id)));
+  const infos = await Promise.all(examines.map((id) => extraInfo(env, "movie", id)));
   const cles = infos.map((info) => (info && info.imdb ? "movie/" + info.imdb : null));
   const gardes = await lireAvisGardes(env, cles.filter(Boolean));
   const now = Date.now();
-  const retires = new Set(classes.filter((id, i) => {
+  const retires = new Set(examines.filter((id, i) => {
     const d = cles[i] && gardes.get(cles[i]);
     return d && avisFrais(d, now) && d.avis.vf === false && !(infos[i] && infos[i].abonnementVf);
   }));
-  if (!retires.size) return photo;
-  // Seuls les classés remontent : la suite (sans N°) n'a jamais été triée, son premier titre peut ne pas être sorti
-  // (Avengers : Doomsday N°20 le 10 décembre 2026, « AU CINÉMA LE 16 DÉC. », après le retrait d'un film sans VF).
-  const tete = photo.ids.slice(0, RANGS).filter((id) => !retires.has(id)), suite = photo.ids.slice(RANGS);
-  // Toujours 20 places (voir classerTendances) : les trous sont des 0, jamais un titre sans N° qui en prendrait un.
+  if (!classes.some((id) => retires.has(id))) return photo;
+  // Les places libérées vont à la réserve (films triés le matin : sortis, en VF), jamais à la suite sans N° : elle n'a
+  // pas été triée, son premier titre peut ne pas être sorti (Avengers : Doomsday N°20 le 10 décembre 2026, « AU
+  // CINÉMA LE 16 DÉC. », après le retrait d'un film sans VF).
+  const gardesTete = photo.ids.slice(0, RANGS).filter((id) => id > 0 && !retires.has(id));
+  const tete = [...gardesTete, ...reserve.filter((id) => !retires.has(id))].slice(0, RANGS);
+  const pris = new Set(tete);
+  const suite = photo.ids.slice(RANGS).filter((id) => !pris.has(id));
+  // Toujours 20 places (voir classerTendances) : réserve épuisée, les trous sont des 0, jamais un titre non trié.
   return { ...photo, ids: [...tete, ...Array(Math.max(0, RANGS - tete.length)).fill(0), ...suite] };
 }
 
