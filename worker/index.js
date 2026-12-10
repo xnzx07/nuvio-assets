@@ -2471,7 +2471,7 @@ async function trierIci(env, items, today) {
 
 /**
  * La photo du jour remise à jour (chaque heure, voir routeTendances) : un film dont l'avis VF gardé dit maintenant « pas de
- * VF » (frais : avisFrais) quitte les N°, les suivants remontent. La photo de 4 h l'avait pris pour de la VF, la VFQ d'un
+ * VF » (frais : avisFrais) quitte les N°, les classés suivants remontent (la dernière place reste vide). La photo de 4 h l'avait pris pour de la VF, la VFQ d'un
  * film encore au cinéma (You Can See Everything, N°10 le 9 décembre 2026, « AU CINÉMA » sur sa carte) : l'avis « VF » est
  * gardé 7 jours, la photo une journée. Pas un film sur une plateforme qui le double (abonnementVf), ni sans avis gardé.
  * Films seulement ; les séries gardent leur photo.
@@ -2489,8 +2489,9 @@ async function corrigerTendances(env, kind, photo) {
     return d && avisFrais(d, now) && d.avis.vf === false && !(infos[i] && infos[i].abonnementVf);
   }));
   if (!retires.size) return photo;
-  const reste = photo.ids.filter((id) => !retires.has(id));
-  const tete = reste.slice(0, RANGS), suite = reste.slice(RANGS);
+  // Seuls les classés remontent : la suite (sans N°) n'a jamais été triée, son premier titre peut ne pas être sorti
+  // (Avengers : Doomsday N°20 le 10 décembre 2026, « AU CINÉMA LE 16 DÉC. », après le retrait d'un film sans VF).
+  const tete = photo.ids.slice(0, RANGS).filter((id) => !retires.has(id)), suite = photo.ids.slice(RANGS);
   // Toujours 20 places (voir classerTendances) : les trous sont des 0, jamais un titre sans N° qui en prendrait un.
   return { ...photo, ids: [...tete, ...Array(Math.max(0, RANGS - tete.length)).fill(0), ...suite] };
 }
