@@ -120,12 +120,21 @@ function saisonsSorties(facts, today) {
   return liste.filter((s) => (s.air_date && s.air_date <= today) || s.season_number <= facts.lastSeason).length;
 }
 
-/** La saison à venir (lib/statut.js) en clair ; `annee` : { saison, annee } connue ailleurs que chez TMDB. */
+/**
+ * La saison à venir (lib/statut.js) en clair ; `annee` : { saison, annee, date? } connue ailleurs que chez TMDB (date :
+ * AAAA-MM-JJ ou AAAA-MM annoncée dans la presse, d'après l'addon).
+ */
 function libelleAVenir(a, annee, today) {
   if (!a) return null;
   const debut = `SAISON ${a.saison}`;
-  if (a.date) return jours(today, a.date) <= 60 ? `${debut} BIENTÔT` : `${debut} LE ${jourMois(a.date, today)}`;
-  const connue = annee && annee.saison === a.saison && annee.annee >= today.slice(0, 4);
+  const meme = annee && annee.saison === a.saison ? annee : null;
+  const jour = a.date || (meme && /^\d{4}-\d{2}-\d{2}$/.test(meme.date || "") && meme.date > today ? meme.date : null);
+  if (jour) return jours(today, jour) <= 60 ? `${debut} BIENTÔT` : `${debut} LE ${jourMois(jour, today)}`;
+  if (meme && /^\d{4}-\d{2}$/.test(meme.date || "") && meme.date >= today.slice(0, 7)) {
+    const an = meme.date.slice(0, 4);
+    return `${debut} EN ${MOIS[Number(meme.date.slice(5, 7)) - 1]}${an === today.slice(0, 4) ? "" : ` ${an}`}`;
+  }
+  const connue = meme && meme.annee >= today.slice(0, 4);
   return connue ? `${debut} EN ${annee.annee}` : `${debut} ANNONCÉE`;
 }
 
@@ -290,7 +299,7 @@ export function posterContent(facts, { imdbRating, rank, quality, notes, saga, s
   if (r.statut.on && !libelle && !pasSorti) {
     libelle = libelleAVenir(saisonAVenir(facts, today), facts.anneeSaison, today);
     // En portrait, une date avec son année passerait sous le badge de qualité : sur deux lignes.
-    const long = !paysage && libelle && libelle.length > 19 && /^(SAISON \d+) (LE .+)$/.exec(libelle);
+    const long = !paysage && libelle && libelle.length > 19 && /^(SAISON \d+) ((?:LE|EN) .+)$/.exec(libelle);
     if (long) [libelle, libelle2] = [long[1], long[2]];
   }
   // Le doute : VFF ou VFQ, les noms et les dates ne le disent pas (lib/qualite.js, avecDatesVff). Dessous, la date de la

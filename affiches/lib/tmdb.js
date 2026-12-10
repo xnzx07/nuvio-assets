@@ -4,6 +4,7 @@
  */
 import { videosCinemeta, decoupageCinemeta, faitsRecomptes } from "./episodes.js";
 import { anneeSaison } from "./annee-saison.js";
+import { dateSuite } from "./suite-addon.js";
 import { saisonAVenir } from "./statut.js";
 import { jourParis } from "./jour.js";
 
@@ -262,16 +263,21 @@ export async function titleFacts(env, { type, id, imdb }, fetchImpl = fetch, opt
   };
   // Série d'animation : les saisons de Cinemeta quand TMDB les découpe autrement (lib/episodes.js). En panne : TMDB.
   if (type !== "series" || !facts.imdbId) return facts;
-  if (!facts.genreIds.includes(ANIMATION)) return avecAnnee(facts, fetchImpl);
+  if (!facts.genreIds.includes(ANIMATION)) return avecAnnee(env, facts, fetchImpl);
   const videos = await videosCinemeta(facts.imdbId, fetchImpl);
   const decoupage = videos && decoupageCinemeta(facts.seasons, videos);
-  return avecAnnee(decoupage ? faitsRecomptes(facts, decoupage) : facts, fetchImpl);
+  return avecAnnee(env, decoupage ? faitsRecomptes(facts, decoupage) : facts, fetchImpl);
 }
 
-/** Une saison à venir sans date chez TMDB : son année chez Wikipédia, quand il la connaît (lib/annee-saison.js). */
-async function avecAnnee(facts, fetchImpl) {
+/**
+ * Une saison à venir sans date chez TMDB : la date annoncée dans la presse, d'après l'addon (lib/suite-addon.js, celle de
+ * sa fiche), sinon son année chez Wikipédia, quand il la connaît (lib/annee-saison.js).
+ */
+async function avecAnnee(env, facts, fetchImpl) {
   const a = saisonAVenir(facts, jourParis());
   if (!a || a.date) return facts;
+  const date = await dateSuite(env, facts.tmdbId, a.saison, fetchImpl);
+  if (date) return { ...facts, anneeSaison: { saison: a.saison, annee: date.slice(0, 4), date } };
   const annee = await anneeSaison(facts.imdbId, a.saison, fetchImpl);
   return annee ? { ...facts, anneeSaison: { saison: a.saison, annee } } : facts;
 }

@@ -3403,7 +3403,7 @@ async function meta(env, kind, id, cfg, today, ctx, opts = {}) {
   const [recap, profile, renewal] = await Promise.all([ask(prev && aiRecap(env, ctx, prev.id, prev.prompt)), profileJob, renewalJob]);
   // Pas encore prêt, ou Gemini indisponible : la fiche n'est pas gardée, pour l'avoir plus tard.
   if ([recap, profile, renewal].some((r) => r === "attente" || (r && r.error))) m._partial = true;
-  if (renewal && renewal !== "attente" && renewal.status) extras[0] = renewalNote(renewal, follow.season, follow);
+  if (renewal && renewal !== "attente" && renewal.status) extras[0] = renewalNote(renewal, follow.season, follow, today);
   if (profile && profile !== "attente") {
     if (profile.pourQui) extras.push(`🎯 ${profile.pourQui}`);
     if (profile.aSavoir) extras.push(`⚠️ À savoir : ${profile.aSavoir}`);
@@ -3510,13 +3510,32 @@ async function renewalOf(env, ctx, d, season, today) {
   return aiRenewal(env, ctx, `tv-${d.id}-s${season}`, prompt, Boolean(news));
 }
 
+const MOIS_FR = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+
+/**
+ * Date de sortie annoncée d'une saison (AAAA-MM-JJ, AAAA-MM ou AAAA, voir aiRenewal), si elle est encore à venir :
+ * { day: true, text: « 12 mars 2027 » } ou { day: false, text: « prévue en mars 2027 » / « prévue en 2027 » } ; null sinon.
+ */
+export function seasonWhen(date, today) {
+  const m = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(date || "");
+  if (!m) return null;
+  if (m[3]) return date > today ? { day: true, text: dateFr(date, today) } : null;
+  if (m[2]) return `${m[1]}-${m[2]}` >= today.slice(0, 7) ? { day: false, text: `prévue en ${MOIS_FR[Number(m[2]) - 1]} ${m[1]}` } : null;
+  return m[1] >= today.slice(0, 4) ? { day: false, text: `prévue en ${m[1]}` } : null;
+}
+
 /**
  * Ligne « suite » d'après les actualités : commandée, annulée, terminée ou en attente. Saison déjà
  * annoncée chez TMDB (follow.announced) : on n'y ajoute que la date, sans jamais la dire « pas commandée ».
  */
-function renewalNote(r, season, follow) {
+function renewalNote(r, season, follow, today) {
   const more = r.detail ? ` : ${r.detail}` : "";
-  if (follow && follow.announced) return r.detail && r.status !== "ANNULEE" && r.status !== "TERMINEE" ? `🔜 Saison ${season} annoncée${more}.` : follow.text;
+  const stopped = r.status === "ANNULEE" || r.status === "TERMINEE";
+  const when = !stopped && today ? seasonWhen(r.date, today) : null;
+  // Formes lues par Kalyo (fiche/reperes.ts) : « Saison 2 : à partir du … », « Saison 2 annoncée, … ».
+  if (when && when.day) return dot(`🔜 Saison ${season} : à partir du ${when.text}`);
+  if (when) return `🔜 Saison ${season} annoncée, ${when.text}.`;
+  if (follow && follow.announced) return follow.text;
   if (r.status === "RENOUVELEE") return `🔜 Saison ${season} commandée${more}.`;
   if (r.status === "ANNULEE") return `❌ Série annulée : il n'y aura pas de saison ${season}.`;
   if (r.status === "TERMINEE") return "🏁 Série terminée : il n'y aura pas de suite.";
@@ -4096,7 +4115,7 @@ const app = {
       if (!follow || !follow.unsure) return json({ tmdb: follow && follow.text }, 0);
       d.external_ids = await tmdb(env, `/tv/${dr[1]}/external_ids`);
       const r = await renewalOf(env, ctx, d, follow.season, today);
-      return json({ wikipedia: await wikiNews(d.external_ids.wikidata_id), ...r, note: r.status ? renewalNote(r, follow.season, follow) : follow.text }, 0);
+      return json({ wikipedia: await wikiNews(d.external_ids.wikidata_id), ...r, note: r.status ? renewalNote(r, follow.season, follow, today) : follow.text }, 0);
     }
     // Affiche maison des aperçus du site (et du Plan B Stremio), gardée un jour dans le cache. Le serveur des affiches
     // (RELAIS_URL ; AFFICHES_URL, un service lancé à côté pour essayer en local) la dessine avec tous les réglages de la
@@ -4193,6 +4212,22 @@ const app = {
     if (path === "/vff/nouvelles.json") {
       if (!env.RELAIS_KEY || !same(await sha256(request.headers.get("X-Relais-Cle") || ""), await sha256(env.RELAIS_KEY))) return json({ error: "refusé" }, 0);
       return json({ nouvelles: await nouvellesVff(env) }, 0);
+    }
+    // La saison suivante d'une série et sa date annoncée (actualités lues par Gemini, la même réponse que la fiche),
+    // pour le serveur des affiches (avec la clé du relais) : /suite/tv/<id TMDB>.json → { saison, date } (date vide si
+    // aucune). { saison: null } : rien à venir (série terminée, saison en cours ou déjà datée chez TMDB).
+    const su = path.match(/^\/suite\/tv\/(\d{1,9})\.json$/);
+    if (su) {
+      if (!env.RELAIS_KEY || !same(await sha256(request.headers.get("X-Relais-Cle") || ""), await sha256(env.RELAIS_KEY))) return json({ error: "refusé" }, 0);
+      const jour = parisToday();
+      const d = await tmdb(env, `/tv/${su[1]}`, { append_to_response: "external_ids" });
+      const follow = d && d.id ? seriesFollow(d, jour) : null;
+      if (!follow || !follow.unsure) return json({ saison: null }, 3600);
+      const r = env.GEMINI_API_KEY ? await renewalOf(env, ctx, d, follow.season, jour) : null;
+      // Pas de réponse cette fois (Gemini occupé) : vite redemandé.
+      if (!r || !r.status) return json({ saison: follow.season, date: "" }, 60);
+      const stopped = r.status === "ANNULEE" || r.status === "TERMINEE";
+      return json({ saison: follow.season, date: !stopped && seasonWhen(r.date, jour) ? r.date : "" }, 3600);
     }
     if (path === "/tendances/tri" && request.method === "POST") {
       if (!same(request.headers.get("x-tri") || "", await triCle(env))) return json({ error: "interdit" }, 0);

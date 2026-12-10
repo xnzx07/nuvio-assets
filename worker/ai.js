@@ -484,21 +484,25 @@ export async function aiProfiles(env, items) {
 // ---------- Série renouvelée ? (d'après Wikipédia) ----------
 const RENEWAL_PROMPT = `Tu suis l'actualité des séries pour des spectateurs français. On te donne une série, la date du jour et des extraits de son article Wikipédia (en anglais). D'après ces extraits SEULEMENT, dis ce qu'il en est de la saison suivante :
 - statut : RENOUVELEE (saison suivante officiellement commandée ou annoncée), ANNULEE (la chaîne ou la plateforme a arrêté la série), TERMINEE (la dernière saison diffusée était prévue comme la dernière) ou EN_ATTENTE (rien d'officiel dans les extraits) ;
-- precision : quelques mots en français, sans point final : la date ou l'année de sortie prévue si les extraits la donnent (« prévue en 2027 », « tournage en cours »), sinon vide.
+- precision : quelques mots en français, sans point final : la date ou l'année de sortie prévue si les extraits la donnent (« prévue en 2027 », « tournage en cours »), sinon vide ;
+- date : la date de sortie prévue de la saison suivante, aussi précise que les extraits la donnent : AAAA-MM-JJ, AAAA-MM ou AAAA ; vide si aucune.
 Ne réponds RENOUVELEE, ANNULEE ou TERMINEE que si les extraits le disent clairement ; dans le doute, EN_ATTENTE.`;
 const RENEWAL_SCHEMA = {
   type: "OBJECT",
-  properties: { statut: { type: "STRING", enum: ["RENOUVELEE", "ANNULEE", "TERMINEE", "EN_ATTENTE"] }, precision: { type: "STRING" } },
-  required: ["statut", "precision"],
+  properties: {
+    statut: { type: "STRING", enum: ["RENOUVELEE", "ANNULEE", "TERMINEE", "EN_ATTENTE"] }, precision: { type: "STRING" }, date: { type: "STRING" },
+  },
+  required: ["statut", "precision", "date"],
 };
 const RENEWAL_CACHE_S = 7 * 86400;
 // Même question, avec une recherche Google : la presse donne souvent le mois (« mars 2027 ») que
 // Wikipédia ne donne pas encore (« 2027 »).
 const RENEWAL_SEARCH_PROMPT = `Tu suis l'actualité des séries pour des spectateurs français. On te donne une série, la date du jour et parfois des extraits de son article Wikipédia (en anglais). Cherche sur le web (presse française et anglaise, annonces officielles) ce qu'il en est de la saison suivante :
 - statut : RENOUVELEE (saison suivante officiellement commandée ou annoncée), ANNULEE (la chaîne ou la plateforme a arrêté la série), TERMINEE (la dernière saison diffusée était prévue comme la dernière) ou EN_ATTENTE (rien d'officiel) ;
-- precision : quelques mots en français, sans point final : la date de sortie annoncée la plus précise trouvée, de préférence en France, sinon dans le pays d'origine (« le 12 mars 2027 », « prévue en mars 2027 », « prévue en 2027 », « tournage en cours »), sinon vide.
+- precision : quelques mots en français, sans point final : la date de sortie annoncée la plus précise trouvée, de préférence en France, sinon dans le pays d'origine (« le 12 mars 2027 », « prévue en mars 2027 », « prévue en 2027 », « tournage en cours »), sinon vide ;
+- date : cette même date de sortie, aussi précise que la source la donne : AAAA-MM-JJ (jour annoncé), AAAA-MM (mois annoncé) ou AAAA (année seule) ; vide si aucune.
 Ne donne une date que si une source sérieuse l'annonce ; pas de rumeur ni de date devinée. Dans le doute sur le statut, EN_ATTENTE.
-Réponds seulement par un objet JSON : {"statut": "…", "precision": "…"}.`;
+Réponds seulement par un objet JSON : {"statut": "…", "precision": "…", "date": "…"}.`;
 
 /** Objet JSON d'une réponse en texte libre (la recherche Google ne permet pas toujours le schéma). */
 function jsonIn(text) {
@@ -509,7 +513,7 @@ function jsonIn(text) {
 
 /**
  * Saison suivante d'une série (pas encore commandée d'après TMDB, ou annoncée sans date), d'après
- * une recherche Google et les extraits de son article Wikipédia, gardée 7 jours → { status, detail, … } ;
+ * une recherche Google et les extraits de son article Wikipédia, gardée 7 jours → { status, detail, date (AAAA-MM-JJ, AAAA-MM, AAAA ou vide), … } ;
  * status vide si Gemini n'a pas pu répondre. Recherche impossible (quota, modèle qui ne la permet pas) :
  * Wikipédia seul, s'il y a des extraits. id → clé de cache (« tv-100088-s3 ») ;
  * prompt → série, date, extraits ; hasNews → des extraits Wikipédia sont dans le prompt.
@@ -518,7 +522,8 @@ export async function aiRenewal(env, ctx, id, prompt, hasNews = true) {
   const tidy = (r) => {
     const detail = String(r.precision || "").replace(/[.\s]+$/, "").trim().slice(0, 90);
     if (BROKEN.test(detail)) throw Object.assign(new Error("texte abîmé"), { status: -1 });
-    return { status: r.statut || "EN_ATTENTE", detail };
+    const date = String(r.date || "").trim();
+    return { status: r.statut || "EN_ATTENTE", detail, date: /^20\d\d(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$/.test(date) ? date : "" };
   };
   const ask = async (model) => {
     try {
@@ -528,8 +533,8 @@ export async function aiRenewal(env, ctx, id, prompt, hasNews = true) {
       return tidy(await geminiJSON(env, model, RENEWAL_PROMPT, prompt, RENEWAL_SCHEMA));
     }
   };
-  const r = await cachedAsk(env, ctx, `https://cache.local/renewal/v3/${id}`, RENEWAL_CACHE_S, ask, { optional: true });
-  return { ...r, ...(r.value || { status: "", detail: "" }) };
+  const r = await cachedAsk(env, ctx, `https://cache.local/renewal/v4/${id}`, RENEWAL_CACHE_S, ask, { optional: true });
+  return { ...r, ...(r.value || { status: "", detail: "", date: "" }) };
 }
 
 /**

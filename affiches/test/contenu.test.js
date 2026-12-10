@@ -293,6 +293,14 @@ test("saison_a_venir_sur_l_affiche", () => {
   assert.equal(posterContent({ ...serie, ...datee("2027-03-12") }, plein, "landscape", reglages("D1"), "2026-12-06").statut, "SAISON 3 LE 12 MARS 2027");
   assert.equal(statut(datee("2027-01-10")), "SAISON 3 BIENTÔT");
   assert.equal(c({ nextEpisode: "2027-06-04", nextSeason: 3, nextEpisodeNumber: 1 }).statut2, "LE 4 JUIN 2027");
+  // la date annoncée dans la presse (addon) quand TMDB n'en a pas : le mois, ou le jour
+  const presse = (date) => ({ anneeSaison: { saison: 3, annee: date.slice(0, 4), date } });
+  const mois = c(presse("2027-03"));
+  assert.deepEqual([mois.statut, mois.statut2], ["SAISON 3", "EN MARS 2027"]);
+  assert.equal(posterContent({ ...serie, ...presse("2027-03") }, plein, "landscape", reglages("D1"), "2026-12-06").statut, "SAISON 3 EN MARS 2027");
+  assert.equal(statut(presse("2026-12")), "SAISON 3 EN DÉC.");
+  assert.equal(c(presse("2027-03-12")).statut2, "LE 12 MARS 2027");
+  assert.equal(statut(presse("2026-11")), "SAISON 3 EN 2026");
   // série finie ou arrêtée, rien diffusé depuis des années, saison au numéro aberrant : rien
   assert.equal(statut({ status: "Ended" }), null);
   assert.equal(statut({ status: "Canceled" }), null);
