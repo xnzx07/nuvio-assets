@@ -3,6 +3,7 @@
  * notes cochées dans « Notes »), pour que Kalyo montre la même sur ses fiches. Mêmes réglages et même calcul que le
  * dessin (lib/contenu.js, notesDuTitre), sans rien dessiner ; la note reste montrée même si l'affiche la cache (titre pas
  * sorti, notes éteintes : la principale).
+ * Le lien en chemin (/perso/<s>/…, /<style>/…) : ?perso=<s>[-<sp>] ou ?style=<nom> à la place de s.
  * Réponse : { note: 7.4, source: "moy" | "imdb" | "tmdb" | "rt"… } ou { note: null }.
  */
 import { titleFacts } from "../lib/tmdb.js";
@@ -11,6 +12,7 @@ import { notesPlus } from "../lib/notes-plus.js";
 import { noteMal } from "../lib/mal.js";
 import { notesDuTitre } from "../lib/contenu.js";
 import { lireReglages } from "../lib/lien-affiches.js";
+import { parametresDuStyle } from "../lib/styles.js";
 
 const CORS = { "Access-Control-Allow-Origin": "*" };
 const ATTENTE_NOTES_MS = 1500;
@@ -28,6 +30,15 @@ export function makeNote({ fetchImpl = fetch, env = process.env, horloge = Date.
     const imdb = /^tt\d{1,10}$/.test(q.get("imdb") || "") ? q.get("imdb") : "";
     if (!["movie", "series"].includes(type) || !/^(tt\d{1,10}|tmdb:\d{1,10})$/.test(id)) {
       return new Response(null, { status: 404, headers: { ...CORS, "Cache-Control": "public, max-age=3600" } });
+    }
+    // Lien de la forme /perso/<s>[-<sp>]/… ou /<style>/… (affichesfr.pages.dev) : Kalyo envoie ce morceau du chemin.
+    const perso = q.get("perso"), style = q.get("style");
+    if (perso && /^[0-9A-Za-z]{1,600}(-[0-9A-Za-z]{1,600})?$/.test(perso)) {
+      const s = perso.split("-")[0];
+      if (s !== "0") q.set("s", "1." + s);
+    } else if (style) {
+      const p = parametresDuStyle(style);
+      if (p && p.get("s")) q.set("s", p.get("s"));
     }
     const r = lireReglages(q);
     const cle = `${type}/${id}/${imdb}/${JSON.stringify(r.note)}`;

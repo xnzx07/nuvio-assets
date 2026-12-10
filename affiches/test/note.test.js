@@ -31,6 +31,9 @@ test("note_de_kalyo_comme_l_affiche", async () => {
   assert.deepEqual(moy, { note: 8.5, source: "moy" });
   const seule = await (await demande("type=movie&id=tt15239678")).json();
   assert.deepEqual(seule, { note: 8.1, source: "tmdb" });
+  // Lien en chemin (affichesfr.pages.dev/perso/<s>/…) : le code passe par ?perso=, la même note.
+  const perso = await (await demande("type=movie&id=tt15239678&perso=R1M1b13l13m1")).json();
+  assert.deepEqual(perso, { note: 8.5, source: "moy" });
 });
 
 test("note_de_kalyo_adresse_invalide", async () => {
