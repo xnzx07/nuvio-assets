@@ -3403,7 +3403,7 @@ async function meta(env, kind, id, cfg, today, ctx, opts = {}) {
   const [recap, profile, renewal] = await Promise.all([ask(prev && aiRecap(env, ctx, prev.id, prev.prompt)), profileJob, renewalJob]);
   // Pas encore prêt, ou Gemini indisponible : la fiche n'est pas gardée, pour l'avoir plus tard.
   if ([recap, profile, renewal].some((r) => r === "attente" || (r && r.error))) m._partial = true;
-  if (renewal && renewal !== "attente" && renewal.status) extras[0] = renewalNote(renewal, follow.season);
+  if (renewal && renewal !== "attente" && renewal.status) extras[0] = renewalNote(renewal, follow.season, follow);
   if (profile && profile !== "attente") {
     if (profile.pourQui) extras.push(`🎯 ${profile.pourQui}`);
     if (profile.aSavoir) extras.push(`⚠️ À savoir : ${profile.aSavoir}`);
@@ -3464,9 +3464,9 @@ function seriesFollow(d, today) {
   if (next) return null;
   const coming = (d.seasons || []).find((x) => x.season_number > lastSeason);
   if (coming) {
-    return say(coming.air_date && coming.air_date > today
-      ? dot(`🔜 Saison ${coming.season_number} : à partir du ${dateFr(coming.air_date, today)}`)
-      : `🔜 Saison ${coming.season_number} annoncée, pas encore de date.`);
+    if (coming.air_date && coming.air_date > today) return say(dot(`🔜 Saison ${coming.season_number} : à partir du ${dateFr(coming.air_date, today)}`));
+    // Annoncée sans date chez TMDB : la presse en a souvent une (« mars 2027 »), les actualités la donneront.
+    return { text: `🔜 Saison ${coming.season_number} annoncée, pas encore de date.`, unsure: true, announced: true, season: coming.season_number };
   }
   // TMDB ne sait pas si la saison suivante est commandée : les actualités trancheront (aiRenewal).
   return { text: `🔜 Pas encore terminée : aucune date pour la saison ${lastSeason + 1}.`, unsure: true, season: lastSeason + 1 };
@@ -3498,22 +3498,25 @@ async function wikiNews(wikidataId) {
   return [intro, ...news].join("\n").slice(0, 5000);
 }
 
-/** Saison suivante commandée ou non, d'après Wikipédia lu par Gemini (null sans article). */
+/** Saison suivante commandée ou non, et sa date, d'après une recherche Google et Wikipédia lus par Gemini. */
 async function renewalOf(env, ctx, d, season, today) {
   const news = await wikiNews(d.external_ids && d.external_ids.wikidata_id);
-  if (!news) return null;
   const last = d.last_episode_to_air;
   const prompt = [
     `Série : « ${d.name} » (titre original : ${d.original_name}, depuis ${(d.first_air_date || "").slice(0, 4)}).`,
-    `Dernière saison diffusée : saison ${season - 1}${last && last.air_date ? `, dernier épisode le ${last.air_date}` : ""}. Question : qu'en est-il de la saison ${season} ? Date du jour : ${today}.`,
-    `Extraits de Wikipédia :\n${news}`,
-  ].join("\n");
-  return aiRenewal(env, ctx, `tv-${d.id}-s${season}`, prompt);
+    `Dernière saison diffusée : saison ${season - 1}${last && last.air_date ? `, dernier épisode le ${last.air_date}` : ""}. Question : qu'en est-il de la saison ${season}, et quand sort-elle ? Date du jour : ${today}.`,
+    news ? `Extraits de Wikipédia :\n${news}` : "",
+  ].filter(Boolean).join("\n");
+  return aiRenewal(env, ctx, `tv-${d.id}-s${season}`, prompt, Boolean(news));
 }
 
-/** Ligne « suite » d'après les actualités : commandée, annulée, terminée ou en attente. */
-function renewalNote(r, season) {
+/**
+ * Ligne « suite » d'après les actualités : commandée, annulée, terminée ou en attente. Saison déjà
+ * annoncée chez TMDB (follow.announced) : on n'y ajoute que la date, sans jamais la dire « pas commandée ».
+ */
+function renewalNote(r, season, follow) {
   const more = r.detail ? ` : ${r.detail}` : "";
+  if (follow && follow.announced) return r.detail && r.status !== "ANNULEE" && r.status !== "TERMINEE" ? `🔜 Saison ${season} annoncée${more}.` : follow.text;
   if (r.status === "RENOUVELEE") return `🔜 Saison ${season} commandée${more}.`;
   if (r.status === "ANNULEE") return `❌ Série annulée : il n'y aura pas de saison ${season}.`;
   if (r.status === "TERMINEE") return "🏁 Série terminée : il n'y aura pas de suite.";
@@ -4092,8 +4095,8 @@ const app = {
       const follow = d && d.id ? seriesFollow(d, today) : null;
       if (!follow || !follow.unsure) return json({ tmdb: follow && follow.text }, 0);
       d.external_ids = await tmdb(env, `/tv/${dr[1]}/external_ids`);
-      const r = (await renewalOf(env, ctx, d, follow.season, today)) || { error: "pas d'article Wikipédia" };
-      return json({ wikipedia: await wikiNews(d.external_ids.wikidata_id), ...r, note: r.status ? renewalNote(r, follow.season) : follow.text }, 0);
+      const r = await renewalOf(env, ctx, d, follow.season, today);
+      return json({ wikipedia: await wikiNews(d.external_ids.wikidata_id), ...r, note: r.status ? renewalNote(r, follow.season, follow) : follow.text }, 0);
     }
     // Affiche maison des aperçus du site (et du Plan B Stremio), gardée un jour dans le cache. Le serveur des affiches
     // (RELAIS_URL ; AFFICHES_URL, un service lancé à côté pour essayer en local) la dessine avec tous les réglages de la

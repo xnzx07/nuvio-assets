@@ -107,7 +107,7 @@ async function askGemini(env, query, model, thinking) {
  * Une question à un modèle Gemini → texte de la réponse (erreur avec .status sinon). `user` : le texte, ou une
  * liste de parties ({ text } ou { inlineData: { mimeType, data } }, pour une image).
  * opts.schema → réponse JSON selon ce schéma ; opts.thinking → niveau de réflexion ; opts.timeout →
- * attente maximale (5 s par défaut).
+ * attente maximale (5 s par défaut) ; opts.search → le modèle peut chercher sur Google.
  */
 async function geminiText(env, model, system, user, opts = {}) {
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
@@ -116,6 +116,7 @@ async function geminiText(env, model, system, user, opts = {}) {
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: system }] },
       contents: [{ role: "user", parts: Array.isArray(user) ? user : [{ text: user }] }],
+      ...(opts.search ? { tools: [{ google_search: {} }] } : {}),
       generationConfig: {
         temperature: 0.2,
         ...(opts.schema ? { responseMimeType: "application/json", responseSchema: opts.schema } : {}),
@@ -491,20 +492,43 @@ const RENEWAL_SCHEMA = {
   required: ["statut", "precision"],
 };
 const RENEWAL_CACHE_S = 7 * 86400;
+// Même question, avec une recherche Google : la presse donne souvent le mois (« mars 2027 ») que
+// Wikipédia ne donne pas encore (« 2027 »).
+const RENEWAL_SEARCH_PROMPT = `Tu suis l'actualité des séries pour des spectateurs français. On te donne une série, la date du jour et parfois des extraits de son article Wikipédia (en anglais). Cherche sur le web (presse française et anglaise, annonces officielles) ce qu'il en est de la saison suivante :
+- statut : RENOUVELEE (saison suivante officiellement commandée ou annoncée), ANNULEE (la chaîne ou la plateforme a arrêté la série), TERMINEE (la dernière saison diffusée était prévue comme la dernière) ou EN_ATTENTE (rien d'officiel) ;
+- precision : quelques mots en français, sans point final : la date de sortie annoncée la plus précise trouvée, de préférence en France, sinon dans le pays d'origine (« le 12 mars 2027 », « prévue en mars 2027 », « prévue en 2027 », « tournage en cours »), sinon vide.
+Ne donne une date que si une source sérieuse l'annonce ; pas de rumeur ni de date devinée. Dans le doute sur le statut, EN_ATTENTE.
+Réponds seulement par un objet JSON : {"statut": "…", "precision": "…"}.`;
+
+/** Objet JSON d'une réponse en texte libre (la recherche Google ne permet pas toujours le schéma). */
+function jsonIn(text) {
+  const m = String(text || "").match(/\{[\s\S]*\}/);
+  if (!m) throw Object.assign(new Error("réponse illisible"), { status: -1 });
+  try { return JSON.parse(m[0]); } catch (e) { throw Object.assign(new Error("réponse illisible"), { status: -1 }); }
+}
 
 /**
- * Saison suivante d'une série que TMDB dit « pas terminée » sans saison annoncée, d'après les
- * extraits de son article Wikipédia, gardée 7 jours → { status, detail, … } ; status vide si
- * Gemini n'a pas pu répondre. id → clé de cache (« tv-100088-s3 ») ; prompt → série, date, extraits.
+ * Saison suivante d'une série (pas encore commandée d'après TMDB, ou annoncée sans date), d'après
+ * une recherche Google et les extraits de son article Wikipédia, gardée 7 jours → { status, detail, … } ;
+ * status vide si Gemini n'a pas pu répondre. Recherche impossible (quota, modèle qui ne la permet pas) :
+ * Wikipédia seul, s'il y a des extraits. id → clé de cache (« tv-100088-s3 ») ;
+ * prompt → série, date, extraits ; hasNews → des extraits Wikipédia sont dans le prompt.
  */
-export async function aiRenewal(env, ctx, id, prompt) {
-  const ask = async (model) => {
-    const r = await geminiJSON(env, model, RENEWAL_PROMPT, prompt, RENEWAL_SCHEMA);
+export async function aiRenewal(env, ctx, id, prompt, hasNews = true) {
+  const tidy = (r) => {
     const detail = String(r.precision || "").replace(/[.\s]+$/, "").trim().slice(0, 90);
     if (BROKEN.test(detail)) throw Object.assign(new Error("texte abîmé"), { status: -1 });
     return { status: r.statut || "EN_ATTENTE", detail };
   };
-  const r = await cachedAsk(env, ctx, `https://cache.local/renewal/v2/${id}`, RENEWAL_CACHE_S, ask, { optional: true });
+  const ask = async (model) => {
+    try {
+      return tidy(jsonIn(await geminiText(env, model, RENEWAL_SEARCH_PROMPT, prompt, { search: true, timeout: 20000 })));
+    } catch (e) {
+      if (keyRefused(e) || !hasNews) throw e;
+      return tidy(await geminiJSON(env, model, RENEWAL_PROMPT, prompt, RENEWAL_SCHEMA));
+    }
+  };
+  const r = await cachedAsk(env, ctx, `https://cache.local/renewal/v3/${id}`, RENEWAL_CACHE_S, ask, { optional: true });
   return { ...r, ...(r.value || { status: "", detail: "" }) };
 }
 
