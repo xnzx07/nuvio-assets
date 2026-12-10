@@ -1,0 +1,57 @@
+/**
+ * /note/{type}/{id}.json?imdb=…&s=… : la note que l'affiche maison de ce lien écrit (IMDb, TMDB, ou la moyenne des
+ * notes cochées dans « Notes »), pour que Kalyo montre la même sur ses fiches. Mêmes réglages et même calcul que le
+ * dessin (lib/contenu.js, notesDuTitre), sans rien dessiner ; la note reste montrée même si l'affiche la cache (titre pas
+ * sorti, notes éteintes : la principale).
+ * Réponse : { note: 7.4, source: "moy" | "imdb" | "tmdb" | "rt"… } ou { note: null }.
+ */
+import { titleFacts } from "../lib/tmdb.js";
+import { lireNoteImdb } from "../lib/notes.js";
+import { notesPlus } from "../lib/notes-plus.js";
+import { noteMal } from "../lib/mal.js";
+import { notesDuTitre } from "../lib/contenu.js";
+import { lireReglages } from "../lib/lien-affiches.js";
+
+const CORS = { "Access-Control-Allow-Origin": "*" };
+const ATTENTE_NOTES_MS = 1500;
+const GARDE_MS = 6 * 3600 * 1000;
+const MAX = 3000;
+
+export function makeNote({ fetchImpl = fetch, env = process.env, horloge = Date.now } = {}) {
+  const memo = new Map();   // clé → { fin, corps }
+  const reponse = (corps, secondes) => new Response(JSON.stringify(corps), {
+    headers: { ...CORS, "Content-Type": "application/json", "Cache-Control": `public, max-age=${secondes}` },
+  });
+  return async function GET(request) {
+    const q = new URL(request.url).searchParams;
+    const type = q.get("type"), id = q.get("id") || "";
+    const imdb = /^tt\d{1,10}$/.test(q.get("imdb") || "") ? q.get("imdb") : "";
+    if (!["movie", "series"].includes(type) || !/^(tt\d{1,10}|tmdb:\d{1,10})$/.test(id)) {
+      return new Response(null, { status: 404, headers: { ...CORS, "Cache-Control": "public, max-age=3600" } });
+    }
+    const r = lireReglages(q);
+    const cle = `${type}/${id}/${imdb}/${JSON.stringify(r.note)}`;
+    const hit = memo.get(cle);
+    if (hit && hit.fin > horloge()) return reponse(hit.corps, 21600);
+    const facts = await titleFacts(env, { type, id, imdb }, fetchImpl, {});
+    if (!facts) return reponse({ note: null }, 3600);
+    const relais = new URL(request.url).origin;
+    const autres = r.note.rt || r.note.mc || r.note.lb;
+    const [{ note: imdbRating, manque }, plus, mal] = await Promise.all([
+      facts.imdbId ? lireNoteImdb(facts.imdbId, fetchImpl, ATTENTE_NOTES_MS) : { note: undefined, manque: false },
+      autres && facts.imdbId ? notesPlus(facts.imdbId, fetchImpl, relais, env.RELAIS_KEY, type).catch(() => null) : null,
+      r.note.mal ? noteMal(env, type, facts.tmdbId, fetchImpl).catch(() => null) : null,
+    ]);
+    const notes = mal ? { ...(plus || {}), mal } : plus;
+    const { n, autres: cote, moyenne } = notesDuTitre(facts, imdbRating, notes, r);
+    const choisie = moyenne || (n ? { s: n.source, n: Number(n.valeur.replace(",", ".")) } : cote[0]) || null;
+    const corps = choisie ? { note: choisie.n, source: choisie.s } : { note: null };
+    // Fichier IMDb pas encore lu (serveur qui démarre) : pas gardé, redemandé bientôt.
+    if (manque) return reponse(corps, 300);
+    memo.set(cle, { fin: horloge() + GARDE_MS, corps });
+    while (memo.size > MAX) memo.delete(memo.keys().next().value);
+    return reponse(corps, 21600);
+  };
+}
+
+export const GET = makeNote();

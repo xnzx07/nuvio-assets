@@ -86,6 +86,31 @@ const AUTRES_NOTES = {
 const SITES = ["rt", "mc", "lb", "mal"];
 
 /**
+ * Les notes d'un titre selon les réglages : la principale (`n`), les autres côte à côte (`autres`, { s, v, n } ramenées
+ * sur 10 dans `n`) et, réglage « La moyenne », la seule note à montrer (`moyenne`, même forme ; une seule note : elle-même).
+ * `visibles` faux : aucune. Le dessin (posterContent) et la note de Kalyo (api/note.js) passent par ici.
+ */
+export function notesDuTitre(facts, imdbRating, notes, r, visibles = true) {
+  const n = visibles && r.note.principale ? note(facts, imdbRating, r.note.source) : null;
+  const servent = visibles && (r.note.style !== "grand" || r.note.moyenne);
+  // IMDb et TMDB ensemble : l'autre en premier des autres notes (pas deux fois la même : sans note IMDb, la principale
+  // est déjà celle de TMDB).
+  const autre = servent && n && r.note.deux ? note(facts, n.source === "imdb" ? null : imdbRating, n.source === "imdb" ? "tmdb" : "imdb") : null;
+  const autres = [
+    ...(autre && autre.source !== n.source ? [{ s: autre.source, v: autre.valeur, n: Number(autre.valeur.replace(",", ".")) }] : []),
+    ...(servent && notes ? SITES.filter((k) => r.note[k] && notes[k]).map((k) => ({ s: k, ...AUTRES_NOTES[k](notes[k]) })) : []),
+  ];
+  // Moyenne : une seule note, celle de toutes les notes choisies qu'on a (ramenées sur 10) ; une seule : elle-même.
+  const valeurs = [...(n ? [Number(n.valeur.replace(",", "."))] : []), ...autres.map((x) => x.n)];
+  let moyenne = null;
+  if (r.note.moyenne && valeurs.length >= 2) {
+    const m = Math.round((valeurs.reduce((a, b) => a + b, 0) / valeurs.length) * 10) / 10;
+    moyenne = { v: virgule(m.toFixed(1)), s: "moy", n: m };
+  } else if (r.note.moyenne && !n && autres.length === 1) moyenne = { ...autres[0] };
+  return { n, autres, moyenne };
+}
+
+/**
  * Les saisons déjà sorties : datées d'aujourd'hui au plus tard, ou pas après celle du dernier épisode diffusé. TMDB liste
  * aussi les saisons seulement annoncées (One Piece : une saison 3 sans date). Sans la liste des saisons : le compte connu.
  */
@@ -227,30 +252,15 @@ export function posterContent(facts, { imdbRating, rank, quality, notes, saga, s
     const genres = r.genre.forme === "complet" ? GENRES_COMPLETS : SHORT_GENRES;
     if (r.genre.on && genres[facts.genreIds[0]]) line.genre = genres[facts.genreIds[0]];
     const notesVisibles = r.note.on && !(r.sortie.cacherNote && pasSorti);
-    const n = notesVisibles && r.note.principale ? note(facts, imdbRating, r.note.source) : null;
+    const { n, autres, moyenne } = notesDuTitre(facts, imdbRating, notes, r, notesVisibles);
     if (n) line.note = n.valeur;
     // La source n'est écrite que pour le badge (« IMDb 8,4 ») : les autres affiches gardent leur ETag.
     if (n && r.note.style === "badge") line.source = n.source;
     if (n && r.note.couleur !== "non") line.noteN = Number(n.valeur.replace(",", "."));
-    const servent = notesVisibles && (r.note.style !== "grand" || r.note.moyenne);
-    // IMDb et TMDB ensemble : l'autre en premier des autres notes (pas deux fois la même : sans note IMDb, la principale
-    // est déjà celle de TMDB).
-    const autre = servent && n && r.note.deux ? note(facts, n.source === "imdb" ? null : imdbRating, n.source === "imdb" ? "tmdb" : "imdb") : null;
-    const autres = [
-      ...(autre && autre.source !== n.source ? [{ s: autre.source, v: autre.valeur, n: Number(autre.valeur.replace(",", ".")) }] : []),
-      ...(servent && notes ? SITES.filter((k) => r.note[k] && notes[k]).map((k) => ({ s: k, ...AUTRES_NOTES[k](notes[k]) })) : []),
-    ];
-    // Moyenne : une seule note, celle de toutes les notes choisies qu'on a (ramenées sur 10) ; une seule : elle-même.
-    const valeurs = [...(n ? [Number(n.valeur.replace(",", "."))] : []), ...autres.map((x) => x.n)];
-    if (r.note.moyenne && valeurs.length >= 2) {
-      const m = Math.round((valeurs.reduce((a, b) => a + b, 0) / valeurs.length) * 10) / 10;
-      line.note = virgule(m.toFixed(1));
-      if (r.note.style === "badge") line.source = "moy";
-      if (r.note.couleur !== "non") line.noteN = m;
-    } else if (r.note.moyenne && !n && autres.length === 1) {
-      line.note = autres[0].v;
-      if (r.note.style === "badge") line.source = autres[0].s;
-      if (r.note.couleur !== "non") line.noteN = autres[0].n;
+    if (moyenne) {
+      line.note = moyenne.v;
+      if (r.note.style === "badge") line.source = moyenne.s;
+      if (r.note.couleur !== "non") line.noteN = moyenne.n;
     } else if (autres.length && r.note.style !== "grand") line.notes = autres;
     if (r.annee.on && facts.year) line.annee = facts.year;
     const pourCeType = r.duree.pour !== (facts.type === "series" ? "films" : "series");

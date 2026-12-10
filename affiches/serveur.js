@@ -6,6 +6,7 @@
  *   GET /{type}/{shape}/{id}.jpg?s=…               comme sur Vercel
  *   GET /affiche/{type}/{shape}/{id}?imdb=…&s=…     les aperçus des pages du site (comme /affiche/… de l'addon, sans lui)
  *   GET /qualite/… /tendances/… /notes/… /vf.json /anilist.json   les relais de l'addon, comme sur Vercel
+ *   GET /kalyo/note/{type}/{id}.json?imdb=…&s=…   la note que l'affiche de ce lien écrit, pour les fiches de Kalyo
  *   GET /guide/index.json  /guide/<id>.json         le guide TV public (XML-TV-Fr) pour la page TV de Kalyo (lib/guide-tv.js)
  *   GET /etat                                      le bilan du serveur
  *   GET /passage?tout=1                            (clé X-Relais-Cle) tout redessiner maintenant, après une nuit ratée
@@ -27,6 +28,7 @@ import { makeNotes } from "./api/notes.js";
 import { makeVf } from "./api/vf.js";
 import { makeQualite } from "./api/qualite.js";
 import { makeAnilist } from "./api/anilist.js";
+import { makeNote } from "./api/note.js";
 import { creerNotesDisque } from "./lib/notes-disque.js";
 import { oublierAvisDuJour } from "./lib/qualite.js";
 import { ADDON_URL } from "./lib/tendances.js";
@@ -81,7 +83,8 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
   const statiques = env.AFFICHES_STATIQUES || STATIQUES;
   const notesDisque = creerNotesDisque({ chemin: env.NOTES_DISQUE || join(homedir(), "notes-mdblist.json"), horloge });
   const relais = { tendances: makeTendances({ env: envService, fetchImpl }), notes: makeNotes({ env: envService, fetchImpl, garde: notesDisque }), vf: makeVf({ env: envService, fetchImpl }),
-    qualite: makeQualite({ env: envService, fetchImpl }), anilist: makeAnilist({ env: envService, fetchImpl }) };
+    qualite: makeQualite({ env: envService, fetchImpl }), anilist: makeAnilist({ env: envService, fetchImpl }),
+    note: makeNote({ env: envService, fetchImpl, horloge }) };
   const cf = env.CLOUDFLARE_API_TOKEN && env.D1_AFFICHES
     ? creerCloudflare({ jeton: env.CLOUDFLARE_API_TOKEN, compte: env.CLOUDFLARE_ACCOUNT_ID, base: env.D1_AFFICHES, worker: env.AFFICHES_WORKER || "affiches", fetchImpl, parServeur })
     : null;
@@ -235,6 +238,13 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
     const qa = /^\/qualite\/(movie|series)\/([^/]+)\.json$/.exec(p);
     if (qa) return relais.qualite(new Request(`${BASE}/api/qualite?type=${qa[1]}&video=${encodeURIComponent(decodeURIComponent(qa[2]))}${url.search ? "&" + url.search.slice(1) : ""}`, { headers: enTetes }));
     if (/^\/notes\/tt\d{1,10}\.json$/.test(p)) return relais.notes(new Request(`${BASE}/api/notes?imdb=${p.slice(7, -5)}${url.searchParams.get("type") === "series" ? "&type=series" : ""}`, { headers: enTetes }));
+    // La note de l'affiche maison d'un lien, pour les fiches de Kalyo (api/note.js) : CORS ouvert, lecture seule.
+    const nk = /^\/kalyo\/note\/(movie|series)\/(tt\d{1,10}|tmdb%3A\d{1,10}|tmdb:\d{1,10})\.json$/.exec(p);
+    if (nk) {
+      const q = new URLSearchParams(url.search);
+      q.set("type", nk[1]); q.set("id", decodeURIComponent(nk[2]));
+      return relais.note(new Request(`${BASE}/api/note?${q}`));
+    }
     if (p === "/vf.json") return relais.vf(new Request(`${BASE}/api/vf${url.search}`, { headers: enTetes }));
     if (p === "/anilist.json") return relais.anilist(new Request(`${BASE}/api/anilist${url.search}`, { headers: enTetes }));
     // Une nuit ratée : tout redessiner à la main, avec la clé ; la réponse part sans attendre la fin.
