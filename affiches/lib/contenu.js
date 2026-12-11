@@ -6,7 +6,7 @@
  */
 import { createHash } from "node:crypto";
 import { DEFAUT_REGLAGES, PALETTE } from "./lien-affiches.js";
-import { etatSortie, suiteSerie, libelleSuite, saisonAVenir, vffApresVo } from "./statut.js";
+import { etatSortie, suiteSerie, libelleSuite, saisonAVenir, vffApresVo, dispoChezSoi } from "./statut.js";
 import { douteStudio } from "./studios-vff.js";
 import { filmRecent, prochaineVff, vffEstimee } from "./qualite.js";
 import { jourParis } from "./jour.js";
@@ -196,6 +196,11 @@ export function vffEnAvance(facts, quality, today) {
   // Un film récent seulement (sorti il y a moins d'un an), comme la fiche de l'addon : Les Visiteurs en Amérique (2001)
   // était « VFF EN AVANCE » le 13 novembre 2026, pour un passage à la télévision française annoncé le 20.
   if (facts.originalLanguage === "fr" || facts.abonnementVf || !filmRecent(facts.releases, today)) return null;
+  // « En avance » seulement avant le jour où on l'attendait (la sortie numérique américaine), comme la fiche de l'addon
+  // (worker/index.js, noteDeSortie) : Comment braquer une banque, VFF arrivée le 8 décembre, jour prévu, n'était pas en avance.
+  const prevue = dispoChezSoi(facts.releases, facts.originalLanguage, facts.vod).date;
+  // Sans arrivée observée (vffDepuis), l'ancien comportement : en avance tant que la date française n'est pas passée.
+  if (/^\d{4}-\d{2}-\d{2}$/.test(quality.vffDepuis || "") && !(quality.vffDepuis < prevue)) return null;
   const le = prochaineVff(facts.releases || [], today);
   if (le) return { date: le, vers: false };
   const estimee = vffEstimee(facts.releases || [], today);

@@ -658,7 +658,7 @@ test("contenu_vff_en_avance", () => {
   const today = "2026-11-11";
   const sorties = (...l) => l.map(([pays, type, d]) => ({ iso_3166_1: pays, release_dates: [{ type, release_date: `${d}T00:00:00.000Z` }] }));
   const faits = { type: "movie", title: "Resident Evil", firstAir: null, poster: "/p.jpg", textlessPoster: "/t.jpg", logo: "/l.png", genreIds: [], originalLanguage: "en", year: "2026",
-    releases: sorties(["FR", 3, "2026-09-16"], ["US", 3, "2026-09-18"], ["US", 4, "2026-11-03"]) };
+    releases: sorties(["FR", 3, "2026-09-16"], ["US", 3, "2026-09-18"], ["US", 4, "2026-11-10"]) };
   const q = { uhd: true, extra: "DV", vf: true, vff: true, sources: 8, langue: "multi" };
   const c = posterContent(faits, { quality: q }, "poster", undefined, today);
   assert.equal(c.statut, "VFF EN AVANCE");
@@ -675,6 +675,10 @@ test("contenu_vff_en_avance", () => {
   assert.notEqual(posterContent(faits, { quality: q }, "poster", undefined, "2027-02-01").statut, "VFF EN AVANCE");
   assert.notEqual(posterContent({ ...faits, originalLanguage: "fr" }, { quality: q }, "poster", undefined, today).statut, "VFF EN AVANCE");
   assert.notEqual(posterContent({ ...faits, abonnementVf: true }, { quality: q }, "poster", undefined, today).statut, "VFF EN AVANCE");
+  // VFF arrivée le jour prévu (la sortie numérique américaine) ou après : pas « en avance » (Comment braquer une banque,
+  // prévue et arrivée le 8 décembre). Arrivée avant : en avance (Clayface).
+  assert.notEqual(posterContent(faits, { quality: { ...q, vffDepuis: "2026-11-10" } }, "poster", undefined, "2026-11-20").statut, "VFF EN AVANCE");
+  assert.equal(posterContent(faits, { quality: { ...q, vffDepuis: "2026-11-09" } }, "poster", undefined, "2026-11-20").statut, "VFF EN AVANCE");
   // Un vieux film qui a une date française à venir (un passage à la télévision) : rien. Les Visiteurs en Amérique (2001),
   // le 13 novembre 2026.
   const visiteurs = { ...faits, title: "Les Visiteurs en Amérique", year: "2001",
