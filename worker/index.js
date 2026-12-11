@@ -1309,7 +1309,13 @@ async function avisDuJour(env, cles, origine = "affiches", opts = {}) {
     // Le premier jour où cette VFF a été vue (vffVu), même au premier avis : la date d'une VFF en avance sur sa date
     // française, pour l'Agenda d'AppTV (releaseNote). Une VFF perdue puis revenue repart de ce jour-là.
     const vffVu = !a.vff ? null : (avant && avant.vff && avant.vffVu) || vffDepuis || parisToday();
-    return [cle, { avis: { ...a, l: AVIS_FORMAT, ...(vffDepuis ? { vffDepuis } : {}), ...(vffVu ? { vffVu } : {}), ...(a.vff && avant && avant.franche ? { franche: true } : {}) }, t: now, depuis: a.vf ? null : (v && v.avis && v.avis.vf === false && v.depuis) || now }];
+    // Le jour où les sources sont devenues regardables (vfDepuis : la VF lue ; torDepuis : une vraie sortie chez Torrentio,
+    // la VF d'un film français), seulement quand on l'a vu arriver : « Dispo depuis le … » dans l'Agenda, le même pour tous
+    // (l'avis est dans la base commune). Un film français « Déjà dispo » sans date n'entrait jamais dans l'Agenda.
+    const arrive = (ok, okAvant, garde) => (!ok ? null : (avant && garde) || (avant && !okAvant ? parisToday() : null));
+    const vfDepuis = arrive(a.vf, avant && avant.vf, avant && avant.vfDepuis);
+    const torDepuis = arrive(a.tor > 0, avant && avant.tor > 0, avant && avant.torDepuis);
+    return [cle, { avis: { ...a, l: AVIS_FORMAT, ...(vffDepuis ? { vffDepuis } : {}), ...(vfDepuis ? { vfDepuis } : {}), ...(torDepuis ? { torDepuis } : {}), ...(vffVu ? { vffVu } : {}), ...(a.vff && avant && avant.franche ? { franche: true } : {}) }, t: now, depuis: a.vf ? null : (v && v.avis && v.avis.vf === false && v.depuis) || now }];
   });
   await garderAvis(env, neufs);
   for (const [cle, d] of neufs) avis.set(cle, sansFormat(d.avis));
@@ -1798,6 +1804,10 @@ function noteDeSortie(releases, langue, today, etat = {}, vod = null) {
   // Les dates et les plateformes se trompent (Kraken, norvégien, en VF sur Paramount+) : seules les sources disent
   // « Pas encore en VF », et seulement une fois le fichier sorti. Vieux film (L'Étrange Noël de monsieur Jack, en VF
   // sur Disney+) : évidemment dispo, rien à dire.
+  // Les sources sont devenues regardables un jour qu'on a vu (vfDepuis ; torDepuis pour un film français) : ce jour-là,
+  // pour l'Agenda (Tombé du ciel, le 11 décembre 2026 : « Déjà dispo » sans date, absent de l'Agenda).
+  const vuLe = langue === "fr" ? etat.torDepuis || etat.vfDepuis : etat.vfDepuis;
+  if (!connuPasse && etat.vf && vuLe && vuLe <= today && vuLe >= addDays(today, -60) && filmRecent(releases, today)) return `Dispo depuis le ${shortDate(vuLe)}`;
   if (!connuPasse && etat.vf) return filmRecent(releases, today) ? "Déjà dispo" : "";
   // Le jour même, le fichier peut encore arriver : la date reste, l'Agenda d'AppTV garde le film à aujourd'hui.
   if (etat.vo && !etat.vf && !vers && date === today && langue !== "fr") return `Dispo le ${shortDate(date)} · VF pas encore confirmée`;
@@ -1899,7 +1909,7 @@ async function toMetas(env, ctx, results, kind, opts, today) {
       : sansVfConnus.has(ids[i]) ? "Sans VF"
       : opts.upcoming ? avecDispoChezSoi(cinemaNote(infos[i].releases, opts.region, date, today), chezSoi, today)
       : releaseNote(infos[i].releases, it.original_language, today,
-        lu ? { vf: lu.vf, vo: sansVf(lu), vfq: !!lu.vfqPossible, vffLe: lu.vffLe, vffVers: !!lu.vffVers, vff: !!(lu.vf && lu.vff && !infos[i].abonnementVf), vffDepuis: lu.vffDepuis, vffVu: lu.vffVu, incruste: !!(lu.vf && lu.incruste) } : { vf: infos[i].plateformeFr, surPlateforme: !!infos[i].plateformeVo }, infos[i].vod);
+        lu ? { vf: lu.vf, vo: sansVf(lu), vfq: !!lu.vfqPossible, vffLe: lu.vffLe, vffVers: !!lu.vffVers, vff: !!(lu.vf && lu.vff && !infos[i].abonnementVf), vffDepuis: lu.vffDepuis, vfDepuis: lu.vfDepuis, torDepuis: lu.torDepuis, vffVu: lu.vffVu, incruste: !!(lu.vf && lu.incruste) } : { vf: infos[i].plateformeFr, surPlateforme: !!infos[i].plateformeVo }, infos[i].vod);
     // Pas encore regardable : la date affichée par Nuvio (carrousel, « date de sortie
     // complète ») devient la date de dispo plutôt que la sortie en salle.
     const dispo = chezSoi.date;
@@ -3248,7 +3258,7 @@ async function meta(env, kind, id, cfg, today, ctx, opts = {}) {
     movie && besoinEstimation(releases) ? estimationsVod().then((table) => estimationDe(table, imdb)) : null,
   ]);
   // En VO seulement (comme pas sorti : seule la VF compte) : d'après les sources seulement (voir releaseNote).
-  const etat = lu ? { vf: lu.vf, vo: sansVf(lu), vfq: !!lu.vfqPossible, vffLe: lu.vffLe, vffVers: !!lu.vffVers, vff: !!(lu.vf && lu.vff && !abonnementVf(wp, d.original_language, d.keywords)), vffDepuis: lu.vffDepuis, vffVu: lu.vffVu, incruste: !!(lu.vf && lu.incruste) } : { vf: movie && vfSurPlateforme(wp, d.original_language, d.keywords), surPlateforme: plateformeFrance(wp) };
+  const etat = lu ? { vf: lu.vf, vo: sansVf(lu), vfq: !!lu.vfqPossible, vffLe: lu.vffLe, vffVers: !!lu.vffVers, vff: !!(lu.vf && lu.vff && !abonnementVf(wp, d.original_language, d.keywords)), vffDepuis: lu.vffDepuis, vfDepuis: lu.vfDepuis, torDepuis: lu.torDepuis, vffVu: lu.vffVu, incruste: !!(lu.vf && lu.incruste) } : { vf: movie && vfSurPlateforme(wp, d.original_language, d.keywords), surPlateforme: plateformeFrance(wp) };
   const note = (await sansVfListe()).has(imdb) ? "Sans VF"
     : movie ? releaseNote(releases, d.original_language, today, etat, vod) : await noteSerie(env, d, imdb, wp, today);
   // La même date que l'affiche et les rangées : la sortie numérique américaine (dispoChezSoi), ou son estimation.

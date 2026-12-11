@@ -35,3 +35,17 @@ test("VFF jamais vue arriver : « en avance » seulement tant que la sortie amé
   assert.equal(releaseNote(sorties("2026-12-08"), "en", "2026-12-07", vffLe()), "Déjà dispo en VFF · en avance");
   assert.equal(releaseNote(sorties("2026-12-08"), "en", "2026-12-08", vffLe()), "Déjà dispo en VFF");
 });
+
+// Un film dont les sources sont regardables avant sa date : le jour où on l'a vu arriver entre dans l'Agenda, le même
+// pour tous (Tombé du ciel, le 11 décembre 2026 : « Déjà dispo » sans date, absent de l'Agenda).
+const sortieFutureFr = [{ iso_3166_1: "FR", release_dates: [{ type: 3, release_date: "2026-12-15" }] }];
+test("film français regardable avant sa date, vu arriver : « Dispo depuis le » ce jour-là", () => {
+  assert.equal(releaseNote(sortieFutureFr, "fr", "2026-12-11", { vf: true, torDepuis: "2026-12-10" }), "Dispo depuis le 10 déc.");
+});
+test("jamais vu arriver : « Déjà dispo » sans date, comme avant", () => {
+  assert.equal(releaseNote(sortieFutureFr, "fr", "2026-12-11", { vf: true }), "Déjà dispo");
+});
+test("film étranger : seule la VF lue compte, pas Torrentio", () => {
+  assert.equal(releaseNote(sortieFutureFr, "en", "2026-12-11", { vf: true, torDepuis: "2026-12-10" }), "Déjà dispo");
+  assert.equal(releaseNote(sortieFutureFr, "en", "2026-12-11", { vf: true, vfDepuis: "2026-12-10" }), "Dispo depuis le 10 déc.");
+});
