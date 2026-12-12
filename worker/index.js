@@ -1281,7 +1281,7 @@ async function avisDuJour(env, cles, origine = "affiches", opts = {}) {
   const aLire = [...aRelire, ...jamaisLus].slice(0, SF_MAX);
   // La part gardée ne vaut que pour les rangées, fiches et affiches : ni la photo du jour (sa propre part), ni la tournée
   // de nuit (son propre plafond, et elle relit des avis « VF »).
-  const garde = origine === "photo" || opts.relire || opts.forcer ? 0 : GARDE_RELECTURES;
+  const garde = origine === "photo" || opts.relire || opts.forcer || opts.sansSf ? 0 : GARDE_RELECTURES;
   const prise = async (source, liste) => {
     const rel = liste.filter(dejaNon), neufsLus = liste.filter((c) => !dejaNon(c));
     const a = await reserver(env, source, rel.length, origine);
@@ -1293,7 +1293,7 @@ async function avisDuJour(env, cles, origine = "affiches", opts = {}) {
   const lus = new Map();
   const choisisLumio = env.LUMIO_URL ? await prise(opts.budget || "lumio", aLire) : [];
   if (choisisLumio.length) (await lireVfLumio(env, choisisLumio)).forEach((v, k) => lus.set(k, v));
-  const reste = opts.relire ? [] : aLire.filter((c) => !lus.has(c)).slice(0, Math.max(0, SF_MAX - choisisLumio.length));
+  const reste = opts.relire || opts.sansSf ? [] : aLire.filter((c) => !lus.has(c)).slice(0, Math.max(0, SF_MAX - choisisLumio.length));
   const choisisSf = reste.length && env.STREAMFUSION_URL ? await prise("sf", reste) : [];
   if (choisisSf.length) (await lireVfStreamFusion(env, choisisSf)).forEach((v, k) => lus.set(k, v));
   const nSf = choisisSf.length;
@@ -1429,7 +1429,9 @@ const reservePhotoTenue = () => Number(HEURE_PARIS.format(new Date(Date.now())))
 // des plafonds des rangées et des affiches.
 // vfq : les tournées des films « VFQ possible » (tourneeVfq, la nuit et toutes les 3 h le jour), à part elles aussi.
 const PLAFONDS = { sf: ["SF_PLAFOND", 300, "", 0.4], lumio: ["LUMIO_PLAFOND", 50, "lumio:", 0.6], sansvf: ["SANSVF_PLAFOND", 15, "sansvf:", 0],
-  vfq: ["VFQ_PLAFOND", 40, "vfq:", 0], veille: ["VEILLE_PLAFOND", 80, "veille:", 0] };
+  vfq: ["VFQ_PLAFOND", 40, "vfq:", 0], veille: ["VEILLE_PLAFOND", 80, "veille:", 0],
+  // episodes : le prochain épisode d'une série qui sort dans les 3 jours (fiche), voir episodeEnAvance.
+  episodes: ["EPISODES_PLAFOND", 12, "episodes:", 0] };
 const plafondsAtteints = new Set();
 const plafondCache = (cle) => new Request(`https://avis.cache/plafond/${cle}`);
 const GARDE_RELECTURES = 0.25;   // part de chaque plafond du jour gardée aux titres déjà vus sans VF (avisDuJour)
@@ -3402,6 +3404,17 @@ async function meta(env, kind, id, cfg, today, ctx, opts = {}) {
         if (v.season > 0 && fillers.has(++k)) v.title = v.name = `${v.title} (remplissage)`;
       }
     }
+    // Un épisode qui sort dans les 3 jours mais déjà en VFF chez soi : sorti (TMDB date la diffusion américaine).
+    if (imdb && short === "fr") {
+      const vite = await episodeEnAvance(videos, imdb, today, async (cle) => {
+        const job = avisDuJour(env, [cle], "episodes", { budget: "episodes", sansSf: true });
+        if (ctx && ctx.waitUntil) ctx.waitUntil(job.catch(() => {}));
+        const r = await Promise.race([job, new Promise((res) => setTimeout(() => res(null), EPISODE_ATTENTE_MS))]);
+        if (!r) m._partial = true;
+        return r && r.avis.get(cle);
+      }).catch(() => null);
+      if (vite === null) m._partial = true;
+    }
     extras.push(seriesTime(videos, d));
     m.videos = videos.map(({ _minutes, _aired, _note, ...v }) => v);
     // Cinemeta en panne : saisons de TMDB pour cette fois, la fiche n'est pas gardée.
@@ -3430,6 +3443,32 @@ async function meta(env, kind, id, cfg, today, ctx, opts = {}) {
   }
   m.trailers = premiereOfficielle(m.trailers);
   return m;
+}
+
+const EPISODE_ATTENTE_MS = 4000, EPISODE_FENETRE_JOURS = 3;
+/**
+ * TMDB date un épisode au jour de sa diffusion américaine ; chez soi la VFF arrive parfois avant (Dexter : Résurrection
+ * S2É7, « Sort demain » alors que 10 sources VFF 4K étaient là). Le prochain épisode pas encore sorti, s'il sort dans les
+ * 3 jours : une seule lecture, chez Lumio seulement et dans son propre plafond (EPISODES_PLAFOND, 12 par jour, jamais
+ * StreamFusion), l'avis gardé comme les autres (3 h tant qu'il dit non). Une VFF prouvée (vff) : l'épisode est sorti, au
+ * jour où on l'a vu arriver (vffDepuis), sinon aujourd'hui. Sans elle, la date de TMDB reste.
+ * videos : celles de la fiche, triées (modifiées sur place). lire(clé) → l'avis, ou undefined. Rend l'épisode avancé
+ * ({ season, episode, released }), undefined si rien, null en cas d'attente dépassée (avis pas encore là).
+ */
+export async function episodeEnAvance(videos, imdb, today, lire) {
+  if (!/^tt\d{1,10}$/.test(imdb || "")) return undefined;
+  const limite = addDays(today, EPISODE_FENETRE_JOURS);
+  const prochain = videos.find((v) => v.season > 0 && v.released && !v._aired);
+  if (!prochain) return undefined;
+  const jour = prochain.released.slice(0, 10);
+  if (jour <= today || jour > limite) return undefined;
+  const a = await lire(`series/${imdb}:${prochain.season}:${prochain.episode}`);
+  if (a === null) return null;
+  if (!a || !a.vf || !a.vff) return undefined;
+  const depuis = [a.vffDepuis, a.vffVu].find((j) => typeof j === "string" && j <= today) || today;
+  prochain.released = `${depuis}T00:00:00.000Z`;
+  prochain._aired = true;
+  return { season: prochain.season, episode: prochain.episode, released: prochain.released };
 }
 
 // Attente maximale des lignes écrites par l'IA (rappel, « pour qui », saison commandée) à la première
