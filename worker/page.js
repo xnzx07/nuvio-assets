@@ -133,7 +133,7 @@ hoteRefresh();
 
 
 export function configurePage({ origin, cfg, rows, discover, providers, collections, defaults, regions, genres, languages, sorts, seasons, ages = [], maxCustom, season, copy = false, fixed = "", fixedOk = false, apercus = origin }) {
-  const plain = (c) => ({ n: c.n, r: c.r, p: c.p, d: c.d, c: c.c, o: c.o, x: c.x, g: c.g, e: c.e, m: c.m, a: c.a, f: c.f, h: c.h, t: c.t, to: c.to || {}, ac: c.ac || [], u: c.u, ca: c.ca, sv: c.sv, sg: c.sg, k: c.k, al: c.al, pf: c.pf || [] });
+  const plain = (c) => ({ n: c.n, r: c.r, p: c.p, d: c.d, c: c.c, o: c.o, x: c.x, g: c.g, e: c.e, m: c.m, a: c.a, f: c.f, h: c.h, t: c.t, to: c.to || {}, ac: c.ac || [], u: c.u, ca: c.ca, sv: c.sv, sg: c.sg, k: c.k, mk: c.mk || "", al: c.al, pf: c.pf || [] });
   const data = {
     origin, maxCustom, fixed, fixedOk,
     cfg: plain(cfg),
@@ -206,6 +206,22 @@ ${PROFILS_HTML}
         <p class="sub">Mets à l'affiche celles que tu veux, range-les avec les flèches, et renomme-les avec le crayon. Tu peux aussi créer tes propres rangées.</p>
         <ol class="reel" id="rows"></ol>
         <button type="button" class="add-row" id="add-row">+ Créer une rangée sur mesure</button>
+        <button type="button" class="add-row" id="add-liste">+ Ajouter une liste MDBList</button>
+        <div class="builder" id="liste" role="region" aria-labelledby="l-title" hidden>
+          <h3 id="l-title">Ta liste MDBList</h3>
+          <label class="field"><span>Nom de la rangée</span><input type="text" class="plain" id="l-name" maxlength="40" enterkeyhint="done" placeholder="ex. À voir ensemble"></label>
+          <div class="field"><span>Le lien d'une liste publique</span>
+            <div class="ligne"><input type="text" class="plain" id="l-lien" inputmode="url" autocomplete="off" spellcheck="false" enterkeyhint="go" placeholder="https://mdblist.com/lists/pseudo/nom" aria-label="Lien de la liste MDBList"><button type="button" class="mini ok" id="l-lire">Lire</button></div>
+          </div>
+          <div class="field"><span>Ou tes listes, privées comprises</span>
+            <div class="ligne"><input type="text" class="plain masque" id="l-cle" autocomplete="off" data-1p-ignore data-lpignore="true" spellcheck="false" enterkeyhint="go" placeholder="Ta clé API MDBList" aria-label="Ta clé API MDBList"><button type="button" class="mini ok" id="l-mes">Voir mes listes</button></div>
+            <small>La clé est sur mdblist.com, dans Preferences → API. Elle reste dans ton lien d'addon : avec un lien fixe, elle y est chiffrée.</small>
+            <div class="chips" id="l-listes"></div>
+          </div>
+          <div class="field"><span>Quoi</span><div class="seg" id="l-type" role="group" aria-label="Type"></div></div>
+          <p class="summary" id="l-summary" aria-live="polite"></p>
+          <div class="b-actions"><button type="button" class="mini ok" id="l-save">Ajouter à l'affiche</button><button type="button" class="mini" id="l-cancel">Annuler</button></div>
+        </div>
         <div class="builder" id="builder" hidden>
           <h3 id="b-title">Nouvelle rangée</h3>
           <label class="field"><span>Nom de la rangée</span><input type="text" class="plain" id="b-name" maxlength="40" enterkeyhint="done" placeholder="ex. K-dramas à pleurer"></label>
@@ -743,7 +759,11 @@ aside.long .stage:not(.big) { position: sticky; top: var(--stage-top, 18px); }
 #ai-key-hint { color: var(--dim); min-height: 1.2em; }
 #ai-key-hint.alerte { color: #ffe1d8; min-height: 0; }
 /* Clé masquée sans champ « mot de passe » (Chrome proposerait de l'enregistrer). */
-#ai-key.masque { -webkit-text-security: disc; text-security: disc; }
+#ai-key.masque, #l-cle.masque { -webkit-text-security: disc; text-security: disc; }
+#liste .ligne { display: flex; gap: 8px; }
+#liste .ligne input { flex: 1; min-width: 0; }
+#liste small { color: var(--dim); }
+#liste .chips:empty { display: none; }
 /* Espace hébergeur (copies auto-hébergées seulement). */
 .hote-box { display: grid; gap: 12px; }
 .hote-ligne { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
@@ -1222,6 +1242,7 @@ function compact(st) {
     const r = {};
     if (x.n) r.n = x.n; if (x.t) r.t = x.t; if (x.g.length) r.g = x.g; if (x.w.length) r.w = x.w;
     if (x.l) r.l = x.l; if (x.y[0] || x.y[1]) r.y = x.y; if (x.v) r.v = x.v; if (x.s) r.s = x.s;
+    if (x.md) r.md = x.md;
     return r;
   });
   if (st.g !== df.g) o.g = st.g;
@@ -1235,6 +1256,7 @@ function compact(st) {
   if (st.sv) o.sv = 1;
   if (st.sg) o.sg = 1;
   if (st.k) o.k = st.k;
+  if (st.mk && st.x.some(x => x.md)) o.mk = st.mk;   // clé MDBList : seulement avec une rangée de liste
   if (st.al) o.al = st.al;
   // Profils (lien principal) : jamais dans une adresse montrée ou partagée (vu, sansCle, shared les retirent).
   if (st.pf && st.pf.length) o.pf = st.pf;
@@ -1359,7 +1381,7 @@ function renderRows(flashId) {
     const [type, ...reste] = rep.cle.split(":"), rid = reste.join(":");
     rendFocus(ol, rep, { cle: (type === "monter" ? "descendre" : type === "descendre" ? "monter" : "outil") + ":" + rid });
   } else rendFocus(ol, rep);
-  $("add-row").disabled = state.x.length >= D.maxCustom;
+  $("add-row").disabled = $("add-liste").disabled = state.x.length >= D.maxCustom;
   if (flashId) setTimeout(() => document.querySelectorAll(".frame.flash").forEach(f => f.classList.remove("flash")), 180);
 }
 let justOn = null; // rangée qu'on vient de mettre à l'affiche (balayée par le projecteur)
@@ -1373,6 +1395,7 @@ function setRow(id, on) {
 let draft = null, editing = -1;
 const blank = () => ({ n: "", t: 0, g: [], w: [], l: "", y: [0, 0], v: 0, s: 0 });
 function describe(x) {
+  if (x.md) return "Liste MDBList " + nomListe(x.md) + " · " + ["les films", "les séries", "films et séries"][x.t];
   const kind = ["Films", "Séries", "Films et séries"][x.t];
   const lang = x.l ? " · " + (D.languages.find(l => l[0] === x.l) || ["", ""])[1].toLowerCase() : "";
   const g = x.g.length ? " · " + x.g.map(i => D.genres[i][0]).join(" ou ") : "";
@@ -1382,6 +1405,8 @@ function describe(x) {
   return kind + lang + g + w + y + v + " · " + D.sorts[x.s].toLowerCase();
 }
 function openBuilder(i) {
+  if (i >= 0 && state.x[i].md) return openListe(i);
+  $("liste").hidden = true;
   editing = i; draft = i >= 0 ? clone(state.x[i]) : blank();
   $("b-title").textContent = i >= 0 ? "Modifier la rangée" : "Nouvelle rangée";
   $("b-save").textContent = i >= 0 ? "Enregistrer" : "Ajouter à l'affiche";
@@ -1425,6 +1450,82 @@ function deleteCustom(i) {
 }
 const delBtn = el("button", { type: "button", class: "mini del", text: "Supprimer cette rangée", onclick: () => { if (editing >= 0) { deleteCustom(editing); $("builder").hidden = true; renderRows(); update(); } } });
 $("b-cancel").after(delBtn);
+
+// ---------- rangée d'une liste MDBList (voir mdblist.js) ----------
+let listeDraft = null, listeEdit = -1, listeNoms = {};
+const nomListe = (md) => listeNoms[md] || (md === "watchlist" ? "(ta liste de suivi)" : md.indexOf("id:") === 0 ? "(à toi)" : md);
+function dessineListe(message) {
+  seg($("l-type"), ["Films", "Séries", "Les deux"], listeDraft.t, (i) => { listeDraft.t = i; dessineListe(); });
+  $("l-summary").textContent = message || (listeDraft.md ? (listeDraft.n || "Ta rangée") + " → " + describe(listeDraft) : "Colle un lien de liste, ou choisis une des tiennes.");
+  $("l-save").disabled = !listeDraft.md;
+  Array.from($("l-listes").children).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.md === listeDraft.md)));
+}
+function openListe(i) {
+  listeEdit = i; listeDraft = i >= 0 ? clone(state.x[i]) : Object.assign(blank(), { t: 2 });
+  $("builder").hidden = true;
+  $("l-title").textContent = i >= 0 ? "Modifier la liste" : "Ta liste MDBList";
+  $("l-save").textContent = i >= 0 ? "Enregistrer" : "Ajouter à l'affiche";
+  $("l-name").value = listeDraft.n; $("l-lien").value = ""; $("l-cle").value = state.mk || ""; $("l-listes").textContent = "";
+  delListe.hidden = i < 0;
+  $("liste").hidden = false; dessineListe();
+  $("liste").scrollIntoView({ behavior: glisse(), block: tactile ? "start" : "center" }); if (!tactile) $("l-name").focus({ preventScroll: true });
+}
+async function demandeMdblist(corps) {
+  const r = await fetch(D.origin + "/mdblist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corps) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || "MDBList ne répond pas : réessaie dans un instant.");
+  return j;
+}
+async function lireListeCollee() {
+  const lien = $("l-lien").value.trim();
+  if (!lien) { $("l-lien").focus(); return; }
+  dessineListe("Lecture de la liste…");
+  try {
+    const j = await demandeMdblist({ liste: lien, cle: state.mk || "" });
+    listeDraft.md = j.md;
+    dessineListe("Liste lue ✓ " + j.films + " film(s), " + j.series + " série(s).");
+  } catch (e) { listeDraft.md = undefined; dessineListe(e.message); }
+}
+async function voirMesListes() {
+  if (!state.mk) { $("l-cle").focus(); dessineListe("Colle d'abord ta clé API MDBList."); return; }
+  $("l-listes").textContent = ""; dessineListe("Lecture de tes listes…");
+  try {
+    const j = await demandeMdblist({ cle: state.mk });
+    j.listes.forEach((l) => {
+      listeNoms[l.md] = "« " + l.nom + " »";
+      $("l-listes").append(el("button", { type: "button", class: "mini", "data-md": l.md, text: l.nom + (l.nb ? " (" + l.nb + ")" : ""), onclick: () => {
+        listeDraft.md = l.md;
+        if (!$("l-name").value.trim() && l.md !== "watchlist") $("l-name").value = listeDraft.n = l.nom;
+        dessineListe();
+      } }));
+    });
+    dessineListe();
+  } catch (e) { dessineListe(e.message); }
+}
+// Clé gardée sur cet appareil, comme la clé Gemini : l'adresse de la page ne la porte pas.
+const CLE_MDBLIST = "cle-mdblist";
+function cleMdblistLue() { try { return localStorage.getItem(CLE_MDBLIST) || ""; } catch (e) { return ""; } }
+$("l-cle").addEventListener("input", () => {
+  state.mk = $("l-cle").value.trim();
+  try { if (state.mk) localStorage.setItem(CLE_MDBLIST, state.mk); else localStorage.removeItem(CLE_MDBLIST); } catch (e) {}
+  update();
+});
+$("l-name").addEventListener("input", () => { listeDraft.n = $("l-name").value.trim(); dessineListe(); });
+$("l-lire").addEventListener("click", lireListeCollee);
+$("l-mes").addEventListener("click", voirMesListes);
+$("l-lien").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); lireListeCollee(); } });
+$("l-cle").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); voirMesListes(); } });
+$("add-liste").addEventListener("click", () => openListe(-1));
+$("l-cancel").addEventListener("click", () => { $("liste").hidden = true; });
+$("l-save").addEventListener("click", () => {
+  if (!listeDraft.md) return;
+  let i = listeEdit;
+  if (i >= 0) state.x[i] = listeDraft;
+  else { state.x.push(listeDraft); i = state.x.length - 1; order.push("perso-" + i); setRow("perso-" + i, true); }
+  $("liste").hidden = true; renderRows("perso-" + i); update();
+});
+const delListe = el("button", { type: "button", class: "mini del", text: "Supprimer cette rangée", onclick: () => { if (listeEdit >= 0) { deleteCustom(listeEdit); $("liste").hidden = true; renderRows(); update(); } } });
+$("l-cancel").after(delListe);
 
 // ---------- aperçu : l'écran Nuvio commun (nuvio.js), nourri par le lien en cours ----------
 // Il lit exactement ce que Nuvio recevra : le manifest.json et le collections.json de ce lien, dans leur ordre
@@ -2272,9 +2373,9 @@ function update() {
   // La clé Gemini reste hors de la barre d'adresse (historique, capture d'écran, lien recopié) : rechargée,
   // la page la reprend sur cet appareil (cleGarde). Dans le guide (cadre, adresse invisible), la page garde
   // la clé : le guide relit cette adresse pour le lien d'addon à installer.
-  const sansCle = compact({ ...state, k: "", pf: [] });
+  const sansCle = compact({ ...state, k: "", mk: "", pf: [] });
   pageUrl = garde ? configureUrl : D.origin + (Object.keys(sansCle).length ? "/" + enc(sansCle) : "") + "/configure";
-  const shared = compact({ ...state, k: "", al: "", pf: [] });
+  const shared = compact({ ...state, k: "", mk: "", al: "", pf: [] });
   shareUrl = D.origin + (Object.keys(shared).length ? "/" + enc(shared) : "") + "/configure";
   const affichee = document.documentElement.classList.contains("dans-guide") ? configureUrl : pageUrl;
   try { if (location.protocol.startsWith("http") && location.href !== affichee) history.replaceState(null, "", affichee); } catch (e) {}
@@ -2620,7 +2721,7 @@ function proposeAnnuler(texte, avant, ordreAvant, retour) {
 }
 $("reset").addEventListener("click", () => {
   const avant = clone(state), ordreAvant = [...order];
-  Object.assign(state, clone(D.defaults), { k: state.k, al: state.al, pf: state.pf });
+  Object.assign(state, clone(D.defaults), { k: state.k, mk: state.mk, al: state.al, pf: state.pf });
   $("builder").hidden = true; renderAll();
   proposeAnnuler("Programmation d'origine remise.", avant, ordreAvant);
 });
@@ -2782,10 +2883,11 @@ function lireSecrets() {
       if (!r.ok) throw new Error(j.error || "");
       recuNote(j);
       // Ce que le site a enregistré : les réglages du début de la page, avec la clé et le jeton.
-      const depart = compact({ ...(etatDepart || state), k: j.k || "", al: j.al || "", pf: j.pf || [] });
+      const depart = compact({ ...(etatDepart || state), k: j.k || "", mk: j.mk || "", al: j.al || "", pf: j.pf || [] });
       segDepart = dernierEnvoye = Object.keys(depart).length ? enc(depart) : "";
       // Tapés pendant la lecture : on garde ceux de l'utilisateur.
       if (!state.k) state.k = j.k || "";
+      if (!state.mk) state.mk = j.mk || "";
       if (!state.al) state.al = j.al || "";
       if (!(state.pf && state.pf.length)) state.pf = j.pf || [];
       if (state.k) cleGarde(state.k);
@@ -2985,6 +3087,7 @@ if (matchMedia("(hover: hover) and (pointer: fine)").matches && !matchMedia("(pr
 // cet appareil ; une adresse sans clé (page rechargée, lien « Salle 2 ») la reprend. Pas sur un lien fixe :
 // ses réglages sont gardés par le site, y glisser la clé les changerait sans qu'on l'ait demandé.
 if (!fixe) { if (state.k) cleGarde(state.k); else state.k = cleLue(); }
+if (!fixe && !state.mk) state.mk = cleMdblistLue();
 renderAll();
 // Lien fixe : un réglage de cet onglet n'était pas encore arrivé quand la page a été redemandée. On le
 // renvoie, puis on recharge une fois pour l'afficher (une seule : si le serveur le lit autrement, on s'arrête).

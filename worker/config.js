@@ -10,6 +10,8 @@
  * les adresses déjà données. On n'ajoute donc des éléments qu'EN FIN de liste.
  */
 
+import { refListe, cleMdblist } from "./mdblist.js";
+
 /** Plateformes proposées (identifiants TMDB des fournisseurs). */
 export const PROVIDERS = [
   { id: "8", name: "Netflix", folder: "netflix" },
@@ -154,6 +156,7 @@ export function defaults(rows, discover) {
     sg: false,        // tuiles fixes : pas de GIF quand on s'arrête dessus
     ac: [],           // place des collections sur l'accueil : [{ id, n: rangées avant elle }] (les autres après les rangées)
     k: "",            // clé Gemini personnelle (IA avec le quota de l'utilisateur)
+    mk: "",           // clé MDBList personnelle (ses listes privées en rangées, voir mdblist.js)
     al: "",           // jeton d'alerte : lien de l'hébergeur d'une copie (rangée « Mise à jour »)
     pf: [],           // profils (lien fixe principal seulement) : [{ i: lien fixe, m: sa clé de modification }]
   };
@@ -197,6 +200,7 @@ function cleanCustom(x) {
     y: [y[0] || 0, y[1] || 0],                             // années de … à …
     v: Math.min(9.5, Math.max(0, Number(x.v) || 0)),       // note minimale
     s: [0, 1, 2, 3].includes(x.s) ? x.s : 0,               // tri
+    ...(refListe(x.md) ? { md: x.md } : {}),               // liste MDBList (les critères ci-dessus sont alors sans effet)
   };
 }
 
@@ -237,6 +241,7 @@ function oldTiles(t, to) {
  *   ac place des collections sur l'accueil : [[position de la collection, rangées avant elle], …] dans l'ordre voulu ;
  *      les autres viennent après toutes les rangées (Plateformes, épinglée, reste en tête)
  *   k clé Gemini personnelle (l'IA tourne avec le quota de l'utilisateur ; hors clé de cache)
+ *   mk clé MDBList personnelle (secrète comme k) ; x[i].md : la rangée est une liste MDBList (voir mdblist.js)
  *   al jeton d'alerte de l'hébergeur d'une copie (voir hote.js ; hors clé de cache)
  *   pf profils du lien principal : [{ i: lien fixe, m: clé de modification }] (les autres membres de la famille, un
  *      lien chacun) ; secret comme k et al : jamais dans la page d'un lien fixe, relu avec sa clé (voir fixe.js)
@@ -309,6 +314,7 @@ export function decodeConfig(segment, rows, discover) {
     sv: raw.sv === 1 || raw.sv === true,
     sg: raw.sg === 1 || raw.sg === true,
     k: geminiKeyOf(raw.k),
+    mk: cleMdblist(raw.mk),
     al: typeof raw.al === "string" && /^[a-f0-9]{24}$/.test(raw.al) ? raw.al : "",
     pf: profilsOf(raw.pf),
     custom: true,
@@ -320,7 +326,9 @@ export const langOf = (cfg) => (REGIONS.find((r) => r.id === cfg.g) || REGIONS[0
 
 /** Les réglages qui changent le CONTENU des listes (pour la clé de cache). L'ordre des plateformes ne change que
  * celui des tuiles de Plateformes : il ne compte pas (pas de cache en double, quotas). */
-export const contentKey = (cfg) => JSON.stringify([[...cfg.p].sort(), cfg.g, cfg.e, cfg.m, cfg.a, cfg.f, cfg.h, cfg.x, cfg.u]);
+// La clé MDBList ne compte qu'avec une rangée de liste (une liste privée ne doit pas être resservie à qui n'a pas la clé).
+export const contentKey = (cfg) => JSON.stringify([[...cfg.p].sort(), cfg.g, cfg.e, cfg.m, cfg.a, cfg.f, cfg.h, cfg.x, cfg.u,
+  ...(cfg.mk && cfg.x.some((x) => x.md) ? [cfg.mk] : [])]);
 
 /** Des filtres globaux sont-ils actifs ? */
 export const hasGlobalFilters = (cfg) => cfg.e.length > 0 || cfg.m > 0 || cfg.a > 0 || cfg.f;

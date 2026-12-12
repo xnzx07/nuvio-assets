@@ -93,11 +93,13 @@ export const SOIREE_JS = `// ---------- Soirée à deux : les rangées du billet
   function propre(x) {
     if (!x || typeof x !== "object") return null;
     const liste = (v, n) => Array.isArray(v) ? [...new Set(v)].filter((i) => entier(i, n)).sort((a, b) => a - b) : [];
+    // Liste MDBList d'un ami : reprise seulement si elle se désigne par « pseudo/nom » (sans sa clé).
+    if (x.md && (typeof x.md !== "string" || x.md.indexOf("/") < 0)) return null;
     const y = Array.isArray(x.y) ? x.y.map((v) => Number.isInteger(v) && v >= 1900 && v <= 2100 ? v : 0) : [];
     return { n: typeof x.n === "string" ? x.n.replace(/[\\u0000-\\u001f<>]/g, "").trim().slice(0, 40) : "",
       t: [0, 1, 2].includes(x.t) ? x.t : 0, g: liste(x.g, D.genres.length), w: liste(x.w, D.providers.length),
       l: D.languages.some((l) => l[0] === x.l) ? x.l : "", y: [y[0] || 0, y[1] || 0],
-      v: Math.min(9.5, Math.max(0, Number(x.v) || 0)), s: [0, 1, 2, 3].includes(x.s) ? x.s : 0 };
+      v: Math.min(9.5, Math.max(0, Number(x.v) || 0)), s: [0, 1, 2, 3].includes(x.s) ? x.s : 0, ...(x.md ? { md: x.md } : {}) };
   }
   const memeRangee = (a, b) => JSON.stringify({ ...a, n: "" }) === JSON.stringify({ ...b, n: "" }) && a.n === b.n;
 

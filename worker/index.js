@@ -29,6 +29,7 @@
  *   /etat, /etat.json           la salle des machines : l'état du site (TMDB, addon, recherche, affiches…)
  */
 import DEFS from "../catalogs.json";
+import { lireListe, routeMdblist, ErreurMdblist } from "./mdblist.js";
 import {
   PROVIDERS, COLLECTIONS, REGIONS, GENRES, LANGUAGES, SORTS, SEASON_KEYS, MAX_CUSTOM,
   decodeConfig, defaults, langOf, contentKey, hasGlobalFilters, AGES_FAMILLE, classifsFamille, genresMasques,
@@ -71,7 +72,7 @@ import { routeCpu } from "./cpu.js";
 import { routeReserve, nettoyerReserve } from "./reserve.js";
 import { looksDescriptive, aiTitles, aiMiss, resolveTitles, aiRecap, aiProfile, aiProfiles, aiRenewal, aiEnv, AI_WAIT_MS } from "./ai.js";
 
-const VERSION = "5.70.4";
+const VERSION = "5.71.0";
 // Format des réponses gardées dans le cache Cloudflare (pages de rangées, fiches) : à augmenter seulement quand
 // ce qu'elles contiennent change (champ ajouté, règle d'affichage…). Avec VERSION dans les clés, chaque mise à jour
 // vidait tous les caches d'un coup : pic d'appels TMDB et Gemini. Les réponses de Gemini ont leurs propres clés (ai.js).
@@ -201,6 +202,8 @@ function withProviders(def, providers) {
 
 /** Une rangée sur mesure → définition TMDB « discover ». */
 function customDef(x, i) {
+  // Une liste MDBList : ses titres tels quels (voir fetchMdblistPage), films et séries mêlés sous « movie ».
+  if (x.md) return { id: `perso-${i}`, name: x.n || "Ma liste MDBList", custom: true, type: x.t === 1 ? "series" : "movie", mdblist: { md: x.md, t: x.t } };
   const kinds = x.t === 2 ? ["movie", "series"] : [x.t === 1 ? "series" : "movie"];
   const sub = (kind) => {
     const col = kind === "series" ? 2 : 1;
@@ -1961,6 +1964,7 @@ async function toMetas(env, ctx, results, kind, opts, today) {
       // Sa VFF, annoncée ou estimée par la France (vffApresVo) : range « Bientôt dispo » à ce jour-là.
       _voVff: apresVo ? apresVo.date : "",
       _jourJ: jourJ,
+      _tmdb: it.id,
     };
     return meta;
   }).filter((_, i) => !tropDur(cnc ? ageFinal(infos[i], cnc[results[i].id]) : infos[i].age, opts.cfg));
@@ -2047,7 +2051,7 @@ export const oublierScenes = SCENES.oublier;
 const tropDur = (age, cfg) => Boolean(cfg && cfg.f && age != null && age > cfg.f);
 
 /** Une fiche sans les champs internes de toMetas (« _digital »…), telle qu'envoyée à Nuvio. */
-const sansInternes = ({ _digital, _guess, _vf, _vfLu, _vffSur, _vffDepuis, _vfq, _vffLe, _dejaVf, _vo, _voVff, _jourJ, ...m }) => m;
+const sansInternes = ({ _tmdb, _digital, _guess, _vf, _vfLu, _vffSur, _vffDepuis, _vfq, _vffLe, _dejaVf, _vo, _voVff, _jourJ, ...m }) => m;
 
 /** Paramètres TMDB d'une recherche « discover », avec les règles de qualité communes
  *  et les réglages de la config (pays, genres masqués, note et année minimales, famille). */
@@ -2187,6 +2191,7 @@ const tendancesDuJour = (def) => /^\/trending\/(movie|tv)\/day$/.test(def.endpoi
 
 /** Une page (1, 2, 3…) d'une définition de liste. */
 async function fetchPage(env, ctx, def, kind, page, today, opts) {
+  if (def.mdblist) return fetchMdblistPage(env, ctx, def.mdblist, page, today, opts);
   if (def.mix) {
     // Rangée mélangée : page N des films + page N des séries, en alternance. Les séries (et suivantes) par un appel de
     // l'addon à lui-même s'il le peut (40 fiches à lire frôlaient les 50 appels permis), sinon ici.
@@ -2255,6 +2260,30 @@ async function fetchPage(env, ctx, def, kind, page, today, opts) {
   }
   const metas = await toMetas(env, ctx, data.results, kind, opts, today);
   return metas.map(sansInternes);
+}
+
+/**
+ * Une page d'une liste MDBList (mdblist.js), dans son ordre : les titres lus chez TMDB en français, avec les filtres du
+ * lien (genres masqués, note, année, famille) ; une page peut donc être plus courte, Nuvio demande la suite avec skip.
+ */
+async function fetchMdblistPage(env, ctx, { md, t }, page, today, opts) {
+  let titres;
+  try { titres = await lireListe(md, opts.cfg.mk); }
+  catch (e) {
+    if (!(e instanceof ErreurMdblist)) throw e;
+    console.warn(e.message);
+    return Object.assign([], { partial: true });
+  }
+  const voulus = titres.filter((x) => t === 2 || x.type === (t === 1 ? "series" : "movie")).slice((page - 1) * PAGE, page * PAGE);
+  const fiches = await Promise.all(voulus.map((x) => tmdb(env, `/${x.type === "series" ? "tv" : "movie"}/${x.tmdb}`, {}, opts.lang)));
+  const lus = fiches.map((d, i) => (d && d.id ? { type: voulus[i].type, it: { ...d, genre_ids: (d.genres || []).map((g) => g.id) } } : null)).filter(Boolean)
+    .filter((x) => !opts.filtered || passeLesFiltres(x.it, x.type, opts.cfg));
+  const metas = new Map();
+  for (const kind of ["movie", "series"]) {
+    const lot = lus.filter((x) => x.type === kind).map((x) => x.it);
+    if (lot.length) (await toMetas(env, ctx, lot, kind, opts, today)).forEach((m) => metas.set(`${kind}:${m._tmdb}`, sansInternes(m)));
+  }
+  return lus.map((x) => metas.get(`${x.type}:${x.it.id}`)).filter(Boolean);
 }
 
 /**
@@ -2942,7 +2971,9 @@ async function catalog(env, ctx, type, id, extra, today, cfg, prefixe = "") {
   const lues = await catalogPage(env, ctx, type, id, extra, today, cfg, bilan, prefixe);
   // Les vieux films et séries sans VF (sansVfListe) : hors des rangées, trouvables par la recherche seulement.
   // Sauf de « Sorties en VOSTFR », faite pour eux.
-  const sansVfConnus = !extra.search && id !== "accueil-vostfr" ? await sansVfListe() : new Set();
+  // Ni d'une liste MDBList : l'utilisateur a choisi ses titres.
+  const perso = /^perso-(\d+)$/.exec(id);
+  const sansVfConnus = !extra.search && id !== "accueil-vostfr" && !(perso && cfg.x[perso[1]] && cfg.x[perso[1]].md) ? await sansVfListe() : new Set();
   const metas = sansVfConnus.size ? lues.filter((m) => !sansVfConnus.has(m.imdb_id || m.id)) : lues;
   metas.partial = lues.partial;
   // Plus d'une sur dix sans ses infos (IMDb, dates, logo, bande-annonce) : page incomplète, gardée 5 min seulement.
@@ -3806,7 +3837,7 @@ function json(data, maxAge) {
   });
 }
 
-const RESERVED = new Set(["manifest.json", "catalog", "configure", "collections.json", "accueil.json", "guide", "tv", "trailer", "lien", "meta", "logo.png", "debug", "affiche", "prefetch", "dossier", "hote", "statique", "copie", "lien-fixe", "tendances", "sf", "avis", "rangee", "sans-vf", "saison.json", "seance", "diagnostic", "nouveautes", "cpu", "reserve", "compte-nuvio", "vfq", "vff", "tops.json", "transfert"]);
+const RESERVED = new Set(["manifest.json", "catalog", "configure", "collections.json", "accueil.json", "guide", "tv", "trailer", "lien", "meta", "logo.png", "debug", "affiche", "prefetch", "dossier", "hote", "statique", "copie", "lien-fixe", "tendances", "sf", "avis", "rangee", "sans-vf", "saison.json", "seance", "diagnostic", "nouveautes", "cpu", "reserve", "compte-nuvio", "vfq", "vff", "tops.json", "transfert", "mdblist"]);
 
 async function loadCollections() {
   const res = await fetch(`${ASSETS}/collections/collections.json`, { cf: { cacheTtl: 600, cacheEverything: true } });
@@ -4063,9 +4094,10 @@ const app = {
       return new Response(JSON.stringify({ error: "introuvable" }), { status: 404, headers: { ...HEADERS, "Cache-Control": "no-store" } });
     }
 
+    if (path === "/mdblist") return routeMdblist(request);
     if (path === "/lien-fixe" || path.startsWith("/lien-fixe/")) {
       return fixedRoute(request, env, path, (seg) => !!decodeConfig(seg, rows, DEFS.discover),
-        (seg) => { const c = decodeConfig(seg, rows, DEFS.discover); return c && { k: c.k, al: c.al, pf: c.pf, n: c.n }; });
+        (seg) => { const c = decodeConfig(seg, rows, DEFS.discover); return c && { k: c.k, mk: c.mk, al: c.al, pf: c.pf, n: c.n }; });
     }
 
     // La racine ouvre la salle 1 (le guide) ; la programmation (salle 2) est sur /configure,
@@ -4081,7 +4113,7 @@ const app = {
       const page = html(configurePage({
         // Lien fixe : ni la clé Gemini, ni le jeton d'alerte, ni les profils (leurs clés de modification) dans la page, que voit quiconque a le lien. La page
         // qui a la clé de modification les redemande (POST /lien-fixe/<id>/lire, voir fixe.js).
-        origin: url.origin, cfg: fixedId ? { ...cfg, k: "", al: "", pf: [] } : cfg, rows, discover: DEFS.discover, providers: PROVIDERS, collections: cols,
+        origin: url.origin, cfg: fixedId ? { ...cfg, k: "", mk: "", al: "", pf: [] } : cfg, rows, discover: DEFS.discover, providers: PROVIDERS, collections: cols,
         defaults: defaults(rows, DEFS.discover), regions: REGIONS, genres: GENRES, languages: LANGUAGES,
         sorts: SORTS, seasons: SEASON_KEYS, ages: AGES_FAMILLE.map(([age, nom]) => [age, nom]),
         maxCustom: MAX_CUSTOM, season: decorSaison(url, today), copy: isCopy(url),

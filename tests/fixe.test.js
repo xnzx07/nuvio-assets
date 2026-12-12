@@ -182,7 +182,7 @@ test("lien_fixe_page_sans_cle_gemini", async () => {
   assert.equal(lire.headers.get("Cache-Control"), "no-store");
   // Avec, l'heure de la dernière lecture par Nuvio et du dernier enregistrement (« Ta TV l'a reçu », recu.test.js).
   const { vu, t, maintenant, ...secrets } = await lire.json();
-  assert.deepEqual(secrets, { k, al, pf: [], n: "Salon" });
+  assert.deepEqual(secrets, { k, mk: "", al, pf: [], n: "Salon" });
   assert.ok(typeof vu === "number" && typeof t === "number" && maintenant > 0);
   // Sans la bonne clé de modification, sans Origin, ou pour un lien inconnu : rien.
   const refus = await post(`/lien-fixe/${id}/lire`, { modif: "x".repeat(22) });

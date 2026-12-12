@@ -20,7 +20,7 @@ const page = (copy = false) => enLigne(configurePage({ copy,
 // Le QR « Continuer sur le téléphone », lui, sert à ses propres appareils : il emporte la clé (avec un avertissement).
 test("partage_sans_cle", () => {
   const html = page();
-  assert.match(html, /const shared = compact\(\{ \.\.\.state, k: "", al: "", pf: \[\] \}\);\s*shareUrl = D\.origin \+ .*enc\(shared\)/);
+  assert.match(html, /const shared = compact\(\{ \.\.\.state, k: "", mk: "", al: "", pf: \[\] \}\);\s*shareUrl = D\.origin \+ .*enc\(shared\)/);
   // Offrir : partage et copie avec l'adresse sans clé.
   assert.match(html, /url: shareUrl \}/);
   assert.match(html, /writeText\(shareUrl\)/);
@@ -39,7 +39,7 @@ test("partage_sans_cle", () => {
 // La clé Gemini n'est plus dans la barre d'adresse : rangée sur l'appareil, reprise au rechargement.
 test("cle_hors_de_la_barre_d_adresse", () => {
   const html = page();
-  assert.match(html, /const sansCle = compact\(\{ \.\.\.state, k: "", pf: \[\] \}\);/);
+  assert.match(html, /const sansCle = compact\(\{ \.\.\.state, k: "", mk: "", pf: \[\] \}\);/);
   assert.match(html, /history\.replaceState\(null, "", affichee\)/);
   assert.doesNotMatch(html, /replaceState\(null, "", configureUrl\)/);
   assert.match(html, /if \(!fixe\) \{ if \(state\.k\) cleGarde\(state\.k\); else state\.k = cleLue\(\); \}/);
@@ -120,7 +120,7 @@ test("bandeau_du_hall", () => {
 
 // Le billet partagé n'emporte pas non plus le jeton d'alerte de l'hébergeur.
 test("partage_sans_jeton_alerte", () => {
-  assert.match(page(true), /const shared = compact\(\{ \.\.\.state, k: "", al: "", pf: \[\] \}\);/);
+  assert.match(page(true), /const shared = compact\(\{ \.\.\.state, k: "", mk: "", al: "", pf: \[\] \}\);/);
 });
 
 // L'espace hébergeur explique quoi faire sans mot de passe, et quand GitHub ne répond pas.
@@ -153,7 +153,7 @@ test("salle_2_mene_a_la_page_copie_seulement_sur_la_source", () => {
 // « Revenir à la programmation d'origine » garde la clé Gemini et le jeton d'alerte, et se rattrape (« Annuler »).
 test("remise_d_origine_garde_la_cle_et_s_annule", () => {
   const html = page();
-  assert.match(html, /Object\.assign\(state, clone\(D\.defaults\), \{ k: state\.k, al: state\.al, pf: state\.pf \}\);/);
+  assert.match(html, /Object\.assign\(state, clone\(D\.defaults\), \{ k: state\.k, mk: state\.mk, al: state\.al, pf: state\.pf \}\);/);
   assert.match(html, /id="annule-btn">Annuler<\/button>/);
   assert.match(html, /Object\.assign\(state, avant\); renderAll\(\);/);
   assert.match(html, /setTimeout\(annuleFin, 10000\)/);
@@ -344,7 +344,7 @@ test("profils_script_et_branchement", async () => {
   assert.match(PROFILS_HTML, /id="profil-dialog"/);
   assert.match(SALLE2_JS, /profilsLus\(j\)/);
   // Jamais les clés des profils dans une adresse montrée, partagée ou lue par l'aperçu.
-  for (const quoi of ['const vu = compact({ ...state, n: D.defaults.n, k: "", al: "", pf: [] })', 'const sansCle = compact({ ...state, k: "", pf: [] })', 'const shared = compact({ ...state, k: "", al: "", pf: [] })']) {
+  for (const quoi of ['const vu = compact({ ...state, n: D.defaults.n, k: "", al: "", pf: [] })', 'const sansCle = compact({ ...state, k: "", mk: "", pf: [] })', 'const shared = compact({ ...state, k: "", mk: "", al: "", pf: [] })']) {
     assert.ok(SALLE2_JS.includes(quoi), quoi);
   }
 

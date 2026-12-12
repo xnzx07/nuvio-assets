@@ -10,6 +10,15 @@ import { LOGO_V } from "./reglages.js";
 
 export const NOUVEAUTES = [
   {
+    date: "2026-12-12",
+    titre: "Tes listes MDBList en rangées d'accueil",
+    points: [
+      "Salle 2, sous les rangées : « Ajouter une liste MDBList ». Colle le lien d'une liste publique, elle devient une rangée, en français, dans l'ordre de la liste.",
+      "Listes privées et liste de suivi : mets ta clé API MDBList (mdblist.com, Preferences → API) puis « Voir mes listes ».",
+      "Avec un lien fixe, un titre ajouté chez MDBList arrive tout seul dans la rangée, en quelques heures.",
+    ],
+  },
+  {
     date: "2026-11-29",
     titre: "Le guide : plus rien à coller dans Nuvio",
     points: [
