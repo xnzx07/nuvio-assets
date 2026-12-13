@@ -66,6 +66,14 @@ test("adresse_de_liste", () => {
   for (const mauvais of ["https://exemple.com/lists/a/b", "https://mdblist.com/lists/a", "../..", "a/..", "a/b/c", "", "watchlist"]) assert.equal(adresseListe(mauvais), "", mauvais);
 });
 
+test("adresse_avec_accents_collee_telle_quelle_ou_encodee", () => {
+  const attendu = "stohoner/téléfilms-de-noël";
+  assert.equal(adresseListe("https://mdblist.com/lists/stohoner/téléfilms-de-noël"), attendu);
+  assert.equal(adresseListe("https://mdblist.com/lists/stohoner/t%C3%A9l%C3%A9films-de-no%C3%ABl"), attendu);
+  assert.equal(decodeConfig(seg({ x: [{ md: attendu }] }), [], []).x[0].md, attendu);
+  for (const mauvais of ["a/%2e%2e", "a%2Fb/c", "a/%E9", "a/b%20c", "a/b%3Fc"]) assert.equal(adresseListe(mauvais), "", mauvais);
+});
+
 test("reglages_liste_et_cle", () => {
   const cfg = decodeConfig(seg({ x: [{ n: "A", md: "ami/ma-liste" }, { md: "watchlist" }, { md: "id:12" }, { md: "https://x" }, { n: "B" }], mk: CLE }), [], []);
   assert.deepEqual(cfg.x.map((x) => x.md), ["ami/ma-liste", "watchlist", "id:12", undefined, undefined]);

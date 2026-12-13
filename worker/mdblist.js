@@ -11,7 +11,8 @@ const SITE = "https://mdblist.com";
 const API = "https://api.mdblist.com";
 const GARDE_S = 3600;          // une liste lue resert 1 h : un titre ajouté chez MDBList arrive dans les heures qui suivent
 export const LISTE_MAX = 500;  // titres lus au plus par liste
-const PSEUDO_LISTE = /^(?!\.+\/)[A-Za-z0-9._-]{1,60}\/(?!\.+$)[A-Za-z0-9._-]{1,120}$/;
+// Lettres accentuées comprises : MDBList garde les accents dans ses adresses (« téléfilms-de-noël »).
+const PSEUDO_LISTE = /^(?!\.+\/)[\p{L}\p{M}\p{N}._-]{1,60}\/(?!\.+$)[\p{L}\p{M}\p{N}._-]{1,120}$/u;
 
 export const cleMdblist = (v) => (typeof v === "string" && /^[A-Za-z0-9_-]{10,80}$/.test(v.trim()) ? v.trim() : "");
 
@@ -22,7 +23,9 @@ export const refListe = (v) => (typeof v === "string" && (v === "watchlist" || /
 export function adresseListe(texte) {
   const t = String(texte || "").trim().split(/[?#]/)[0];
   const lien = /^(?:https?:\/\/)?(?:www\.)?mdblist\.com\/lists\/([^/]+\/[^/]+)(?:\/json)?\/?$/i.exec(t);
-  const ref = lien ? lien[1] : t;
+  let ref = lien ? lien[1] : t;
+  // Copié depuis la barre d'adresse, « é » arrive en « %C3%A9 ».
+  try { ref = decodeURIComponent(ref); } catch { return ""; }
   return PSEUDO_LISTE.test(ref) ? ref : "";
 }
 
