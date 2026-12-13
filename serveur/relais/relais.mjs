@@ -33,6 +33,11 @@ const EN_LOCAL = env.RELAIS_ESSAI_LOCAL === '1'; // essais seulement : accepte h
 // Sortie par un proxy HTTP local (RELAIS_PROXY=http://127.0.0.1:40001) : AllDebrid (debrid.it) refuse les adresses de serveurs
 // d'hébergement (503 « unavailable », essai du 2026-12-07 depuis Oracle), donc les fichiers sortent par Cloudflare WARP (wireproxy).
 const PROXY = env.RELAIS_PROXY ? new URL(env.RELAIS_PROXY) : null;
+// Le proxy vidéo du compte (MediaFlow, sur ce même serveur) : RELAIS_PROXY_VIDEO est son adresse publique, avec son préfixe
+// (https://…/mf). Ses liens de lecture, et eux seuls, sont joints en local : le fichier sort alors par la même adresse (son VPN)
+// que sur la télé et le PC, sans passer par WARP. Il demande son propre mot de passe.
+const PROXY_VIDEO = env.RELAIS_PROXY_VIDEO ? new URL(env.RELAIS_PROXY_VIDEO.replace(/\/+$/, '')) : null;
+const PROXY_VIDEO_LOCAL = env.RELAIS_PROXY_VIDEO_LOCAL ?? 'http://127.0.0.1:8888';
 const VIE_SESSION = 6 * 3600e3;
 const SAUTS_MAX = 5;
 
@@ -88,13 +93,25 @@ class AgentProxy extends https.Agent {
 }
 const agentProxy = PROXY ? new AgentProxy() : undefined;
 
+/** L'adresse locale d'un lien de lecture du proxy vidéo, ou null pour tout autre lien. */
+function versProxyVideo(u) {
+  if (!PROXY_VIDEO || u.origin !== PROXY_VIDEO.origin) return null;
+  const prefixe = PROXY_VIDEO.pathname.replace(/\/$/, '');
+  const chemin = u.pathname.slice(prefixe.length); // pathname déjà normalisé : pas de « .. » qui remonte
+  if (!u.pathname.startsWith(`${prefixe}/`) || !/^\/proxy\/stream(\/|$)/.test(chemin)) return null;
+  return new URL(PROXY_VIDEO_LOCAL + chemin + u.search);
+}
+
 // ---- lecture amont, redirections suivies à la main (chaque saut revérifié)
 function amont(url, range, signal) {
   return new Promise((resolve, reject) => {
     const u = new URL(url);
-    if (!(u.protocol === 'https:' || (EN_LOCAL && u.protocol === 'http:')) || !hoteOk(u.hostname)) return reject(Object.assign(new Error('hôte refusé'), { code: 'EREFUSE' }));
-    const lib = u.protocol === 'https:' ? https : http;
-    const req = lib.request(u, { method: 'GET', lookup: lookupSur, ...(agentProxy && u.protocol === 'https:' ? { agent: agentProxy } : {}), signal, timeout: 30000, headers: { 'User-Agent': 'Mozilla/5.0', Accept: '*/*', ...(range ? { Range: range } : {}) } }, resolve);
+    const local = versProxyVideo(u);
+    if (!local && (!(u.protocol === 'https:' || (EN_LOCAL && u.protocol === 'http:')) || !hoteOk(u.hostname))) return reject(Object.assign(new Error('hôte refusé'), { code: 'EREFUSE' }));
+    const cible = local ?? u;
+    const lib = cible.protocol === 'https:' ? https : http;
+    const route = local ? {} : { lookup: lookupSur, ...(agentProxy && u.protocol === 'https:' ? { agent: agentProxy } : {}) };
+    const req = lib.request(cible, { method: 'GET', ...route, signal, timeout: 30000, headers: { 'User-Agent': 'Mozilla/5.0', Accept: '*/*', ...(range ? { Range: range } : {}) } }, resolve);
     req.on('timeout', () => req.destroy(new Error('délai')));
     req.on('error', reject);
     req.end();

@@ -73,6 +73,28 @@ test('le relais', async (t) => {
   await t.test('un laissez-passer inconnu est refusé', async () => {
     assert.equal((await fetch('http://127.0.0.1:18791/f/' + '0'.repeat(32))).status, 404);
   });
+  await t.test('un lien du proxy vidéo du serveur est lu en local, le reste du proxy reste fermé', async () => {
+    const vus = [];
+    const proxy = await new Promise((ok) => {
+      const s = http.createServer((req, res) => {
+        vus.push(req.url);
+        res.writeHead(206, { 'Content-Range': `bytes 0-1/${FICHIER.length}`, 'Content-Length': 2 });
+        res.end(FICHIER.subarray(0, 2));
+      }).listen(0, '127.0.0.1', () => ok(s));
+    });
+    const r = await lancerRelais(18796, { RELAIS_PROXY_VIDEO: 'https://proxy.test/mf', RELAIS_PROXY_VIDEO_LOCAL: `http://127.0.0.1:${proxy.address().port}` });
+    try {
+      const q = '?d=https%3A%2F%2Faddon.test%2Ffilm&api_password=x';
+      const a = await ouvrir(18796, `https://proxy.test/mf/proxy/stream/Film.mkv${q}`);
+      assert.equal(a.status, 200);
+      assert.equal((await a.json()).octets, FICHIER.length);
+      assert.deepEqual(vus, [`/proxy/stream/Film.mkv${q}`]);
+      assert.equal((await ouvrir(18796, 'https://proxy.test/mf/proxy/ip')).status, 403);
+      assert.equal((await ouvrir(18796, 'https://proxy.test/mf/proxy/stream/%2e%2e/ip')).status, 403);
+      assert.equal((await ouvrir(18796, `https://autre.test/mf/proxy/stream/x${q}`)).status, 403);
+      assert.equal(vus.length, 1);
+    } finally { r.kill(); proxy.close(); }
+  });
   await t.test('refuse un fichier au-delà du plafond', async () => {
     const petit = await lancerRelais(18792, { RELAIS_MAX_GO: '0.001' }); // ~1 Mo pour 3 Mo
     try {
