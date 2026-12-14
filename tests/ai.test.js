@@ -1,6 +1,6 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { aiEnv, aiProfile, aiProfiles, aiTitles, aiMiss } from "../worker/ai.js";
+import { aiEnv, aiProfile, aiProfiles, aiTitles, aiMiss, aiRenewal } from "../worker/ai.js";
 
 // Cache Cloudflare simulé (clé = adresse) et fetch espion : chaque test choisit ce que répond Gemini.
 let store, calls, answer;
@@ -15,7 +15,7 @@ beforeEach(() => {
     },
   };
   globalThis.fetch = async (url, init = {}) => {
-    calls.push({ url: String(url), key: (init.headers || {})["x-goog-api-key"] });
+    calls.push({ url: String(url), key: (init.headers || {})["x-goog-api-key"], tools: init.body ? JSON.parse(init.body).tools : undefined });
     return answer(String(url), init);
   };
 });
@@ -152,4 +152,52 @@ test("demande_en_cours_par_cle", async () => {
   ]);
   assert.ok(a.error);
   assert.equal(b.pourQui, "Pour B");
+});
+
+// Recherche Google refusée (offre gratuite) : 429 à la demande avec l'outil, réponse normale sans lui.
+const sansRecherche = (url, init) => (JSON.parse(init.body).tools
+  ? new Response("{}", { status: 429 })
+  : geminiSays({ statut: "RENOUVELEE", precision: "prévue en 2027", date: "2027" })());
+const recherches = () => calls.filter((c) => c.tools).length;
+
+test("recherche_refusee_plus_retentee", async () => {
+  const env = { GEMINI_API_KEY: "FREE-KEY-1" };
+  answer = sansRecherche;
+  const first = await aiRenewal(env, null, "tv-1-s2", "…", true);
+  assert.equal(first.status, "RENOUVELEE");
+  assert.equal(recherches(), 1);
+  calls = [];
+  const second = await aiRenewal(env, null, "tv-2-s2", "…", true);
+  assert.equal(second.status, "RENOUVELEE");
+  assert.equal(calls.length, 1);
+  assert.equal(recherches(), 0);
+});
+
+test("recherche_refusee_ne_met_aucun_modele_au_repos", async () => {
+  const env = { GEMINI_API_KEY: "FREE-KEY-2" };
+  answer = sansRecherche;
+  const r = await aiRenewal(env, null, "tv-3-s2", "…", false);
+  assert.equal(r.status, "");
+  assert.equal(r.error, undefined);
+  assert.equal(calls.length, 1);
+  // Rien de gardé, et plus rien demandé pour une série sans extraits tant que la recherche est en pause.
+  assert.equal(store.size, 0);
+  calls = [];
+  await aiRenewal(env, null, "tv-6-s2", "…", false);
+  assert.equal(calls.length, 0);
+  calls = [];
+  answer = geminiSays({ pour_qui: "Pour toi", a_savoir: "" });
+  const p = await aiProfile(env, null, "movie-7", "…");
+  assert.equal(p.pourQui, "Pour toi");
+  assert.match(calls[0].url, /gemini-3\.5-flash-lite/);
+});
+
+test("recherche_refusee_par_cle", async () => {
+  answer = sansRecherche;
+  await aiRenewal({ GEMINI_API_KEY: "FREE-KEY-3" }, null, "tv-4-s2", "…", true);
+  calls = [];
+  answer = geminiSays({ statut: "RENOUVELEE", precision: "", date: "2027-03" });
+  const r = await aiRenewal({ GEMINI_API_KEY: "PAID-KEY-4" }, null, "tv-5-s2", "…", true);
+  assert.equal(r.date, "2027-03");
+  assert.equal(recherches(), 1);
 });

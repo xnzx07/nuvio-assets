@@ -238,9 +238,12 @@ function cachedAsk(env, ctx, cacheUrl, ttl, ask, opts = {}) {
     for (const model of models) {
       try {
         const value = await ask(model);
-        await caches.default.put(key, new Response(JSON.stringify(value), {
-          headers: { "Content-Type": "application/json", "Cache-Control": `public, max-age=${ttl}` },
-        }));
+        // null : rien à répondre cette fois, rien à garder.
+        if (value !== null) {
+          await caches.default.put(key, new Response(JSON.stringify(value), {
+            headers: { "Content-Type": "application/json", "Cache-Control": `public, max-age=${ttl}` },
+          }));
+        }
         return { value, cached: false, ms: Date.now() - start, model, tried };
       } catch (e) {
         tried.push(`${model} : ${e.name === "TimeoutError" ? "pas de réponse en 5 s" : e.message}`);
@@ -511,11 +514,16 @@ function jsonIn(text) {
   try { return JSON.parse(m[0]); } catch (e) { throw Object.assign(new Error("réponse illisible"), { status: -1 }); }
 }
 
+// Recherche Google refusée (429 : l'offre gratuite ne la comprend pas pour ces modèles, ou son quota est épuisé) :
+// plus demandée avec cette clé pendant une heure. Le modèle, lui, n'est pas mis au repos.
+const NO_SEARCH = new Map();
+const SEARCH_PAUSE_MS = 3600e3;
+
 /**
  * Saison suivante d'une série (pas encore commandée d'après TMDB, ou annoncée sans date), d'après
  * une recherche Google et les extraits de son article Wikipédia, gardée 7 jours → { status, detail, date (AAAA-MM-JJ, AAAA-MM, AAAA ou vide), … } ;
  * status vide si Gemini n'a pas pu répondre. Recherche impossible (quota, modèle qui ne la permet pas) :
- * Wikipédia seul, s'il y a des extraits. id → clé de cache (« tv-100088-s3 ») ;
+ * Wikipédia seul, s'il y a des extraits (voir NO_SEARCH). id → clé de cache (« tv-100088-s3 ») ;
  * prompt → série, date, extraits ; hasNews → des extraits Wikipédia sont dans le prompt.
  */
 export async function aiRenewal(env, ctx, id, prompt, hasNews = true) {
@@ -525,15 +533,23 @@ export async function aiRenewal(env, ctx, id, prompt, hasNews = true) {
     const date = String(r.date || "").trim();
     return { status: r.statut || "EN_ATTENTE", detail, date: /^20\d\d(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$/.test(date) ? date : "" };
   };
+  const tag = keyTag(env);
+  const searchPaused = () => NO_SEARCH.get(tag) > Date.now();
+  // Recherche refusée et pas d'extraits : null, rien à répondre.
+  const fromNews = async (model) => (hasNews ? tidy(await geminiJSON(env, model, RENEWAL_PROMPT, prompt, RENEWAL_SCHEMA)) : null);
   const ask = async (model) => {
+    if (searchPaused()) return fromNews(model);
     try {
       return tidy(jsonIn(await geminiText(env, model, RENEWAL_SEARCH_PROMPT, prompt, { search: true, timeout: 20000 })));
     } catch (e) {
-      if (keyRefused(e) || !hasNews) throw e;
-      return tidy(await geminiJSON(env, model, RENEWAL_PROMPT, prompt, RENEWAL_SCHEMA));
+      if (e.status === 429) NO_SEARCH.set(tag, Date.now() + (e.daily ? untilPacificMidnight() : SEARCH_PAUSE_MS));
+      else if (keyRefused(e) || !hasNews) throw e;
+      return fromNews(model);
     }
   };
-  const r = await cachedAsk(env, ctx, `https://cache.local/renewal/v4/${id}`, RENEWAL_CACHE_S, ask, { optional: true });
+  // Rien à demander (ni recherche ni extraits) : lecture du cache seulement, sans compter dans les appels de la minute.
+  const asker = !hasNews && searchPaused() ? { ...env, GEMINI_API_KEY: "" } : env;
+  const r = await cachedAsk(asker, ctx, `https://cache.local/renewal/v4/${id}`, RENEWAL_CACHE_S, ask, { optional: true });
   return { ...r, ...(r.value || { status: "", detail: "", date: "" }) };
 }
 
