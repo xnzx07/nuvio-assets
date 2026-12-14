@@ -1175,6 +1175,28 @@
           {
             "provider": "tmdb",
             "tmdbSourceType": "DISCOVER",
+            "title": "Nouveaux films",
+            "mediaType": "MOVIE",
+            "sortBy": "primary_release_date.desc",
+            "filters": {
+              "withGenres": "28",
+              "voteCountGte": 100
+            }
+          },
+          {
+            "provider": "tmdb",
+            "tmdbSourceType": "DISCOVER",
+            "title": "Nouvelles s\u00e9ries",
+            "mediaType": "TV",
+            "sortBy": "first_air_date.desc",
+            "filters": {
+              "withGenres": "10759",
+              "voteCountGte": 50
+            }
+          },
+          {
+            "provider": "tmdb",
+            "tmdbSourceType": "DISCOVER",
             "title": "Films les mieux not\u00e9s",
             "mediaType": "MOVIE",
             "sortBy": "vote_average.desc",
@@ -1231,6 +1253,28 @@
           {
             "provider": "tmdb",
             "tmdbSourceType": "DISCOVER",
+            "title": "Nouveaux films",
+            "mediaType": "MOVIE",
+            "sortBy": "primary_release_date.desc",
+            "filters": {
+              "withGenres": "35",
+              "voteCountGte": 100
+            }
+          },
+          {
+            "provider": "tmdb",
+            "tmdbSourceType": "DISCOVER",
+            "title": "Nouvelles s\u00e9ries",
+            "mediaType": "TV",
+            "sortBy": "first_air_date.desc",
+            "filters": {
+              "withGenres": "35",
+              "voteCountGte": 50
+            }
+          },
+          {
+            "provider": "tmdb",
+            "tmdbSourceType": "DISCOVER",
             "title": "Films les mieux not\u00e9s",
             "mediaType": "MOVIE",
             "sortBy": "vote_average.desc",
@@ -1277,12 +1321,58 @@
           {
             "provider": "tmdb",
             "tmdbSourceType": "DISCOVER",
+            "title": "S\u00e9ries populaires",
+            "mediaType": "TV",
+            "sortBy": "popularity.desc",
+            "filters": {
+              "withKeywords": "315058",
+              "withoutGenres": "10766"
+            }
+          },
+          {
+            "provider": "tmdb",
+            "tmdbSourceType": "DISCOVER",
+            "title": "Nouveaux films",
+            "mediaType": "MOVIE",
+            "sortBy": "primary_release_date.desc",
+            "filters": {
+              "withGenres": "27",
+              "voteCountGte": 100
+            }
+          },
+          {
+            "provider": "tmdb",
+            "tmdbSourceType": "DISCOVER",
+            "title": "Nouvelles s\u00e9ries",
+            "mediaType": "TV",
+            "sortBy": "first_air_date.desc",
+            "filters": {
+              "withKeywords": "315058",
+              "withoutGenres": "10766",
+              "voteCountGte": 50
+            }
+          },
+          {
+            "provider": "tmdb",
+            "tmdbSourceType": "DISCOVER",
             "title": "Films les mieux not\u00e9s",
             "mediaType": "MOVIE",
             "sortBy": "vote_average.desc",
             "filters": {
               "withGenres": "27",
               "voteCountGte": 500
+            }
+          },
+          {
+            "provider": "tmdb",
+            "tmdbSourceType": "DISCOVER",
+            "title": "S\u00e9ries les mieux not\u00e9es",
+            "mediaType": "TV",
+            "sortBy": "vote_average.desc",
+            "filters": {
+              "withKeywords": "315058",
+              "withoutGenres": "10766",
+              "voteCountGte": 200
             }
           }
         ],
@@ -1317,6 +1407,28 @@
             "sortBy": "popularity.desc",
             "filters": {
               "withGenres": "10765"
+            }
+          },
+          {
+            "provider": "tmdb",
+            "tmdbSourceType": "DISCOVER",
+            "title": "Nouveaux films",
+            "mediaType": "MOVIE",
+            "sortBy": "primary_release_date.desc",
+            "filters": {
+              "withGenres": "878",
+              "voteCountGte": 100
+            }
+          },
+          {
+            "provider": "tmdb",
+            "tmdbSourceType": "DISCOVER",
+            "title": "Nouvelles s\u00e9ries",
+            "mediaType": "TV",
+            "sortBy": "first_air_date.desc",
+            "filters": {
+              "withGenres": "10765",
+              "voteCountGte": 50
             }
           },
           {
@@ -1378,6 +1490,28 @@
           {
             "provider": "tmdb",
             "tmdbSourceType": "DISCOVER",
+            "title": "Nouveaux films",
+            "mediaType": "MOVIE",
+            "sortBy": "primary_release_date.desc",
+            "filters": {
+              "withGenres": "53",
+              "voteCountGte": 100
+            }
+          },
+          {
+            "provider": "tmdb",
+            "tmdbSourceType": "DISCOVER",
+            "title": "Nouvelles s\u00e9ries",
+            "mediaType": "TV",
+            "sortBy": "first_air_date.desc",
+            "filters": {
+              "withGenres": "9648",
+              "voteCountGte": 50
+            }
+          },
+          {
+            "provider": "tmdb",
+            "tmdbSourceType": "DISCOVER",
             "title": "Films les mieux not\u00e9s",
             "mediaType": "MOVIE",
             "sortBy": "vote_average.desc",
@@ -1429,6 +1563,28 @@
             "sortBy": "popularity.desc",
             "filters": {
               "withGenres": "80"
+            }
+          },
+          {
+            "provider": "tmdb",
+            "tmdbSourceType": "DISCOVER",
+            "title": "Nouveaux films",
+            "mediaType": "MOVIE",
+            "sortBy": "primary_release_date.desc",
+            "filters": {
+              "withGenres": "80",
+              "voteCountGte": 100
+            }
+          },
+          {
+            "provider": "tmdb",
+            "tmdbSourceType": "DISCOVER",
+            "title": "Nouvelles s\u00e9ries",
+            "mediaType": "TV",
+            "sortBy": "first_air_date.desc",
+            "filters": {
+              "withGenres": "80",
+              "voteCountGte": 50
             }
           },
           {
@@ -1490,6 +1646,28 @@
           {
             "provider": "tmdb",
             "tmdbSourceType": "DISCOVER",
+            "title": "Nouveaux films",
+            "mediaType": "MOVIE",
+            "sortBy": "primary_release_date.desc",
+            "filters": {
+              "withGenres": "18",
+              "voteCountGte": 100
+            }
+          },
+          {
+            "provider": "tmdb",
+            "tmdbSourceType": "DISCOVER",
+            "title": "Nouvelles s\u00e9ries",
+            "mediaType": "TV",
+            "sortBy": "first_air_date.desc",
+            "filters": {
+              "withGenres": "18",
+              "voteCountGte": 50
+            }
+          },
+          {
+            "provider": "tmdb",
+            "tmdbSourceType": "DISCOVER",
             "title": "Films les mieux not\u00e9s",
             "mediaType": "MOVIE",
             "sortBy": "vote_average.desc",
@@ -1536,12 +1714,58 @@
           {
             "provider": "tmdb",
             "tmdbSourceType": "DISCOVER",
+            "title": "S\u00e9ries populaires",
+            "mediaType": "TV",
+            "sortBy": "popularity.desc",
+            "filters": {
+              "withKeywords": "9840",
+              "withoutGenres": "10766"
+            }
+          },
+          {
+            "provider": "tmdb",
+            "tmdbSourceType": "DISCOVER",
+            "title": "Nouveaux films",
+            "mediaType": "MOVIE",
+            "sortBy": "primary_release_date.desc",
+            "filters": {
+              "withGenres": "10749",
+              "voteCountGte": 100
+            }
+          },
+          {
+            "provider": "tmdb",
+            "tmdbSourceType": "DISCOVER",
+            "title": "Nouvelles s\u00e9ries",
+            "mediaType": "TV",
+            "sortBy": "first_air_date.desc",
+            "filters": {
+              "withKeywords": "9840",
+              "withoutGenres": "10766",
+              "voteCountGte": 50
+            }
+          },
+          {
+            "provider": "tmdb",
+            "tmdbSourceType": "DISCOVER",
             "title": "Films les mieux not\u00e9s",
             "mediaType": "MOVIE",
             "sortBy": "vote_average.desc",
             "filters": {
               "withGenres": "10749",
               "voteCountGte": 500
+            }
+          },
+          {
+            "provider": "tmdb",
+            "tmdbSourceType": "DISCOVER",
+            "title": "S\u00e9ries les mieux not\u00e9es",
+            "mediaType": "TV",
+            "sortBy": "vote_average.desc",
+            "filters": {
+              "withKeywords": "9840",
+              "withoutGenres": "10766",
+              "voteCountGte": 200
             }
           }
         ],
@@ -1576,6 +1800,28 @@
             "sortBy": "popularity.desc",
             "filters": {
               "withGenres": "10765"
+            }
+          },
+          {
+            "provider": "tmdb",
+            "tmdbSourceType": "DISCOVER",
+            "title": "Nouveaux films",
+            "mediaType": "MOVIE",
+            "sortBy": "primary_release_date.desc",
+            "filters": {
+              "withGenres": "14",
+              "voteCountGte": 100
+            }
+          },
+          {
+            "provider": "tmdb",
+            "tmdbSourceType": "DISCOVER",
+            "title": "Nouvelles s\u00e9ries",
+            "mediaType": "TV",
+            "sortBy": "first_air_date.desc",
+            "filters": {
+              "withGenres": "10765",
+              "voteCountGte": 50
             }
           },
           {
@@ -1632,6 +1878,28 @@
             "sortBy": "popularity.desc",
             "filters": {
               "withGenres": "16"
+            }
+          },
+          {
+            "provider": "tmdb",
+            "tmdbSourceType": "DISCOVER",
+            "title": "Nouveaux films",
+            "mediaType": "MOVIE",
+            "sortBy": "primary_release_date.desc",
+            "filters": {
+              "withGenres": "16",
+              "voteCountGte": 100
+            }
+          },
+          {
+            "provider": "tmdb",
+            "tmdbSourceType": "DISCOVER",
+            "title": "Nouvelles s\u00e9ries",
+            "mediaType": "TV",
+            "sortBy": "first_air_date.desc",
+            "filters": {
+              "withGenres": "16",
+              "voteCountGte": 50
             }
           },
           {
@@ -1695,6 +1963,30 @@
           {
             "provider": "tmdb",
             "tmdbSourceType": "DISCOVER",
+            "title": "Nouveaux films",
+            "mediaType": "MOVIE",
+            "sortBy": "primary_release_date.desc",
+            "filters": {
+              "withGenres": "16",
+              "withOriginalLanguage": "ja",
+              "voteCountGte": 100
+            }
+          },
+          {
+            "provider": "tmdb",
+            "tmdbSourceType": "DISCOVER",
+            "title": "Nouvelles s\u00e9ries",
+            "mediaType": "TV",
+            "sortBy": "first_air_date.desc",
+            "filters": {
+              "withGenres": "16",
+              "withOriginalLanguage": "ja",
+              "voteCountGte": 50
+            }
+          },
+          {
+            "provider": "tmdb",
+            "tmdbSourceType": "DISCOVER",
             "title": "Films les mieux not\u00e9s",
             "mediaType": "MOVIE",
             "sortBy": "vote_average.desc",
@@ -1748,6 +2040,28 @@
             "sortBy": "popularity.desc",
             "filters": {
               "withGenres": "10751"
+            }
+          },
+          {
+            "provider": "tmdb",
+            "tmdbSourceType": "DISCOVER",
+            "title": "Nouveaux films",
+            "mediaType": "MOVIE",
+            "sortBy": "primary_release_date.desc",
+            "filters": {
+              "withGenres": "10751",
+              "voteCountGte": 100
+            }
+          },
+          {
+            "provider": "tmdb",
+            "tmdbSourceType": "DISCOVER",
+            "title": "Nouvelles s\u00e9ries",
+            "mediaType": "TV",
+            "sortBy": "first_air_date.desc",
+            "filters": {
+              "withGenres": "10751",
+              "voteCountGte": 50
             }
           },
           {
@@ -1809,6 +2123,28 @@
           {
             "provider": "tmdb",
             "tmdbSourceType": "DISCOVER",
+            "title": "Nouveaux films",
+            "mediaType": "MOVIE",
+            "sortBy": "primary_release_date.desc",
+            "filters": {
+              "withGenres": "10752|36",
+              "voteCountGte": 100
+            }
+          },
+          {
+            "provider": "tmdb",
+            "tmdbSourceType": "DISCOVER",
+            "title": "Nouvelles s\u00e9ries",
+            "mediaType": "TV",
+            "sortBy": "first_air_date.desc",
+            "filters": {
+              "withGenres": "10768",
+              "voteCountGte": 50
+            }
+          },
+          {
+            "provider": "tmdb",
+            "tmdbSourceType": "DISCOVER",
             "title": "Films les mieux not\u00e9s",
             "mediaType": "MOVIE",
             "sortBy": "vote_average.desc",
@@ -1865,6 +2201,28 @@
           {
             "provider": "tmdb",
             "tmdbSourceType": "DISCOVER",
+            "title": "Nouveaux films",
+            "mediaType": "MOVIE",
+            "sortBy": "primary_release_date.desc",
+            "filters": {
+              "withGenres": "99",
+              "voteCountGte": 20
+            }
+          },
+          {
+            "provider": "tmdb",
+            "tmdbSourceType": "DISCOVER",
+            "title": "Nouvelles s\u00e9ries",
+            "mediaType": "TV",
+            "sortBy": "first_air_date.desc",
+            "filters": {
+              "withGenres": "99",
+              "voteCountGte": 20
+            }
+          },
+          {
+            "provider": "tmdb",
+            "tmdbSourceType": "DISCOVER",
             "title": "Films les mieux not\u00e9s",
             "mediaType": "MOVIE",
             "sortBy": "vote_average.desc",
@@ -1916,6 +2274,28 @@
             "sortBy": "popularity.desc",
             "filters": {
               "withGenres": "37"
+            }
+          },
+          {
+            "provider": "tmdb",
+            "tmdbSourceType": "DISCOVER",
+            "title": "Nouveaux films",
+            "mediaType": "MOVIE",
+            "sortBy": "primary_release_date.desc",
+            "filters": {
+              "withGenres": "37",
+              "voteCountGte": 20
+            }
+          },
+          {
+            "provider": "tmdb",
+            "tmdbSourceType": "DISCOVER",
+            "title": "Nouvelles s\u00e9ries",
+            "mediaType": "TV",
+            "sortBy": "first_air_date.desc",
+            "filters": {
+              "withGenres": "37",
+              "voteCountGte": 20
             }
           },
           {
