@@ -18,7 +18,7 @@
  */
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
-import { resolve, join } from "node:path";
+import { resolve, join, dirname } from "node:path";
 import { homedir } from "node:os";
 import { readFileSync, writeFileSync, renameSync } from "node:fs";
 import { timingSafeEqual, createHash } from "node:crypto";
@@ -30,6 +30,7 @@ import { makeQualite } from "./api/qualite.js";
 import { makeAnilist } from "./api/anilist.js";
 import { makeNote } from "./api/note.js";
 import { creerNotesDisque } from "./lib/notes-disque.js";
+import { creerVues } from "./lib/vues.js";
 import { oublierAvisDuJour } from "./lib/qualite.js";
 import { ADDON_URL } from "./lib/tendances.js";
 import { creerCloudflare, dessinerStatique, dessinerTout, publierEtEnregistrer, lireEtat, empreinte, contenuListe, lireListe, ADRESSE, cheminValable, PREFIXE } from "./lib/statiques.js";
@@ -82,6 +83,8 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
     ? env.SERVEUR_URL : null;
   const statiques = env.AFFICHES_STATIQUES || STATIQUES;
   const notesDisque = creerNotesDisque({ chemin: env.NOTES_DISQUE || join(homedir(), "notes-mdblist.json"), horloge });
+  // Les affiches demandées, comptées à côté de la liste en ligne (lib/vues.js).
+  const vues = creerVues({ chemin: env.VUES_DISQUE || join(dirname(env.LISTE_DISQUE || join(homedir(), "x")), "vues-affiches.json"), horloge });
   const relais = { tendances: makeTendances({ env: envService, fetchImpl }), notes: makeNotes({ env: envService, fetchImpl, garde: notesDisque }), vf: makeVf({ env: envService, fetchImpl }),
     qualite: makeQualite({ env: envService, fetchImpl }), anilist: makeAnilist({ env: envService, fetchImpl }),
     note: makeNote({ env: envService, fetchImpl, horloge }) };
@@ -207,6 +210,7 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
       if (!cleOk(req)) return new Response(null, { status: 403 });
       let chemin;
       try { chemin = decodeURIComponent(st[1]); } catch { return new Response(null, { status: 404 }); }
+      vues.noter(chemin);
       return dessinerPourNuvio(chemin);
     }
     // Une affiche de Nuvio, renvoyée ici par le Worker (parServeur) : en ligne (ou liste pas encore lue), renvoyée à son
@@ -215,6 +219,7 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
       let chemin;
       try { chemin = decodeURIComponent(p); } catch { return new Response(null, { status: 404 }); }
       if (!cheminValable(chemin)) return new Response("introuvable", { status: 404, headers: { ...CORS_AFFICHE, "Cache-Control": "public, max-age=3600" } });
+      vues.noter(chemin);
       const att = enAttente.get(chemin);
       if (att) return jpgDuServeur(att.jpg, att.retard);
       if (!enLigne.connu) return renvoiAuFichier(p);   // liste pas encore lue : on ne sait pas
@@ -261,7 +266,7 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
       const liste = guideTv.chaine(id);
       return liste ? guideReponse(liste) : new Response("introuvable", { status: 404, headers: { "Access-Control-Allow-Origin": "*" } });
     }
-    if (p === "/etat") return Response.json({ ...etat, enAttente: enAttente.size, memoire: Math.round(process.memoryUsage().rss / 1e6) }, { headers: { "Cache-Control": "no-store" } });
+    if (p === "/etat") return Response.json({ ...etat, vues: enLigne.connu ? vues.bilan(enLigne.connu) : null, enAttente: enAttente.size, memoire: Math.round(process.memoryUsage().rss / 1e6) }, { headers: { "Cache-Control": "no-store" } });
     return new Response("introuvable", { status: 404 });
   }
 
@@ -384,6 +389,7 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
       serveur.listen(PORT, "127.0.0.1", () => console.log(`affiches sur ${BASE}`));
       guideTv.demarrer();
       minuteries.push(setInterval(() => notesDisque.sauver(), 5 * 60000));
+      minuteries.push(setInterval(() => vues.sauver(), 5 * 60000));
       if (!cf) { console.warn("pas de publication : CLOUDFLARE_API_TOKEN ou D1_AFFICHES manquant"); return; }
       // Son adresse et la clé pour le Worker, dès le démarrage : sans lire la base (elle peut être bloquée pour la journée).
       if (env.SERVEUR_URL && env.RELAIS_KEY) {
@@ -404,7 +410,12 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
         tour++;
         const d = new Date(horloge()), jour = d.toISOString().slice(0, 10);
         const nuit = derniereNuit !== jour && (d.getUTCHours() > 4 || (d.getUTCHours() === 4 && d.getUTCMinutes() >= 17));
-        if (nuit && !occupe) { derniereNuit = jour; await passage({ tout: true }); }
+        if (nuit && !occupe) {
+          derniereNuit = jour;
+          // Avant de tout redessiner : combien de ces affiches ont été demandées cette semaine.
+          if (enLigne.connu) console.log(`vues : ${JSON.stringify(vues.bilan(enLigne.connu))}`);
+          await passage({ tout: true });
+        }
         // La file ne se remplit que si le serveur n'a pas répondu au Worker : un tour sur cinq suffit (15 minutes). Les
         // films passés en VFF dans la journée aussi (nouvellesVff).
         else {
