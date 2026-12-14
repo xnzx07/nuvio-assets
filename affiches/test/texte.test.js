@@ -26,6 +26,14 @@ test("texte_trouve", async () => {
   assert.equal(await lignesDeTexte(SANS), 0);
 });
 
+// Gros titre aux lettres serrées (Tombé du ciel : « TO » collés) : la tache large compte pour deux lettres.
+test("texte_trouve_lettres_collees", async () => {
+  const lettres = [[20, 60], [86, 30], [122, 30], [158, 30]]
+    .map(([x, l]) => `<rect x="${x}" y="300" width="${l}" height="32" fill="none" stroke="#fff" stroke-width="5"/>`).join("");
+  const image = await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450"><rect width="300" height="450" fill="#223"/>${lettres}</svg>`)).jpeg().toBuffer();
+  assert.ok(await lignesDeTexte(image) >= 1);
+});
+
 /** Faux TMDB : chaque chemin d'image renvoie l'affiche demandée, en w342. */
 function images(table) {
   const calls = [];

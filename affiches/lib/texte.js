@@ -50,8 +50,11 @@ function taches(masque, w, h) {
   return liste;
 }
 
+/** Deux ou trois grosses lettres collées d'un titre : une tache large, comptée pour deux lettres. */
+const collees = (c) => c.lw > c.lh * 1.6;
+
 /** Une tache qui a la forme d'une lettre (ou d'un petit groupe de lettres collées). */
-const lettre = (c) => c.lh >= 5 && c.lh <= 45 && c.lw >= 2 && c.lw <= c.lh * 1.6 && c.n >= 10 && c.n / (c.lw * c.lh) >= 0.18 && c.n / (c.lw * c.lh) <= 0.9;
+const lettre = (c) => c.lh >= 5 && c.lh <= 45 && c.lw >= 2 && c.lw <= c.lh * (c.lh >= 20 ? 2.4 : 1.6) &&c.n >= 10 && c.n / (c.lw * c.lh) >= 0.18 && c.n / (c.lw * c.lh) <= 0.9;
 
 /** Lignes de lettres : chaînes de taches de hauteur voisine, sur la même ligne, à moins d'une hauteur l'une de l'autre. */
 function lignes(lettres) {
@@ -67,7 +70,9 @@ function lignes(lettres) {
       if (Math.abs(cy - dy) > hMax * 0.3 || c.lh / der.lh > 1.5 || der.lh / c.lh > 1.5) continue;
       chaine.push(c); der = c;
     }
-    if (chaine.length >= LETTRES_LIGNE) { chaine.forEach((c) => prise.add(c)); resultat.push(chaine); }
+    // « TOMBÉ » avec « TO » collés (Tombé du ciel, 14 décembre 2026) : 4 taches, mais 5 lettres.
+    const compte = chaine.reduce((n, c) => n + (collees(c) ? 2 : 1), 0);
+    if (chaine.length >= LETTRES_LIGNE - 1 && compte >= LETTRES_LIGNE) {chaine.forEach((c) => prise.add(c)); resultat.push(chaine); }
   }
   return resultat;
 }
