@@ -11,6 +11,8 @@ import { readFileSync, writeFileSync, renameSync } from "node:fs";
 export const GUIDE_SOURCE = "https://xmltvfr.fr/xmltv/xmltv.xml.gz";
 /** Le guide portugais (iptv-epg.org, 195 chaînes, 7 jours) : pour la télé d'un addon portugais, lu avec le français. */
 export const GUIDE_SOURCE_PT = "https://iptv-epg.org/files/epg-pt.xml.gz";
+/** Un deuxième guide portugais (epgshare01, 178 chaînes) pour celles que le premier n'a pas : RTP, SIC et TVI Internacional, E!… */
+export const GUIDE_SOURCE_PT2 = "https://epgshare01.online/epgshare01/epg_ripper_PT1.xml.gz";
 const AVANT_S = 3600;
 const APRES_S = 36 * 3600;
 const RESUME_MAX = 600;
@@ -100,7 +102,7 @@ export async function lireGuide(flux, { maintenant }) {
  * Le guide du serveur : `index()` (les chaînes qui ont des programmes) et `chaine(id)`, `rafraichir()` (télécharge et
  * relit), `demarrer()` (copie disque de moins de 24 h, sinon téléchargement ; puis chaque jour après 5 h UTC).
  */
-export function creerGuide({ fetch: fetchImpl = globalThis.fetch, horloge = Date.now, disque = null, source = [GUIDE_SOURCE, GUIDE_SOURCE_PT], journal = console } = {}) {
+export function creerGuide({ fetch: fetchImpl = globalThis.fetch, horloge = Date.now, disque = null, source = [GUIDE_SOURCE, GUIDE_SOURCE_PT, GUIDE_SOURCE_PT2], journal = console } = {}) {
   let etat = { t: 0, chaines: [], programmes: new Map() };
   let encours = null;
   let minuterie = null;
