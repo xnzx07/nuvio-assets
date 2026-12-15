@@ -1616,7 +1616,10 @@ async function tourneeBientot(env, lire, garder, opts) {
   }
   const { avis, trace } = await avisDuJour(env, cles, opts.budget, opts);
   const vff = cles.filter((c) => avis.get(c) && avis.get(c).vff);
-  await noterNouvellesVff(env, vff).catch((e) => console.warn(`nouvelles VFF : ${e && e.message}`));
+  // Les « VFQ possible » regardables (VF sans VFF prouvée) : leur affiche publiée a pu être dessinée avant, « Au cinéma »
+  // (Paper Tiger, I Play Rocky, le 15 décembre 2026). Notés une fois (3 jours), redessinés par le serveur des affiches.
+  const vfq = cles.filter((c) => avis.get(c) && avis.get(c).vf && !avis.get(c).vff);
+  await noterNouvellesVff(env, [...vff, ...vfq]).catch((e) => console.warn(`nouvelles VFF : ${e && e.message}`));
   return { vus: uniques.length, relus: avis.size, vff, trace };
 }
 
