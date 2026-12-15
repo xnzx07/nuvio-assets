@@ -49,3 +49,14 @@ test("film étranger : seule la VF lue compte, pas Torrentio", () => {
   assert.equal(releaseNote(sortieFutureFr, "en", "2026-12-11", { vf: true, torDepuis: "2026-12-10" }), "Déjà dispo");
   assert.equal(releaseNote(sortieFutureFr, "en", "2026-12-11", { vf: true, vfDepuis: "2026-12-10" }), "Dispo depuis le 10 déc.");
 });
+
+// Le 15 décembre 2026, Tombé du ciel : VFF vue sur les trackers le 10, et « Dispo depuis le 15 déc. » (la sortie en DVD).
+const dvdFr = [{ iso_3166_1: "FR", release_dates: [{ type: 3, release_date: "2026-08-12" }, { type: 5, release_date: "2026-12-15" }] }];
+test("film français vu arriver avant la date annoncée : le jour vu, pas la date", () => {
+  for (const today of ["2026-12-11", "2026-12-15", "2026-12-20"]) {
+    assert.equal(releaseNote(dvdFr, "fr", today, { vf: true, vff: true, vffDepuis: "2026-12-10" }), "Dispo depuis le 10 déc.");
+  }
+});
+test("film français vu arriver après la date annoncée : la date annoncée reste", () => {
+  assert.equal(releaseNote(dvdFr, "fr", "2026-12-20", { vf: true, vff: true, vffDepuis: "2026-12-18" }), "Dispo depuis le 15 déc.");
+});

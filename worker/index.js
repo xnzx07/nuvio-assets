@@ -1811,8 +1811,11 @@ function noteDeSortie(releases, langue, today, etat = {}, vod = null) {
   // sur Disney+) : évidemment dispo, rien à dire.
   // Les sources sont devenues regardables un jour qu'on a vu (vfDepuis ; torDepuis pour un film français) : ce jour-là,
   // pour l'Agenda (Tombé du ciel, le 11 décembre 2026 : « Déjà dispo » sans date, absent de l'Agenda).
-  const vuLe = langue === "fr" ? etat.torDepuis || etat.vfDepuis : etat.vfDepuis;
-  if (!connuPasse && etat.vf && vuLe && vuLe <= today && vuLe >= addDays(today, -60) && filmRecent(releases, today)) return `Dispo depuis le ${shortDate(vuLe)}`;
+  // Pour un film français, le premier jour vu (vffDepuis, lu sur les trackers, ou Torrentio) passe aussi devant une date
+  // annoncée plus tardive, avant comme après elle (Tombé du ciel, en VFF le 10 : « depuis le 15 déc. », son DVD).
+  const vuLe = langue === "fr" ? plusTot(etat.vffDepuis, etat.torDepuis) || etat.vfDepuis : etat.vfDepuis;
+  const vuAvant = langue === "fr" && !!vuLe && vuLe < date;
+  if ((!connuPasse || vuAvant) && etat.vf && vuLe && vuLe <= today && vuLe >= addDays(today, -60) && filmRecent(releases, today)) return `Dispo depuis le ${shortDate(vuLe)}`;
   if (!connuPasse && etat.vf) return filmRecent(releases, today) ? "Déjà dispo" : "";
   // Le jour même, le fichier peut encore arriver : la date reste, l'Agenda d'AppTV garde le film à aujourd'hui.
   if (etat.vo && !etat.vf && !vers && date === today && langue !== "fr") return `Dispo le ${shortDate(date)} · VF pas encore confirmée`;
