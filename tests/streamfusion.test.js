@@ -666,6 +666,27 @@ test("tournee_veille_relit_le_film_sorti_du_jour_sans_vf", async () => {
   assert.deepEqual(r.vff, ["movie/tt981", "movie/tt982"], "sortis aujourd'hui ou hier ; pas un ancien « Aucune date »");
 });
 
+// Le jour même, « Dispo le 15 déc. · VF pas encore confirmée » : la tournée de la veille relit aussi ces films. The Last
+// Pickpocket in New York, le 15 décembre 2026 : VFF chez Lumio, StreamFusion et View, fiche restée sans VF faute de relecture.
+test("tournee_veille_relit_le_film_du_jour_vf_pas_encore_confirmee", async () => {
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.startsWith("https://lumio.test/p/stream/")) {
+      appels.push(u);
+      return Response.json({ streams: [{ name: "[AD⚡️] Lumio", description: "4K • WEB-DL | 🇫🇷 ✓ | 🔎 C411 | 🗂️ Film.2026.MULTi.TRUEFRENCH.2160p.WEB.mkv", url: "https://lumio.test/play/x" }] });
+    }
+    return new Response("{}");
+  };
+  const jour = new Date();
+  const paris = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(jour);
+  const court = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", day: "numeric", month: "short" }).format(jour);
+  const film = (id, texte) => ({ id, released: `${paris}T00:00:00.000Z`, description: `📅 ${texte}\nRésumé` });
+  const e = { ...env, LUMIO_URL: "https://lumio.test/p/manifest.json" };
+  const r = await tourneeVeille(e, async () => ({ metas: [film("tt991", `Dispo le ${court} · VF pas encore confirmée.`), film("tt992", "VFQ possible"), film("tt993", `Dispo le ${court}`)] }));
+  assert.ok(r.vff.includes("movie/tt991"), "le film du jour sans VF confirmée est relu : " + JSON.stringify(r));
+  assert.ok(!r.vff.includes("movie/tt992") && !r.vff.includes("movie/tt993"), "pas les autres");
+});
+
 // Un Blu-ray d'un film encore au cinéma, jamais sorti en numérique ni en disque : c'est un autre film, renommé (Les
 // Misérables, salle le 14 octobre 2026 : « Les Miserables (2026) - [Bluray-1080p] » chez Lumio le 6 décembre).
 test("blu_ray_avant_toute_sortie_chez_soi_ecarte", async () => {

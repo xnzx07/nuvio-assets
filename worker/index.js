@@ -1594,7 +1594,11 @@ export async function tourneeVeille(env, lire) {
   const demain = `📅 Dispo le ${shortDate(addDays(parisToday(), 1))}`;
   const aujourdhui = parisToday(), hier = addDays(aujourdhui, -1);
   const sortiSansVf = (m) => /^📅 Aucune date/u.test(m.description || "") && [aujourdhui, hier].includes(String(m.released || "").slice(0, 10));
-  return tourneeBientot(env, lire, (m) => (m.description || "").startsWith(demain) || sortiSansVf(m), { budget: "veille", forcer: true });
+  // Le jour même, sources sans VF (« Dispo le 15 déc. · VF pas encore confirmée ») : relus toutes les heures aussi, la VFF
+  // arrive dans la journée (The Last Pickpocket in New York, le 15 décembre 2026 : VFF chez Lumio, StreamFusion et View,
+  // fiche encore « VF pas encore confirmée » faute de relecture).
+  const jourJ = (m) => (m.description || "").startsWith(`📅 Dispo le ${shortDate(aujourdhui)} · VF pas encore confirmée`);
+  return tourneeBientot(env, lire, (m) => (m.description || "").startsWith(demain) || sortiSansVf(m) || jourJ(m), { budget: "veille", forcer: true, etaler: true });
 }
 async function tourneeBientot(env, lire, garder, opts) {
   const films = [];
