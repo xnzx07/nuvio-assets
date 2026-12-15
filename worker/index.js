@@ -531,9 +531,10 @@ function episodeNote(ep, today) {
 async function noteSerie(env, d, imdb, wp, today) {
   const ep = episodeNote(episodeOf(d), today);
   const debut = d.first_air_date || "";
-  if (!debut || debut > today || vfSurPlateforme(wp, d.original_language)) return ep;
-  // Une vieille série est jugée sur sa saison 1 (sa dernière saison manque souvent de VF), une nouvelle sur la dernière.
-  const saison = debut < addDays(today, -365) ? 1 : (d.last_episode_to_air && d.last_episode_to_air.season_number) || d.number_of_seasons || 1;
+  // Une vieille série n'est pas jugée sur Torrentio seul : il a très peu de fichiers français pour les séries (Super Wings,
+  // le 15 décembre 2026 : des dizaines de séries à tort « pas encore en VF »).
+  if (!debut || debut > today || debut < addDays(today, -365) || vfSurPlateforme(wp, d.original_language)) return ep;
+  const saison = (d.last_episode_to_air && d.last_episode_to_air.season_number) || d.number_of_seasons || 1;
   const lu = await sourcesSerie(env, imdb, saison);
   if (!sansVf(lu)) return ep;
   return ep ? `${ep} · pas encore en VF` : "Pas encore en VF";
@@ -2445,6 +2446,8 @@ async function seriesRegardables(env, released, today, max, lire = lireVf) {
     const info = infos.get(it.id);
     if (!info || !info.serie || info.serie.plateformeFr) return true;
     if (sansImdb(info, it)) return false;
+    // Une vieille série reste : les sources de Torrentio seules ne prouvent pas l'absence de VF (sourcesVfSeries).
+    if (info.serie.firstAir < addDays(today, -365)) return true;
     const lu = sources.get(info.imdb);
     return !(lu && lu.vf === false);
   }).slice(0, max);

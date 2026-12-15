@@ -122,7 +122,7 @@ test("photo_renumerotee_comme_la_rangee", async () => {
 
 // Séries : seulement ce qui est en VF chez soi, comme leurs affiches. 1 : nouvelle série japonaise, sources sans VF →
 // écartée ; 2 : nouvelle, mêmes sources, mais sur Netflix en France (qui double) → gardée ; 3 : vieille série, saison 1
-// avec VF → gardée ; 10 : vieille série coréenne jamais doublée (Signal, 2016), saison 1 sans VF → écartée ; 4 : nouvelle, sources VF → gardée ; 5 : pas encore diffusée → écartée ; 7 : nouvelle, sans
+// avec VF → gardée ; 10 : vieille série coréenne (Signal, 2016), saison 1 sans VF chez Torrentio → gardée ; 4 : nouvelle, sources VF → gardée ; 5 : pas encore diffusée → écartée ; 7 : nouvelle, sans
 // identifiant IMDb (Oh! My Guard, coréenne, N°10 le 25 octobre 2026) : aucune source à lire → écartée ; 8 : pareil, mais en
 // français (elle a sa VF) → gardée ; 9 : vieux talk-show américain (Jimmy Kimmel Live!, N°3 le 13 novembre 2026) →
 // écarté.
@@ -149,8 +149,9 @@ test("photo_des_series_seulement_en_vf", async () => {
     return new Response("{}");
   };
   const { ids } = await (await get("/tendances/series.json")).json();
-  assert.deepEqual(ids.slice(0, 4), [2, 3, 4, 8]);
-  assert.ok(![1, 5, 6, 7, 9, 10].some((id) => ids.slice(0, 20).includes(id)));
+  // 10 (Signal) : gardée, Torrentio seul ne prouve pas l'absence de VF d'une vieille série (15 décembre 2026).
+  assert.deepEqual(ids.slice(0, 4), [2, 10, 3, 4]);
+  assert.ok(![1, 5, 6, 7, 9].some((id) => ids.slice(0, 20).includes(id)));
 });
 
 // StreamFusion (STREAMFUSION_URL, réglé sans anglais ni VOSTFR) décide de la VF pour la photo : 1 a des sources (VF) ;

@@ -969,12 +969,37 @@ test("vfq_possible_moitie_noir_et_blanc", async () => {
 });
 
 // Signal (coréenne de 2016, jamais doublée) : sa saison 1 n'a aucune VF → pas sortie, comme un film sans VF (2026-12-15).
-test("vieille_serie_sans_vf_en_gris", async () => {
+// Torrentio seul ne prouve pas l'absence de VF d'une vieille série (peu de fichiers français pour les séries, 15 décembre 2026) :
+// sans « non » de l'avis de l'addon, elle reste en couleur ; avec ce « non » (vieille_serie_avis_de_l_addon_et_doute), grise.
+test("vieille_serie_sans_vf_chez_torrentio_reste_en_couleur", async () => {
   const base = { ...film, id: 94606, release_date: undefined, first_air_date: "2016-01-22", last_episode_to_air: { air_date: "2016-03-12", season_number: 1, episode_number: 16 },
     seasons: [{ season_number: 1, air_date: "2016-01-22", episode_count: 16 }], status: "Ended" };
   const sans = internet({ detail: json(base), torrentio: async () => json({ streams: [{ name: "Torrentio\n1080p", title: "Signal.S01E01.KOREAN.1080p" }] }) });
   const res = await makeHandler({ fetchImpl: sans, env })(req("type=series&shape=poster&id=tmdb:94606&s=1.3h1"));
   assert.equal(res.status, 200);
   assert.ok(sans.calls.some((u) => u.includes("torrentio") && u.includes(":1:1")), "Torrentio lu, sur la saison 1");
-  assert.match(res.headers.get("X-Affiche-Sortie") || "", /bientot|sorti=0|non/i, res.headers.get("X-Affiche-Sortie"));
+  assert.match(res.headers.get("X-Affiche-Sortie") || "", /vf=true/, res.headers.get("X-Affiche-Sortie"));
+});
+
+// Vieille série sans VF chez Torrentio (Super Wings, le 15 décembre 2026) : l'avis de l'addon (saison 1) décide ; sans
+// avis (plafonds atteints, panne), l'absence n'est pas prouvée : en couleur, à revoir ; seul un « non » la grise.
+test("vieille_serie_avis_de_l_addon_et_doute", async () => {
+  const e = { ...env, RESERVE: "off", STREAMFUSION: "off", RELAIS_KEY: "cle", ADDON_URL: "https://addon.test", AVIS_DU_JOUR: "on" };
+  const base = { ...film, id: 71026, release_date: undefined, first_air_date: "2014-09-01", last_episode_to_air: { air_date: "2026-03-12", season_number: 22, episode_number: 10 },
+    seasons: [{ season_number: 1, air_date: "2014-09-01", episode_count: 26 }], status: "Returning Series" };
+  const lancer = async (avis) => {
+    r4();
+    const cles = [];
+    const interne = internet({ detail: json(base), torrentio: async () => json({ streams: [{ name: "Torrentio\n1080p", title: "Super.Wings.S01.English.1080p" }] }) });
+    const f = async (url, opts = {}) => {
+      if (/^https:\/\/addon\.test\/sf\/series\/.*:1:1\.json$/.test(String(url))) { cles.push(String(url)); return json(avis); }
+      return interne(url, opts);
+    };
+    const res = await makeHandler({ fetchImpl: f, env: e })(req("type=series&shape=poster&id=tmdb:71026&s=1.3h1"));
+    assert.equal(res.status, 200);
+    return { vf: /vf=(\w+)/.exec(res.headers.get("X-Affiche-Sortie") || "")?.[1], etat: res.headers.get("X-Affiche-Etat"), demandes: cles.length };
+  };
+  assert.partialDeepStrictEqual(await lancer({ vf: true, sources: 5 }), { vf: "true", demandes: 1 });
+  assert.partialDeepStrictEqual(await lancer({ vf: false, sources: 5 }), { vf: "false", demandes: 1 });
+  assert.partialDeepStrictEqual(await lancer({ plafond: true }), { vf: "true", etat: "revoir", demandes: 1 });
 });

@@ -348,6 +348,11 @@ export function makeHandler({ fetchImpl = fetch, env = process.env } = {}) {
           : avisJour ? avecAvisVf(qualiteTorrentio, avisJour.vf, avisJour.vf ? qualiteDeQ(avisJour.qualite) : SANS_QUALITE)
             : avecAvisVf(qualiteTorrentio, photoLue.vf, photoLue.qualite);
       if (!(avisJour && avisJour.vff)) quality = avecAvisDoute(quality);
+      // Vieille série : Torrentio n'y voit pas de VF, mais il a très peu de fichiers français pour les séries (Super Wings,
+      // le 15 décembre 2026 : des dizaines de séries grisées à tort). Son silence ne prouve rien : seul un « non » de
+      // l'avis de l'addon (Lumio, StreamFusion) la grise. Sans avis (plafonds du jour atteints, panne, machine de secours),
+      // elle reste en couleur ; `aRevoir` la fait redessiner dans la journée quand l'avis sera là.
+      if (vieilleSerie && !(avisJour && avisJour.vf === false) && quality && quality.vf === false) quality = { ...quality, vf: true };
       // Film en français : une vraie sortie dans les sources suffit, sa VO est la VF (vfDuFrancais).
       if (type === "movie" && facts.originalLanguage === "fr" && qualiteTorrentio && qualiteTorrentio.sources > 0 && !qualiteTorrentio.etranger) quality = vfDuFrancais({ ...quality, ...(qualiteTorrentio.incruste ? { incruste: true } : {}) });
       // Film en français encore au cinéma : pas de VF ni de qualité, quoi que disent les sources (seulementAuCinema).
