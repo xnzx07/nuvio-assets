@@ -113,7 +113,7 @@ export function creerGuide({ fetch: fetchImpl = globalThis.fetch, horloge = Date
   function ecrire() {
     if (!disque) return;
     try {
-      writeFileSync(disque + ".tmp", JSON.stringify({ t: etat.t, chaines: etat.chaines, programmes: Object.fromEntries(etat.programmes) }));
+      writeFileSync(disque + ".tmp", JSON.stringify({ t: etat.t, sources: [].concat(source), chaines: etat.chaines, programmes: Object.fromEntries(etat.programmes) }));
       renameSync(disque + ".tmp", disque);
     } catch (e) {
       journal.warn(`guide TV sur le disque : ${e.message}`);
@@ -125,6 +125,8 @@ export function creerGuide({ fetch: fetchImpl = globalThis.fetch, horloge = Date
     try {
       const o = JSON.parse(readFileSync(disque, "utf8"));
       if (!o || typeof o.t !== "number" || horloge() - o.t > JOUR_MS) return false;
+      // une source de plus (ou de moins) depuis la copie : on retélécharge au lieu d'attendre demain
+      if (JSON.stringify(o.sources || []) !== JSON.stringify([].concat(source))) return false;
       appliquer(o.t, o.chaines || [], new Map(Object.entries(o.programmes || {})));
       return true;
     } catch {

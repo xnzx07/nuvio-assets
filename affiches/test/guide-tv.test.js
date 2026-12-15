@@ -69,13 +69,21 @@ test("creerGuide : téléchargé, servi, copié sur le disque, relu au démarrag
   assert.equal(appels, 1);
   assert.equal(g2.chaine("TF1.fr").length, 2);
 
+  // la copie d'avant la source portugaise (ou d'une autre liste de sources) n'est pas reprise
+  const g4 = creerGuide({ fetch, horloge, disque, source: ["https://exemple.net/fr.xml.gz", "https://exemple.net/pt.xml.gz"], journal: { log() {}, warn() {} } });
+  g4.demarrer();
+  g4.arreter();
+  assert.equal(g4.chaine("TF1.fr"), null);
+  await g4.rafraichir();
+  assert.equal(appels, 3);
+
   // copie trop vieille : téléchargée
   writeFileSync(disque, JSON.stringify({ t: MAINTENANT * 1000 - 25 * 3600 * 1000, chaines: [], programmes: {} }));
   const g3 = creerGuide({ fetch, horloge, disque, source: "https://exemple.net/fr.xml.gz", journal: { log() {}, warn() {} } });
   g3.demarrer();
   g3.arreter();
   await g3.rafraichir();
-  assert.equal(appels, 2);
+  assert.equal(appels, 4);
 });
 
 test("creerGuide : source en erreur, le guide reste vide sans planter", async () => {
