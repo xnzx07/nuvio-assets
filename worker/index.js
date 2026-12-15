@@ -1324,6 +1324,11 @@ async function avisDuJour(env, cles, origine = "affiches", opts = {}) {
   });
   await garderAvis(env, neufs);
   for (const [cle, d] of neufs) avis.set(cle, sansFormat(d.avis));
+  // Devenus regardables aujourd'hui (VFQ ou VFF, vu arriver) : le serveur des affiches les redessine tout de suite
+  // (nouvelles.json), sans attendre la nuit (Paper Tiger, I Play Rocky, le 15 décembre 2026 : « Au cinéma » sur l'affiche,
+  // « Sortie en VFQ » dans l'Agenda).
+  const jourPris = parisToday();
+  await noterNouvellesVff(env, neufs.filter(([, d]) => d.avis.vf && d.avis.vfDepuis === jourPris).map(([c]) => c)).catch((e) => console.warn(`nouvelles VFF : ${e && e.message}`));
   // Pas relu (plafond, panne) : un avis « VF » d'un ancien format, encore dans ses 7 jours, plutôt que rien ; sans sa
   // VFF, prouvée par une règle plus lâche (L'Odyssée : un seul fichier d'une petite équipe) : le doute plutôt que l'erreur.
   // Un avis « VF » au format du jour (VFF prouvée ou non) : gardé bien au-delà (AVIS_VF_SECOURS_MS), une VF publiée ne

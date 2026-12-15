@@ -33,6 +33,11 @@ test("vffFranche : trois équipes en VFF, plus nombreuses que la VFQ (Klara, 8 d
   assert.equal(vffFranche(FRANCHE, 900), true);
   assert.equal(vffFranche([...FRANCHE, ...equipes("VFQ", "Q1", "Q2")], 900), true);
 });
+test("vffFranche : deux équipes mais trois fichiers VFF et aucune VFQ en face (The Last Pickpocket, 15 décembre 2026)", () => {
+  const f = [...equipes("VFF", "SUPPLY", "PiCKLES"), fichier("Film.2026.MULTi.VFF.2160p.WEB.H265-SUPPLY", -2)];
+  assert.equal(vffFranche(f, 900), true);
+  assert.equal(vffFranche([...f, ...equipes("VFQ", "Q1")], 900), false);
+});
 test("vffFranche : moins de trois équipes, ou la VFQ aussi nombreuse (Mutiny, L'Invitation) : non", () => {
   assert.equal(vffFranche(VFF, 900), false);
   assert.equal(vffFranche(equipes("VFF", "A", "A", "A"), 900), false);
@@ -113,7 +118,7 @@ test("trouvée et franche : remise si un autre avis l'a effacée", async () => {
   env.LIENS.jours.delete("movie/tt900");
   await tournee(Date.now() + 48 * H);
   assert.equal(recherches(), 2);
-  assert.equal(avis().vffDepuis, jour(-2));
+  assert.equal(avis().vffDepuis, jour(-2));
   assert.equal(avis().franche, true);
 });
 

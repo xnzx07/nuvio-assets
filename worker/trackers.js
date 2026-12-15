@@ -35,7 +35,9 @@ export function vffFranche(fichiers, tmdbId) {
   const vff = new Set(bons.filter((f) => VFF.test(f.title)).map((f) => f.title.toLowerCase()));
   const vfq = new Set(bons.filter((f) => !VFF.test(f.title) && VFQ.test(f.title)).map((f) => f.title.toLowerCase()));
   const equipes = new Set([...vff].map((t) => (/-([a-z0-9]+)(\.mkv|\.mp4)?$/.exec(t) || [])[1]).filter(Boolean));
-  return equipes.size >= EQUIPES_MIN && vff.size > vfq.size;
+  // Deux équipes suffisent quand aucun fichier ne porte la VFQ (The Last Pickpocket in New York) : les fausses VFF avaient
+  // toujours des VFQ en face, ou un fichier isolé.
+  return (equipes.size >= EQUIPES_MIN && vff.size > vfq.size) || (equipes.size >= 2 && vff.size >= 3 && vfq.size === 0);
 }
 
 const ATTENTE_MS = 20000;
