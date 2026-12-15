@@ -262,8 +262,12 @@ export function makeHandler({ fetchImpl = fetch, env = process.env } = {}) {
       // serveur des affiches (AVIS_DU_JOUR=on, avec la clé du relais), pas sur Vercel ni la machine GitHub.
       const ilYaUnAn = new Date(Date.parse(aujourdhui) - 365 * 86400000).toISOString().slice(0, 10);
       const recent = env.QUALITE !== "off" && (type === "series" ? !!facts.firstAir && facts.firstAir <= aujourdhui && facts.firstAir >= ilYaUnAn : sourcesUtiles(facts, aujourdhui));
-      const videoAvis = env.AVIS_DU_JOUR === "on" && env.RELAIS_KEY && recent && facts.imdbId
-        ? (type === "series" ? `series/${facts.imdbId}:${facts.lastSeason || 1}:1` : `movie/${facts.imdbId}`) : null;
+      // Une vieille série (Super Wings, le 15 décembre 2026 : sa saison 1 en français pour la personne, mais seulement en
+      // anglais et en russe chez Torrentio) : l'avis de l'addon aussi, sur sa saison 1, mais seulement si Torrentio n'y
+      // voit pas de VF (pas d'appel de plus au débrideur pour toutes les autres).
+      const vieilleSerie = env.QUALITE !== "off" && type === "series" && !!facts.firstAir && facts.firstAir <= aujourdhui && facts.firstAir < ilYaUnAn;
+      const videoAvis = env.AVIS_DU_JOUR === "on" && env.RELAIS_KEY && (recent || vieilleSerie) && facts.imdbId
+        ? (type === "series" ? `series/${facts.imdbId}:${recent ? facts.lastSeason || 1 : 1}:1` : `movie/${facts.imdbId}`) : null;
       // Pas encore sorti avec la note cachée : les autres notes ne seraient pas dessinées non plus.
       const notesCachees = reglages.sortie.cacherNote && !etatSortie(facts, aujourdhui).sorti;
       const notesUtiles = autresNotes && !notesCachees;
@@ -284,6 +288,7 @@ export function makeHandler({ fetchImpl = fetch, env = process.env } = {}) {
       // « MULTi.VFQ » chez Torrentio, huit fichiers TRUEFRENCH, VFF ou VF2 chez Lumio.
       const avisLu = videoAvis ? chrono.mesure("avis", Promise.resolve(qualiteLue).then(({ quality: q }) => (q && q.vff
         ? { vf: true, sources: Math.max(1, q.sources || 0), qualite: q.vfq || null }
+        : vieilleSerie && q && q.vf ? null
         : avisDuJour(env.ADDON_URL || ADDON_URL, videoAvis, env.RELAIS_KEY, fetchImpl)))) : null;
       const lectures = Promise.all([
         noteImdb && facts.imdbId ? chrono.mesure("imdb", lireNoteImdb(facts.imdbId, fetchImpl, ATTENTE_NOTES_MS)) : { note: undefined, manque: false },
@@ -350,7 +355,7 @@ export function makeHandler({ fetchImpl = fetch, env = process.env } = {}) {
       // Récent sans VF d'après l'avis du jour : « revoir », le serveur la redessine quelques heures plus tard.
       // Aussi sans avis du tout (plafond du jour, addon muet) : l'avis peut arriver dans l'heure par les rangées (Raison et
       // Sentiments, le 27 novembre 2026 : « Au cinéma » sur l'affiche, « VFQ possible » sur la fiche, d'après Lumio).
-      const aRevoir = (!!avisJour && avisJour.vf === false) || (!!videoAvis && !avisJour);
+      const aRevoir = (!!avisJour && avisJour.vf === false) || (!!videoAvis && !avisJour && !(vieilleSerie && qualiteTorrentio && qualiteTorrentio.vf));
       const saga = sagaVoulue ? rangSaga(filmsSaga, facts.tmdbId, aujourdhui) : null;
       // Une donnée qui manque pour une panne passagère (fichier IMDb pas lu : note TMDB en attendant ; photo des
       // tendances illisible : pas de N° ; image sans texte pas vérifiée) : cache court, pour l'avoir ensuite.

@@ -129,7 +129,9 @@ function libelleAVenir(a, annee, today) {
   const debut = `SAISON ${a.saison}`;
   const meme = annee && annee.saison === a.saison ? annee : null;
   const jour = a.date || (meme && /^\d{4}-\d{2}-\d{2}$/.test(meme.date || "") && meme.date > today ? meme.date : null);
-  if (jour) return jours(today, jour) <= 60 ? `${debut} BIENTÔT` : `${debut} LE ${jourMois(jour, today)}`;
+  // La date dès qu'on la connaît, à moins de 60 jours aussi (Emily in Paris, saison 6 le 24 déc. : « BIENTÔT » seulement
+  // sans date, comme l'Agenda de Kalyo, qui la donne).
+  if (jour) return `${debut} LE ${jourMois(jour, today)}`;
   if (meme && /^\d{4}-\d{2}$/.test(meme.date || "") && meme.date >= today.slice(0, 7)) {
     const an = meme.date.slice(0, 4);
     return `${debut} EN ${MOIS[Number(meme.date.slice(5, 7)) - 1]}${an === today.slice(0, 4) ? "" : ` ${an}`}`;
@@ -293,7 +295,7 @@ export function posterContent(facts, { imdbRating, rank, quality, notes, saga, s
   if (r.statut.on && statut) {
     if (statut === "salle") { libelle = libelleCinema(cinema, today, r.statut.forme === "compte"); if (quand) libelle2 = dateDe(quand, true); }
     // Série déjà là, sa nouvelle saison commence bientôt : « SAISON 3 BIENTÔT » (une nouvelle série : « BIENTÔT »).
-    else if (statut === "prochaine") libelle = `SAISON ${saisonProchaine} BIENTÔT`;
+    else if (statut === "prochaine") libelle = facts.nextEpisode && facts.nextEpisode > today ? `SAISON ${saisonProchaine} LE ${jourMois(facts.nextEpisode, today)}` : `SAISON ${saisonProchaine} BIENTÔT`;
     else libelle = quand ? dateDe(quand) : LIBELLES_STATUT[statut];
   }
   // Série : « NOUVEL ÉPISODE » (un épisode sorti il y a moins de 7 jours), puis « TERMINÉE » ou « ANNULÉE », si rien
@@ -305,6 +307,10 @@ export function posterContent(facts, { imdbRating, rank, quality, notes, saga, s
     libelle = libelleAVenir(saisonAVenir(facts, today), facts.anneeSaison, today);
     // En portrait, une date avec son année passerait sous le badge de qualité : sur deux lignes.
     const long = !paysage && libelle && libelle.length > 19 && /^(SAISON \d+) ((?:LE|EN) .+)$/.exec(libelle);
+    if (long) [libelle, libelle2] = [long[1], long[2]];
+  }
+  if (r.statut.on && statut === "prochaine" && !paysage && libelle && libelle.length > 19) {
+    const long = /^(SAISON \d+) (LE .+)$/.exec(libelle);
     if (long) [libelle, libelle2] = [long[1], long[2]];
   }
   // Le doute : VFF ou VFQ, les noms et les dates ne le disent pas (lib/qualite.js, avecDatesVff). Dessous, la date de la

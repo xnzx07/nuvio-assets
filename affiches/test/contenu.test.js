@@ -285,13 +285,14 @@ test("saison_a_venir_sur_l_affiche", () => {
   // l'année d'une autre saison, ou déjà passée : pas dite
   assert.equal(statut({ anneeSaison: { saison: 2, annee: "2027" } }), "SAISON 3 ANNONCÉE");
   assert.equal(statut({ anneeSaison: { saison: 3, annee: "2025" } }), "SAISON 3 ANNONCÉE");
-  // une date lointaine ; à moins de 60 jours, « BIENTÔT »
+  // une date lointaine, ou proche : la date dès qu'on la connaît (« BIENTÔT » seulement sans date)
   const datee = (d) => ({ seasons: [s(1, "2023-08-31"), s(2, "2026-03-10"), s(3, d)] });
   // en portrait, une date avec son année passerait sous le badge de qualité : sur deux lignes
   const loin = c(datee("2027-03-12"));
   assert.deepEqual([loin.statut, loin.statut2], ["SAISON 3", "LE 12 MARS 2027"]);
   assert.equal(posterContent({ ...serie, ...datee("2027-03-12") }, plein, "landscape", reglages("D1"), "2026-12-06").statut, "SAISON 3 LE 12 MARS 2027");
-  assert.equal(statut(datee("2027-01-10")), "SAISON 3 BIENTÔT");
+  const proche = c(datee("2027-01-10"));
+  assert.deepEqual([proche.statut, proche.statut2], ["SAISON 3", "LE 10 JANV. 2027"]);
   assert.equal(c({ nextEpisode: "2027-06-04", nextSeason: 3, nextEpisodeNumber: 1 }).statut2, "LE 4 JUIN 2027");
   // la date annoncée dans la presse (addon) quand TMDB n'en a pas : le mois, ou le jour
   const presse = (date) => ({ anneeSaison: { saison: 3, annee: date.slice(0, 4), date } });
@@ -550,9 +551,9 @@ test("serie_fin_et_avancement", () => {
   // Vieille série jamais doublée (Signal) : sa saison 1 sans VF → « BIENTÔT » en noir et blanc, comme un film.
   const jamaisDoublee = contenu({ ...enCours, firstAir: "2016-01-22" }, { ...plein, quality: { uhd: false, extra: null, vf: false, sources: 4 } }, "poster", reglages("3i1"));
   assert.deepEqual([jamaisDoublee.statut, jamaisDoublee.gris], ["BIENTÔT", true]);
-  // Sa saison 3 commence bientôt : « SAISON 3 BIENTÔT », en couleur (pas « BIENTÔT » comme une nouvelle série).
+  // Sa saison 3 commence bientôt : « SAISON 3 LE 2 NOV. », en couleur (pas « BIENTÔT » comme une nouvelle série). Sans date : « SAISON 3 BIENTÔT ».
   const prochaine = contenu({ ...serie, nextEpisode: "2026-11-02", nextSeason: 3, nextEpisodeNumber: 1 }, plein, "poster", reglages("3h1"));
-  assert.deepEqual([prochaine.statut, prochaine.gris], ["SAISON 3 BIENTÔT", false]);
+  assert.deepEqual([prochaine.statut, prochaine.gris], ["SAISON 3 LE 2 NOV.", false]);
 });
 
 // MyAnimeList (animés) à côté des autres ; la moyenne : une seule note, celles qu'on a ramenées sur 10.
