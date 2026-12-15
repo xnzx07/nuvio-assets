@@ -9,6 +9,8 @@ import { Readable } from "node:stream";
 import { readFileSync, writeFileSync, renameSync } from "node:fs";
 
 export const GUIDE_SOURCE = "https://xmltvfr.fr/xmltv/xmltv.xml.gz";
+/** Le guide portugais (iptv-epg.org, 195 chaînes, 7 jours) : pour la télé d'un addon portugais, lu avec le français. */
+export const GUIDE_SOURCE_PT = "https://iptv-epg.org/files/epg-pt.xml.gz";
 const AVANT_S = 3600;
 const APRES_S = 36 * 3600;
 const RESUME_MAX = 600;
@@ -98,7 +100,7 @@ export async function lireGuide(flux, { maintenant }) {
  * Le guide du serveur : `index()` (les chaînes qui ont des programmes) et `chaine(id)`, `rafraichir()` (télécharge et
  * relit), `demarrer()` (copie disque de moins de 24 h, sinon téléchargement ; puis chaque jour après 5 h UTC).
  */
-export function creerGuide({ fetch: fetchImpl = globalThis.fetch, horloge = Date.now, disque = null, source = GUIDE_SOURCE, journal = console } = {}) {
+export function creerGuide({ fetch: fetchImpl = globalThis.fetch, horloge = Date.now, disque = null, source = [GUIDE_SOURCE, GUIDE_SOURCE_PT], journal = console } = {}) {
   let etat = { t: 0, chaines: [], programmes: new Map() };
   let encours = null;
   let minuterie = null;
@@ -130,13 +132,32 @@ export function creerGuide({ fetch: fetchImpl = globalThis.fetch, horloge = Date
     }
   }
 
-  async function telecharger() {
-    const r = await fetchImpl(source, { headers: { "User-Agent": "Mozilla/5.0 (guide TV)" }, signal: AbortSignal.timeout(5 * 60000) });
+  /** Un guide XMLTV compressé, lu au fil de l'eau ; une erreur est rendue à l'appelant. */
+  async function lireSource(url, t) {
+    const r = await fetchImpl(url, { headers: { "User-Agent": "Mozilla/5.0 (guide TV)" }, signal: AbortSignal.timeout(5 * 60000) });
     if (!r.ok || !r.body) throw new Error(`guide TV : ${r.status}`);
     const flux = Readable.fromWeb(r.body).pipe(createGunzip());
+    return lireGuide(flux, { maintenant: Math.floor(t / 1000) });
+  }
+
+  // une source en panne n'empêche pas les autres : le guide français reste servi si le portugais ne répond plus
+  async function telecharger() {
     const t = horloge();
-    const { chaines, programmes } = await lireGuide(flux, { maintenant: Math.floor(t / 1000) });
-    if (!programmes.size) throw new Error("guide TV vide");
+    const chaines = [];
+    const programmes = new Map();
+    let reussies = 0;
+    for (const url of [].concat(source)) {
+      try {
+        const lu = await lireSource(url, t);
+        if (!lu.programmes.size) throw new Error("guide TV vide");
+        chaines.push(...lu.chaines);
+        for (const [id, liste] of lu.programmes) programmes.set(id, liste);
+        reussies++;
+      } catch (e) {
+        journal.warn(`guide TV (${new URL(url).host}) : ${e.message}`);
+      }
+    }
+    if (!reussies) throw new Error("guide TV : aucune source");
     appliquer(t, chaines, programmes);
     ecrire();
     journal.log(`guide TV : ${etat.chaines.length} chaînes`);
