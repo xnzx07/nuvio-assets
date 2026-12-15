@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { statutDe, etatSortie, suiteSerie, libelleSuite } from "../lib/statut.js";
+import { statutDe, etatSortie, suiteSerie, libelleSuite, saisonVf } from "../lib/statut.js";
 
 const AUJ = "2026-10-20";
 const jours = (n) => new Date(Date.parse(AUJ) + n * 86400000).toISOString().slice(0, 10);
@@ -285,22 +285,30 @@ test("sources : série récente sans VF → pas sortie", () => {
   assert.deepEqual(etatSortie(s, AUJ, { vf: false, sources: 14 }), { sorti: false, statut: "bientot" });
   // Sur une plateforme en France qui la double : rien ne change.
   assert.deepEqual(etatSortie({ ...s, plateformeFrance: true }, AUJ, { vf: false, sources: 14 }), { sorti: true, statut: "nouveau" });
-  // One Piece : la saison en cours (23) pas encore en VF, mais la série l'est : rien ne change, les sources ne jugent
-  // que les nouvelles séries. Doraemon (2005, une seule « saison » de mille épisodes) non plus.
+  // One Piece : la saison en cours (23) pas encore en VF, mais la série l'est : les sources lues sont celles de sa
+  // saison 1 (saisonVf), avec VF : rien ne change. Doraemon (2005, une seule « saison » de mille épisodes) non plus.
   const onePiece = { ...serie("1999-10-20", [{ season_number: 22, air_date: "2025-01-05" }, { season_number: 23, air_date: jours(-12) }]), lastEpisode: jours(-2), lastSeason: 23 };
   assert.equal(etatSortie(onePiece, AUJ).statut, "saison");
-  assert.deepEqual(etatSortie(onePiece, AUJ, { vf: false, sources: 35 }), etatSortie(onePiece, AUJ));
+  assert.equal(saisonVf(onePiece, AUJ), 1);
+  assert.equal(saisonVf(s, AUJ), 1);
+  assert.equal(saisonVf({ ...s, lastSeason: 3 }, AUJ), 3);
+  assert.deepEqual(etatSortie(onePiece, AUJ, { vf: true, sources: 35 }), etatSortie(onePiece, AUJ));
   const doraemon = { ...serie("2005-04-15", [{ season_number: 1, air_date: "2005-04-15" }]), lastEpisode: jours(-4), lastSeason: 1 };
-  assert.deepEqual(etatSortie(doraemon, AUJ, { vf: false, sources: 3 }), { sorti: true, statut: null });
+  assert.deepEqual(etatSortie(doraemon, AUJ, { vf: true, sources: 3 }), { sorti: true, statut: null });
+  // Signal (coréenne de 2016, jamais doublée) : sa saison 1 n'a aucune VF → pas sortie, comme un film sans VF.
+  const signal = { ...serie("2016-01-22", [{ season_number: 1, air_date: "2016-01-22" }]), lastEpisode: "2016-03-12", lastSeason: 1 };
+  assert.deepEqual(etatSortie(signal, AUJ, { vf: false, sources: 4 }), { sorti: false, statut: "bientot" });
+  assert.deepEqual(etatSortie({ ...signal, plateformeFrance: true }, AUJ, { vf: false, sources: 4 }), { sorti: true, statut: null });
   assert.deepEqual(etatSortie(s, AUJ, { vf: true, sources: 14 }), { sorti: true, statut: "nouveau" });
   // Aucune source du tout (Small Town Remedy, diffusée depuis deux jours) : regardable nulle part, pas sortie non plus ;
   // sur une plateforme en France qui la double, si. Sources pas lues (Torrentio en panne) : rien ne change.
   assert.deepEqual(etatSortie(s, AUJ, { vf: false, sources: 0 }), { sorti: false, statut: "bientot" });
   assert.deepEqual(etatSortie({ ...s, plateformeFrance: true }, AUJ, { vf: false, sources: 0 }), { sorti: true, statut: "nouveau" });
   assert.deepEqual(etatSortie(s, AUJ, null), { sorti: true, statut: "nouveau" });
-  // Vieille série (dernier épisode il y a plus d'un an) : rien ne change.
+  // Vieille série (dernier épisode il y a plus d'un an) : jugée aussi (ses sources sont celles de sa saison 1).
   const vieille = { ...serie("2018-01-01"), lastEpisode: "2019-05-01" };
-  assert.deepEqual(etatSortie(vieille, AUJ, { vf: false, sources: 14 }), etatSortie(vieille, AUJ));
+  assert.deepEqual(etatSortie(vieille, AUJ, { vf: false, sources: 14 }), { sorti: false, statut: "bientot" });
+  assert.deepEqual(etatSortie(vieille, AUJ, { vf: true, sources: 14 }), etatSortie(vieille, AUJ));
 });
 
 // 3670 : projeté en festival et sorti en Corée il y a plus d'un an, sortie au cinéma en France dans un mois : pas un

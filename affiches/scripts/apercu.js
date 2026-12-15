@@ -10,6 +10,7 @@ import { ratingOf } from "../lib/notes.js";
 import { trendingRank } from "../lib/tendances.js";
 import { qualityOf } from "../lib/qualite.js";
 import { posterContent } from "../lib/contenu.js";
+import { saisonVf } from "../lib/statut.js";
 import { draw } from "../lib/dessin.js";
 import { lireReglages } from "../lib/lien-affiches.js";
 
@@ -37,7 +38,7 @@ for (const t of titres) {
   const facts = await titleFacts(env, { type, id, imdb: "" });
   if (!facts) { console.log(t, "inconnu"); continue; }
   const [imdbRating, rank, quality] = await Promise.all([
-    ratingOf(facts.imdbId), trendingRank(env, type, facts.tmdbId), qualityOf(type, facts.imdbId, facts.lastSeason),
+    ratingOf(facts.imdbId), trendingRank(env, type, facts.tmdbId), qualityOf(type, facts.imdbId, saisonVf(facts, new Date().toISOString().slice(0, 10))),
   ]);
   for (const s of styles) {
     const reglages = lireReglages(new URLSearchParams(s ? "s=1." + s : ""));

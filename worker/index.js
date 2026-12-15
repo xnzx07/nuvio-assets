@@ -531,8 +531,9 @@ function episodeNote(ep, today) {
 async function noteSerie(env, d, imdb, wp, today) {
   const ep = episodeNote(episodeOf(d), today);
   const debut = d.first_air_date || "";
-  if (!debut || debut > today || debut < addDays(today, -365) || vfSurPlateforme(wp, d.original_language)) return ep;
-  const saison = (d.last_episode_to_air && d.last_episode_to_air.season_number) || d.number_of_seasons || 1;
+  if (!debut || debut > today || vfSurPlateforme(wp, d.original_language)) return ep;
+  // Une vieille série est jugée sur sa saison 1 (sa dernière saison manque souvent de VF), une nouvelle sur la dernière.
+  const saison = debut < addDays(today, -365) ? 1 : (d.last_episode_to_air && d.last_episode_to_air.season_number) || d.number_of_seasons || 1;
   const lu = await sourcesSerie(env, imdb, saison);
   if (!sansVf(lu)) return ep;
   return ep ? `${ep} · pas encore en VF` : "Pas encore en VF";
@@ -945,7 +946,8 @@ async function sourcesVfSeries(env, series, lire = lireVf) {
   const cle = (x) => `series/${x.imdb}:${x.saison}:1`;
   const lus = await lire(env, liste.map(cle));
   const vus = await avecAvisPhoto(env, "series", new Map(liste.map((x) => [x.imdb, lus.get(cle(x))]).filter(([, x]) => x)), lire);
-  return lire === lireVf ? avecAvisDuJour(env, vus, liste.map((x) => [x.imdb, cle(x)])) : vus;
+  // Une vieille série (saison 1) : les sources seules, sans demander Lumio (plafond de demandes par jour).
+  return lire === lireVf ? avecAvisDuJour(env, vus, liste.filter((x) => !x.vieille).map((x) => [x.imdb, cle(x)])) : vus;
 }
 
 /**
@@ -2415,22 +2417,25 @@ async function filmsRegardables(env, released, today, max, lire = lireVf) {
 
 /**
  * Les séries déjà en VF chez soi parmi `released` (déjà diffusées, dans leur ordre), au plus `max` : { picked, infos }.
- * Même règle que leurs affiches (affiches/lib/statut.js) : seule une nouvelle série (première diffusion il y a moins
- * d'un an) est jugée, d'après les sources de sa dernière saison ; sans aucune VF (aucune source en VF, ou aucune source
- * du tout : Small Town Remedy, chinoise, diffusée depuis deux jours), elle est écartée, sauf sur une plateforme en
- * France qui la double. Sans identifiant IMDb, aussi (sansImdb). Une vieille série reste toujours (sa dernière saison
- * manque souvent de VF, pas la série) ; une série pas lue (fiche, sources) aussi.
+ * Même règle que leurs affiches (affiches/lib/statut.js) : toute série est jugée sur les sources du 1er épisode d'une
+ * saison (la dernière pour une nouvelle série, première diffusion il y a moins d'un an ; la 1re pour une vieille : sa
+ * dernière saison manque souvent de VF, One Piece, alors qu'une série jamais doublée, Signal, n'en a nulle part) ; sans
+ * aucune VF (aucune source en VF, ou aucune source du tout : Small Town Remedy, chinoise, diffusée depuis deux jours),
+ * elle est écartée, sauf sur une plateforme en France qui la double. Sans identifiant IMDb, aussi (sansImdb). Une série
+ * pas lue (fiche, sources) reste.
  */
 async function seriesRegardables(env, released, today, max, lire = lireVf) {
-  const nouvelle = (it) => (it.first_air_date || "") >= addDays(today, -365);
-  const aLire = released.slice(0, max + 8).filter(nouvelle).slice(0, MAX_CHECKED);
+  const aLire = released.slice(0, max + 8).slice(0, MAX_CHECKED);
   const budget = { cinemeta: CINEMETA_PAR_PAGE };
   const lues = await Promise.all(aLire.map((it) => extraInfo(env, "series", it.id, budget)));
   const infos = new Map(aLire.map((it, i) => [it.id, lues[i]]));
-  const sources = await sourcesVfSeries(env, lues.filter((x) => x.imdb && x.serie).map((x) => ({ imdb: x.imdb, saison: x.serie.lastSeason })), lire);
+  const sources = await sourcesVfSeries(env, lues.filter((x) => x.imdb && x.serie).map((x) => {
+    const vieille = x.serie.firstAir < addDays(today, -365);
+    return { imdb: x.imdb, saison: vieille ? 1 : x.serie.lastSeason, vieille };
+  }), lire);
   const picked = released.filter((it) => {
     const info = infos.get(it.id);
-    if (!nouvelle(it) || !info || !info.serie || info.serie.plateformeFr) return true;
+    if (!info || !info.serie || info.serie.plateformeFr) return true;
     if (sansImdb(info, it)) return false;
     const lu = sources.get(info.imdb);
     return !(lu && lu.vf === false);

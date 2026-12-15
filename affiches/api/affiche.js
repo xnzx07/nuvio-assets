@@ -14,7 +14,7 @@ import { lireNoteImdb } from "../lib/notes.js";
 import { lireRang, secondesAvantBascule, ADDON_URL } from "../lib/tendances.js";
 import { qualityOf, avisDuJour, qualiteDeQ, avecAvisDoute, vffProuvee, vfDuFrancais } from "../lib/qualite.js";
 import { posterContent, contentKey } from "../lib/contenu.js";
-import { etatSortie, sourcesUtiles, dispoChezSoi, estimationDe, besoinEstimation, LIBELLES_FIN, seulementAuCinema } from "../lib/statut.js";
+import { etatSortie, sourcesUtiles, saisonVf, dispoChezSoi, estimationDe, besoinEstimation, LIBELLES_FIN, seulementAuCinema } from "../lib/statut.js";
 import { lireEstimations } from "../lib/estimations.js";
 import { lireSansVf } from "../lib/sans-vf.js";
 import { lireReglages, lireReglagesPaysage, ecrireReglages } from "../lib/lien-affiches.js";
@@ -158,7 +158,7 @@ function qualiteATemps(type, facts, fetchImpl, relais, cle, attente = ATTENTE_QU
   // Titre récent (film de moins d'un an déjà sorti, nouvelle série) : la VF vient aussi de StreamFusion.
   const jour = jourParis(), ilYaUnAn = new Date(Date.parse(jour) - 365 * 86400000).toISOString().slice(0, 10);
   const sf = avecStreamFusion && (type === "series" ? !!facts.firstAir && facts.firstAir <= jour && facts.firstAir >= ilYaUnAn : sourcesUtiles(facts, jour));
-  const lue = qualityOf(type, facts.imdbId, facts.lastSeason, fetchImpl, relais, cle, sf).then((quality) => ({ enRetard: false, quality }));
+  const lue = qualityOf(type, facts.imdbId, saisonVf(facts, jour), fetchImpl, relais, cle, sf).then((quality) => ({ enRetard: false, quality }));
   return Promise.race([lue, delai])
     .finally(() => clearTimeout(timer));
 }
@@ -256,7 +256,8 @@ export function makeHandler({ fetchImpl = fetch, env = process.env } = {}) {
         estimationManque = estimationManque || manque;
       }
       // Les sources (lues avec la qualité) disent si le titre est en VF : lues aussi sans le badge, pour un titre récent.
-      const lireSources = qualite || langue || (env.QUALITE !== "off" && sourcesUtiles(facts, aujourdhui));
+      // Une série, vieille ou non, est jugée sur ses sources (saisonVf).
+      const lireSources = qualite || langue || (env.QUALITE !== "off" && (sourcesUtiles(facts, aujourdhui) || (type === "series" && !!facts.firstAir && facts.firstAir <= aujourdhui)));
       // L'avis VF du jour de l'addon (le même que ses rangées et ses fiches), pour un titre récent : seulement sur le
       // serveur des affiches (AVIS_DU_JOUR=on, avec la clé du relais), pas sur Vercel ni la machine GitHub.
       const ilYaUnAn = new Date(Date.parse(aujourdhui) - 365 * 86400000).toISOString().slice(0, 10);

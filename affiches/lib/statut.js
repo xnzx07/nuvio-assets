@@ -199,18 +199,26 @@ function sortieFilm(facts, today, sources) {
 }
 
 /**
- * Série : les sources lues sont celles du 1er épisode de sa dernière saison, souvent pas encore doublée (One Piece,
- * saison 23 ; la saison en cours de New York Unité spéciale) alors que la série l'est : elles ne jugent que les
- * nouvelles séries (première diffusion il y a moins d'un an). Sans VF dans ces sources (ou sans aucune source : Small
- * Town Remedy, chinoise, diffusée depuis deux jours, n'est regardable nulle part), une nouvelle série n'est pas sortie : « Bientôt », en noir et blanc ; sauf sur une plateforme en France
- * qui la double (série en anglais ou en français, Netflix, Disney+). Une vieille série dont seule la dernière saison
- * (ou un seul « saison » de mille épisodes, Doraemon) manque de VF : rien ne change.
+ * Série : les sources lues sont celles du 1er épisode de la saison de référence (saisonVf). Sans VF dans ces sources
+ * (ou sans aucune source : Small Town Remedy, chinoise, diffusée depuis deux jours, n'est regardable nulle part), la
+ * série n'est pas sortie : « Bientôt », en noir et blanc ; sauf sur une plateforme en France qui la double (série en
+ * anglais ou en français, Netflix, Disney+). Une vieille série est jugée sur sa saison 1 : sa dernière saison sans VF
+ * (One Piece) ne change rien.
  */
 function sortieSerie(facts, today, sources) {
   const base = sortieSerieDates(facts, today), s = lues(sources);
-  const nouvelle = !!facts.firstAir && facts.firstAir >= ajoute(today, -365);
-  if (!base.sorti || !s || s.vf || !nouvelle || facts.plateformeFrance) return base;
+  if (!base.sorti || !s || s.vf || facts.plateformeFrance) return base;
   return { sorti: false, statut: "bientot" };
+}
+
+/**
+ * La saison dont on lit les sources (son 1er épisode) : la dernière pour une nouvelle série (première diffusion il y a
+ * moins d'un an), la 1re pour une vieille : sa dernière saison manque souvent de VF (One Piece, saison 23) alors que la
+ * série est doublée, tandis qu'une série jamais doublée (Signal, coréenne de 2016) n'a de VF dans aucune saison.
+ */
+export function saisonVf(facts, today) {
+  const nouvelle = !!facts.firstAir && facts.firstAir >= ajoute(today, -365);
+  return nouvelle ? (facts.lastSeason || 1) : 1;
 }
 
 /** Une nouvelle saison (la 2e ou plus) commence dans moins de 60 jours : « SAISON 3 BIENTÔT », série en couleur. */

@@ -598,20 +598,22 @@ test("sources_lues_pour_un_titre_recent", async () => {
 // Fin d'une série : « TERMINÉE » ne change pas avec le jour, cache normal (pas redessinée chaque jour pour elle).
 // Avancement : jusqu'au lendemain du prochain épisode.
 test("serie_fin_et_avancement_caches", async () => {
+  // La saison 1 d'une série déjà là est jugée sur ses sources : ici avec une VF.
+  const vf = async () => json({ streams: [{ name: "Torrentio\n1080p", title: "Serie.S01E01.MULTi.VFF.1080p" }] });
   const base = { ...film, id: 94605, release_date: undefined, first_air_date: "2020-01-01", last_episode_to_air: { air_date: "2025-02-01", season_number: 2, episode_number: 5 },
     seasons: [{ season_number: 2, air_date: "2025-01-01", episode_count: 8 }] };
-  const finie = await makeHandler({ fetchImpl: internet({ detail: json({ ...base, status: "Ended" }) }), env })(req("type=series&shape=poster&id=tmdb:94605&s=1.3h1"));
+  const finie = await makeHandler({ fetchImpl: internet({ detail: json({ ...base, status: "Ended" }), torrentio: vf }), env })(req("type=series&shape=poster&id=tmdb:94605&s=1.3h1"));
   assert.equal(finie.status, 200);
   assert.equal(finie.headers.get("Cache-Control"), "public, max-age=604800");
-  const sansFin = await makeHandler({ fetchImpl: internet({ detail: json({ ...base, status: "Ended" }) }), env })(req("type=series&shape=poster&id=tmdb:94605"));
+  const sansFin = await makeHandler({ fetchImpl: internet({ detail: json({ ...base, status: "Ended" }), torrentio: vf }), env })(req("type=series&shape=poster&id=tmdb:94605"));
   assert.notEqual(finie.headers.get("ETag"), sansFin.headers.get("ETag"));
   const prochain = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
   const enCours = { ...base, status: "Returning Series", next_episode_to_air: { air_date: prochain } };
-  const res = await makeHandler({ fetchImpl: internet({ detail: json(enCours) }), env })(req("type=series&shape=poster&id=tmdb:94605&s=1.3i1"));
+  const res = await makeHandler({ fetchImpl: internet({ detail: json(enCours), torrentio: vf }), env })(req("type=series&shape=poster&id=tmdb:94605&s=1.3i1"));
   assert.equal(res.status, 200);
   assert.ok(age(res, "Cache-Control") <= 5 * 86400 && age(res, "Cache-Control") >= 2 * 86400, res.headers.get("Cache-Control"));
   // Sans le réglage : cache normal.
-  const sans = await makeHandler({ fetchImpl: internet({ detail: json(enCours) }), env })(req("type=series&shape=poster&id=tmdb:94605"));
+  const sans = await makeHandler({ fetchImpl: internet({ detail: json(enCours), torrentio: vf }), env })(req("type=series&shape=poster&id=tmdb:94605"));
   assert.equal(sans.headers.get("Cache-Control"), "public, max-age=604800");
 });
 
@@ -964,4 +966,15 @@ test("vfq_possible_moitie_noir_et_blanc", async () => {
   assert.ok(coloree(data, info.width, Math.round(info.width * 0.75), y) <= 6, "la moitié droite en noir et blanc");
   const non = await lancer({ vf: false, sources: 3 });
   assert.equal(non.vf, "false", "Lumio dit non : pas de VF");
+});
+
+// Signal (coréenne de 2016, jamais doublée) : sa saison 1 n'a aucune VF → pas sortie, comme un film sans VF (2026-12-15).
+test("vieille_serie_sans_vf_en_gris", async () => {
+  const base = { ...film, id: 94606, release_date: undefined, first_air_date: "2016-01-22", last_episode_to_air: { air_date: "2016-03-12", season_number: 1, episode_number: 16 },
+    seasons: [{ season_number: 1, air_date: "2016-01-22", episode_count: 16 }], status: "Ended" };
+  const sans = internet({ detail: json(base), torrentio: async () => json({ streams: [{ name: "Torrentio\n1080p", title: "Signal.S01E01.KOREAN.1080p" }] }) });
+  const res = await makeHandler({ fetchImpl: sans, env })(req("type=series&shape=poster&id=tmdb:94606&s=1.3h1"));
+  assert.equal(res.status, 200);
+  assert.ok(sans.calls.some((u) => u.includes("torrentio") && u.includes(":1:1")), "Torrentio lu, sur la saison 1");
+  assert.match(res.headers.get("X-Affiche-Sortie") || "", /bientot|sorti=0|non/i, res.headers.get("X-Affiche-Sortie"));
 });
