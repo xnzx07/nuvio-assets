@@ -1,7 +1,7 @@
 import { test, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import worker, { oublierInfos, oublierBandesAnnonces, oublierEdits, oublierAvis, ageFinal, oublierAgesCnc, oublierFillers, creditsScene, afficheDeFrance } from "../worker/index.js";
+import worker, { oublierInfos, oublierBandesAnnonces, oublierEdits, oublierAvis, ageFinal, oublierAgesCnc, oublierFillers, creditsScene, afficheDeFrance, trailersDispo } from "../worker/index.js";
 import { fakeD1 } from "./support/d1.mjs";
 import { resetFails } from "../worker/hote.js";
 
@@ -2167,4 +2167,21 @@ test("jour_j_la_vf_arrive_le_film_passe_dans_dispo_depuis_peu", async () => {
   const semaine = (await (await get("/catalog/movie/accueil-vod-semaine.json")).json()).metas;
   assert.equal(semaine[0].name, "Aujourd'hui");
   assert.equal(semaine[0].description.split("\n")[0], `📅 Dispo depuis le ${court(jourParis(0))}`);
+});
+
+// Une bande-annonce TMDB que YouTube ne sert plus (oEmbed en 404) n'est pas proposée : la suivante prend sa place.
+test("trailersDispo_ecarte_la_video_supprimee_sur_youtube", async () => {
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("9MSRQD8hJ3s")) return new Response("Not Found", { status: 404 });
+    if (u.includes("ERREUR")) throw new Error("réseau coupé");
+    return new Response("{}", { status: 200 });
+  };
+  const videos = [
+    { site: "YouTube", type: "Trailer", iso_639_1: "fr", name: "Bande annonce VF (supprimée)", key: "9MSRQD8hJ3s", size: 1080 },
+    { site: "YouTube", type: "Trailer", iso_639_1: "en", name: "Official Trailer", key: "iXA7BmrBBxs", size: 1080 },
+    { site: "YouTube", type: "Trailer", iso_639_1: "en", name: "Teaser qui ne répond pas", key: "ERREUR00000", size: 720 },
+  ];
+  const ids = (await trailersDispo(videos, 4)).map((t) => t.ytId);
+  assert.deepEqual(ids, ["iXA7BmrBBxs", "ERREUR00000"]);
 });

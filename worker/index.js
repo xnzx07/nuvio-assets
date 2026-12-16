@@ -432,7 +432,7 @@ async function lireInfo(env, kind, tmdbId, budget) {
     backdrop: backdrop ? backdrop.file_path : null,
     // Affiche du Québec remplacée (afficheDeFrance), pour les rangées en français de France (pas la région Québec)
     posterFr: afficheDeFrance(j.images && j.images.posters, j.poster_path),
-    trailers: trailersOf(j.videos && j.videos.results).slice(0, 2),
+    trailers: await trailersDispo(j.videos && j.videos.results, 2),
   };
 }
 
@@ -3138,7 +3138,7 @@ export function afficheDeFrance(posters, chosen) {
 // Vraie VF : TMDB classe aussi en « fr » les VOSTFR (son original, sous-titres français).
 const isVf = (lang, name) => lang === "fr" && !/\bVOST/i.test(name || "");
 
-function trailersOf(videos) {
+function trailersOf(videos, max = 4) {
   return (videos || [])
     .filter((v) => v.site === "YouTube" && (v.type === "Trailer" || v.type === "Teaser"))
     // VF d'abord, puis VOSTFR, puis la meilleure définition (4K, 1080p, 720p…) : Nuvio lit la première dans
@@ -3146,8 +3146,32 @@ function trailersOf(videos) {
     .sort((a, b) => isVf(b.iso_639_1, b.name) - isVf(a.iso_639_1, a.name) || (b.iso_639_1 === "fr") - (a.iso_639_1 === "fr")
       || (b.size || 0) - (a.size || 0) || (b.type === "Trailer") - (a.type === "Trailer")
       || (b.official === true) - (a.official === true))
-    .slice(0, 4)
+    .slice(0, max)
     .map((v) => ({ source: v.key, ytId: v.key, type: v.type, name: v.name, lang: v.iso_639_1 }));
+}
+
+/**
+ * YouTube répond 404 à l'oEmbed d'une vidéo supprimée ou rendue privée (« Vidéo non disponible ») : TMDB la garde
+ * quand même. Une erreur réseau ou une autre réponse ne compte pas : la vidéo reste proposée.
+ */
+export async function ytExiste(key) {
+  try {
+    const url = `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/watch?v=${key}`)}`;
+    const res = await fetch(url, { cf: { cacheTtl: 86400, cacheEverything: true } });
+    return res.status !== 404;
+  } catch (e) {
+    return true;
+  }
+}
+
+/**
+ * Les bandes-annonces YouTube de TMDB (trailersOf), sans celles que YouTube ne sert plus. On en regarde quelques
+ * de plus pour garder `max` valables.
+ */
+export async function trailersDispo(videos, max = 4) {
+  const candidats = trailersOf(videos, max + 2);
+  const ok = await Promise.all(candidats.map((t) => ytExiste(t.ytId)));
+  return candidats.filter((_, i) => ok[i]).slice(0, max);
 }
 
 // Bande-annonce en VF quand TMDB n'en a pas (séries, films moins connus) : préparée la nuit par l'API YouTube officielle
@@ -3255,7 +3279,7 @@ async function meta(env, kind, id, cfg, today, ctx, opts = {}) {
   const cert = movie
     ? ((releases.find((r) => r.iso_3166_1 === cfg.g) || {}).release_dates || []).map((r) => r.certification).find(Boolean)
     : ((brut.content_ratings && brut.content_ratings.results || []).find((r) => r.iso_3166_1 === cfg.g) || {}).rating;
-  const trailers = trailersOf(brut.videos && brut.videos.results);
+  const trailers = await trailersDispo(brut.videos && brut.videos.results);
   // Pas de VF sur TMDB : celle préparée la nuit (data/bandes-annonces-vf.json, une VF ou à défaut une VOSTFR), attendue
   // en fin de fiche.
   const vfJob = short === "fr" && imdb && !trailers.some((t) => isVf(t.lang, t.name)) ? vfTrailer(kind, imdb).catch(() => null) : null;
