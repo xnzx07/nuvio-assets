@@ -595,8 +595,12 @@ input[type=text] {
 aside { position: sticky; top: 18px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; min-width: 0; }
 /* Trop haut pour la fenêtre : la colonne prend toute la hauteur, l'écran reste collé en haut (en entier)
    et le billet arrive en bas, à la fin du défilement. */
-aside.long { position: relative; top: auto; align-self: stretch; grid-template-rows: minmax(0, 1fr) auto auto; }
-aside.long .stage:not(.big) { position: sticky; top: var(--stage-top, 18px); }
+aside.long { position: relative; top: auto; align-self: stretch; display: flex; flex-direction: column; gap: 22px; }
+aside.long .rail { display: contents; }
+aside.long .stage:not(.big) { position: sticky; top: var(--stage-top, 18px); order: 0; }
+/* Le billet reste collé juste sous l'aperçu, même déplié (« Installer à la main ») : il ne tombe plus en bas. */
+aside.long .ticket { order: 1; position: sticky; top: var(--ticket-top, 18px); max-height: max(120px, calc(100vh - var(--ticket-top, 18px) - 18px)); overflow: auto; }
+aside.long .caption { order: 2; }
 
 /* ---------- Le billet ---------- */
 .ticket { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 74px; color: var(--ink); filter: drop-shadow(0 16px 30px rgba(0,0,0,.5)); }
@@ -3124,7 +3128,10 @@ function placeAside() {
   const long = besoin > innerHeight;
   asideEl.classList.toggle("long", long);
   asideEl.style.top = long ? "" : Math.min(18, innerHeight - asideEl.offsetHeight - 18) + "px";
-  asideEl.style.setProperty("--stage-top", Math.min(18, innerHeight - stageEl.offsetHeight - 18) + "px");
+  const stageTop = Math.min(18, innerHeight - stageEl.offsetHeight - 18);
+  asideEl.style.setProperty("--stage-top", stageTop + "px");
+  // Le billet se colle juste sous l'aperçu (écart de 22 px, comme la colonne).
+  asideEl.style.setProperty("--ticket-top", (stageTop + stageEl.offsetHeight + 22) + "px");
 }
 addEventListener("resize", placeAside);
 const asideRO = new ResizeObserver(placeAside); [asideEl, stageEl, ticketEl].forEach((el) => asideRO.observe(el)); placeAside();
