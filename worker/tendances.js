@@ -138,6 +138,6 @@ export async function routeTendances(env, kind, headers, classer = null, corrige
     ...(photo.vfi && Object.keys(photo.vfi).length ? { vfi: photo.vfi } : {}) });
   // Classement en échec : 5 minutes, pour reprendre la vraie photo ensuite.
   if (photo.provisoire) return rendre(corps, Math.min(300, secondesAvantBascule()));
-  await caches.default.put(cle, new Response(corps, { headers: { "Cache-Control": `public, max-age=${duree}` } }));
+  await caches.default.put(cle, new Response(corps, { headers: { "Cache-Control": `public, max-age=${duree}` } })).catch(() => {});
   return rendre(corps, duree);
 }

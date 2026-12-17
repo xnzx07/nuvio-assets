@@ -432,7 +432,9 @@ async function lireInfo(env, kind, tmdbId, budget) {
     backdrop: backdrop ? backdrop.file_path : null,
     // Affiche du Québec remplacée (afficheDeFrance), pour les rangées en français de France (pas la région Québec)
     posterFr: afficheDeFrance(j.images && j.images.posters, j.poster_path),
-    trailers: await trailersDispo(j.videos && j.videos.results, 2),
+    // Pas d'appel YouTube oEmbed ici (lireInfo tourne sur 20 à 25 titres par page ou dans corrigerTendances : jusqu'à
+    // 100 appels sortants, au-dessus de la limite Cloudflare de 50). La vérification YouTube reste sur la fiche (/meta).
+    trailers: trailersOf(j.videos && j.videos.results, 2),
   };
 }
 
@@ -860,7 +862,7 @@ async function avisPhoto(env, kind) {
   const deja = avisLu.get(kind);
   if (deja && Date.now() - deja.t < AVIS_MS) return deja.vfi;
   try {
-    const res = await fetch(`${relaisUrl(env)}/tendances/${kind === "series" ? "series.json?v=9" : "movie.json?v=10"}`, { cf: { cacheEverything: true } });
+    const res = await fetch(`${relaisUrl(env)}/tendances/${kind === "series" ? "series.json?v=10" : "movie.json?v=11"}`, { cf: { cacheEverything: true } });
     const d = res.ok ? await res.json() : {};
     const vfi = d && d.vfi && !d.secours ? d.vfi : {};
     avisLu.set(kind, { vfi, t: Date.now() });
@@ -2208,7 +2210,7 @@ async function photoTendances(env, kind) {
     // la photo reprise le 24 octobre ; ?v=10, celle du 25. Séries : ?v=9, celle du 25 (voir VERSION_PHOTO dans tendances.js).
     // Gardée par Cloudflare le temps que dit le service (jusqu'au changement ; 5 minutes pour un secours, le classement
     // brut de TMDB quand l'addon n'a pas répondu à temps) : jamais un secours toute la journée.
-    const res = await fetch(`${relaisUrl(env)}/tendances/${kind === "series" ? "series.json?v=9" : "movie.json?v=10"}`, { cf: { cacheEverything: true } });
+    const res = await fetch(`${relaisUrl(env)}/tendances/${kind === "series" ? "series.json?v=10" : "movie.json?v=11"}`, { cf: { cacheEverything: true } });
     const d = res.ok ? await res.json() : {};
     if (d.secours) return new Map();
     avisLu.set(kind, { vfi: d.vfi || {}, t: Date.now() });
