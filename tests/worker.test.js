@@ -497,10 +497,14 @@ test("logo_versionne", async () => {
 // plus lu. La 3, passée en page 2 de TMDB entre deux lectures, n'apparaît qu'une fois.
 test("tendances_du_jour_dans_l_ordre_tmdb", async () => {
   const serie = (id) => ({ id, name: `Série ${id}`, first_air_date: "2020-01-01" });
+  // Sans photo, une série n'est montrée que si la VF est prouvée (ses sources) : fiche avec IMDb, avis VF.
   globalThis.fetch = async (url) => {
     const u = String(url);
     calls.push(u);
     if (u.includes("/trending/tv/day")) return new Response(JSON.stringify({ results: u.includes("page=1") ? [serie(3), serie(77), serie(1)] : [serie(1)], page: 1, total_pages: 2 }));
+    if (u.includes("/vf.json")) return new Response(JSON.stringify(Object.fromEntries((new URL(u).searchParams.get("v") || "").split(",").map((k) => [k, { vf: true, sources: 12 }]))));
+    const m = /\/tv\/(\d+)\?/.exec(u);
+    if (m) return new Response(JSON.stringify({ ...serie(Number(m[1])), original_language: "fr", external_ids: { imdb_id: "tt" + (Number(m[1]) + 9000) }, last_episode_to_air: { season_number: 1, episode_number: 1, air_date: "2020-02-01" }, "watch/providers": {} }));
     return new Response("{}");
   };
   const { metas } = await (await get("/catalog/series/accueil-tendances-series.json")).json();
@@ -1438,6 +1442,7 @@ test("rangee_anime_saisons_de_cinemeta", async () => {
     const u = String(url);
     calls.push(u);
     if (u.includes("/trending/tv/day")) return new Response(JSON.stringify({ results: [{ id: 95479, name: "Jujutsu Kaisen", first_air_date: "2020-10-03" }], page: 1, total_pages: 1 }));
+    if (u.includes("/vf.json")) return new Response(JSON.stringify(Object.fromEntries((new URL(u).searchParams.get("v") || "").split(",").map((k) => [k, { vf: true, sources: 12 }]))));
     if (/\/tv\/95479\?/.test(u)) return new Response(JSON.stringify({ id: 95479, name: "Jujutsu Kaisen", status: "Returning Series", genres: [{ id: 16 }],
       external_ids: { imdb_id: "tt12343534" }, seasons: [{ season_number: 1, episode_count: 59, air_date: "2020-10-03" }],
       last_episode_to_air: { season_number: 1, episode_number: 59, air_date: jour(-2) }, next_episode_to_air: null }));

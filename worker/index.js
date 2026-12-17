@@ -574,6 +574,30 @@ function tableVod(d) {
  * Échec : l'ancienne table sert encore, nouvel essai dans 5 minutes.
  */
 /**
+ * Les séries dont la VF de France est prouvée (data/vf-series.json, scripts/build_vf_series.py) : Set de tt…, lu une
+ * fois par heure ; échec : l'ancienne liste sert encore, vide au départ.
+ */
+const VF_SERIES_URL = `${ASSETS}/data/vf-series.json`;
+let VF_SERIES = null;     // { ids, until, promesse }
+function vfSeriesListe() {
+  const now = Date.now();
+  if (!VF_SERIES || (!VF_SERIES.promesse && now >= VF_SERIES.until)) {
+    const etat = { ids: VF_SERIES ? VF_SERIES.ids : new Set(), until: Infinity, promesse: null };
+    etat.promesse = fetch(VF_SERIES_URL, { signal: AbortSignal.timeout(VOD_DELAI_MS), cf: { cacheTtl: 3600, cacheEverything: true } })
+      .then((r) => (r.ok ? r.json() : null)).catch(() => null)
+      .then((d) => {
+        const lu = d && Array.isArray(d.series);
+        if (lu) etat.ids = new Set(d.series);
+        etat.until = Date.now() + (lu ? VOD_MS : VOD_ECHEC_MS);
+        etat.promesse = null;
+        return etat.ids;
+      });
+    VF_SERIES = etat;
+  }
+  return VF_SERIES.promesse || Promise.resolve(VF_SERIES.ids);
+}
+
+/**
  * Les vieux films sans VF (data/sans-vf.json, scripts/build_sans_vf.py) : Set de tt…, vide tant qu'il n'est pas lu (un
  * film jamais marqué à tort : il garde sa place habituelle). Une lecture par heure ; échec : l'ancienne liste sert encore.
  */
@@ -2379,6 +2403,12 @@ async function fetchReleasedPage(env, ctx, def, kind, page, today, opts) {
     picked = garde.picked;
     opts = { ...opts, infos: garde.infos, sources: garde.sources };
   }
+  // Sans photo, une rangée Tendances de séries : seulement celles qui passent la règle des séries (jamais la liste brute).
+  if (kind === "series" && tendancesDuJour(def) && !classes.length && picked.length) {
+    const garde = await seriesRegardables(env, reste, today, PAGE - enTete.length);
+    picked = garde.picked;
+    opts = { ...opts, infos: garde.infos, sources: garde.sources };
+  }
   picked = [...enTete, ...picked];
   if (!picked.length) return [];
   // Titres classés de la photo (pas passés par filmsRegardables) : leurs sources lues aussi (un appel pour la page), sinon
@@ -2435,10 +2465,11 @@ async function filmsRegardables(env, released, today, max, lire = lireVf) {
  * dernière saison manque souvent de VF, One Piece, alors qu'une série jamais doublée, Signal, n'en a nulle part) ; sans
  * aucune VF (aucune source en VF, ou aucune source du tout : Small Town Remedy, chinoise, diffusée depuis deux jours),
  * elle est écartée, sauf sur une plateforme en France qui la double. Sans identifiant IMDb, aussi (sansImdb). Une série
- * pas lue (fiche, sources) reste.
+ * pas lue (fiche, sources) n'entre pas.
  */
 async function seriesRegardables(env, released, today, max, lire = lireVf) {
-  const aLire = released.slice(0, max + 8).slice(0, MAX_CHECKED);
+  // Tout ce qu'on lui donne est lu (le lot entier, ou les tops) : une série pas lue ne passe jamais.
+  const aLire = released.slice(0, max);
   const budget = { cinemeta: CINEMETA_PAR_PAGE };
   const lues = await Promise.all(aLire.map((it) => extraInfo(env, "series", it.id, budget)));
   const infos = new Map(aLire.map((it, i) => [it.id, lues[i]]));
@@ -2446,14 +2477,22 @@ async function seriesRegardables(env, released, today, max, lire = lireVf) {
     const vieille = x.serie.firstAir < addDays(today, -365);
     return { imdb: x.imdb, saison: vieille ? 1 : x.serie.lastSeason, vieille };
   }), lire);
+  // Comme les films (filmsRegardables) : sans VF prouvée, elle n'entre pas, vieille série comprise (Signal, 2016).
+  // Dans l'ordre : la liste « sans VF » ; une preuve de VF de France (data/vf-series.json, scripts/build_vf_series.py :
+  // RS Doublage, Wikipédia, BnF) ; sans identifiant IMDb, écartée ; une source qui dit « pas de VF » bat la plateforme
+  // (Signal : Netflix France la diffuse, les sources disent « pas de VF ») ; sinon une plateforme en France qui double, ou une source qui a la VF.
+  const sansVfConnus = await sansVfListe();
+  const vfProuvee = await vfSeriesListe();
   const picked = released.filter((it) => {
     const info = infos.get(it.id);
-    if (!info || !info.serie || info.serie.plateformeFr) return true;
+    if (!info || !info.serie) return false;   // pas lue : pas de VF prouvée, elle n'entre pas
+    if (info.imdb && sansVfConnus.has(info.imdb)) return false;
+    if (info.imdb && vfProuvee.has(info.imdb)) return true;
     if (sansImdb(info, it)) return false;
-    // Une vieille série reste : les sources de Torrentio seules ne prouvent pas l'absence de VF (sourcesVfSeries).
-    if (info.serie.firstAir < addDays(today, -365)) return true;
     const lu = sources.get(info.imdb);
-    return !(lu && lu.vf === false);
+    if (lu && lu.vf === false) return false;
+    if (info.serie.plateformeFr) return true;
+    return !!(lu && lu.vf === true);
   }).slice(0, max);
   return { picked, infos, sources };
 }
@@ -2488,10 +2527,16 @@ async function classerTendances(env, kind, results) {
     // leurs sources (seriesRegardables ne lit que les séries de moins d'un an). Jimmy Kimmel Live!, N°3 le 13 novembre
     // 2026 : Kalyo le cachait, les affiches suivantes disaient N°4, N°5 sous ses grands 3, 4.
     const tele = (it) => it.original_language !== "fr" && (it.genre_ids || []).some((g) => g === 10767 || g === 10763);
-    const garde = await seriesRegardables(env, released.filter((it) => !tele(it)), today, RANGS, lireVfPhoto);
-    if ([...garde.infos.values()].some((info) => !info.lu)) throw new Error("fiches TMDB pas toutes lues");
-    ids = garde.picked.map((it) => it.id);
-    ({ vf, q, vfi } = avisVf(garde));
+    // Par lots, comme les films : on lit jusqu'à avoir RANGS séries en VF chez soi (chaque lot dans un appel de l'addon à
+    // lui-même, son budget de 50 appels sortants).
+    const lues = released.filter((it) => !tele(it));
+    ids = []; vf = {}; q = {}; vfi = {};
+    for (let i = 0; i < lues.length && ids.length < RANGS && i < TRI_LOT_SERIES * MAX_LOTS_SERIES; i += TRI_LOT_SERIES) {
+      const lot = await trierSeriesLot(env, lues.slice(i, i + TRI_LOT_SERIES), today);
+      if (!lot.complet) throw new Error("fiches TMDB pas toutes lues");
+      ids.push(...lot.ids); Object.assign(vf, lot.vf); Object.assign(q, lot.q); Object.assign(vfi, lot.vfi || {});
+    }
+    ids = ids.slice(0, RANGS);
   }
   return { ids: [...ids, ...Array(RANGS - ids.length).fill(0)], vf, q, vfi, r };
 }
@@ -2532,6 +2577,26 @@ async function trierLot(env, films, today) {
 async function trierIci(env, items, today) {
   // Tout le lot examiné (max = sa taille) : un film gardé ne passe jamais devant un film du lot pas encore lu.
   const garde = await filmsRegardables(env, items, today, items.length, lireVfPhoto);
+  return { ids: garde.picked.map((it) => it.id), complet: [...garde.infos.values()].every((info) => info.lu), ...avisVf(garde) };
+}
+
+// Séries : même principe que les films (trierLot / trierIci), un lot de TRI_LOT_SERIES par appel (ses sources : StreamFusion
+// et Torrentio, plus une fiche TMDB par série : 6 séries font une trentaine d'appels, sous la limite de 50 ; 10 séries en
+// ont fait 50 en mesure).
+const TRI_LOT_SERIES = 6, MAX_LOTS_SERIES = 10;
+async function trierSeriesLot(env, series, today) {
+  const items = series.slice(0, TRI_LOT_SERIES).map(({ id, original_language }) => ({ id, original_language }));
+  if (env.SELF) {
+    try {
+      const res = await env.SELF.fetch("https://self/tendances/tri-series", { method: "POST",
+        headers: { "Content-Type": "application/json", "x-tri": await triCle(env) }, body: JSON.stringify({ items }) });
+      if (res.ok) return await res.json();
+    } catch (e) { /* ici même */ }
+  }
+  return trierSeriesIci(env, items, today);
+}
+async function trierSeriesIci(env, items, today) {
+  const garde = await seriesRegardables(env, items, today, items.length, lireVfPhoto);
   return { ids: garde.picked.map((it) => it.id), complet: [...garde.infos.values()].every((info) => info.lu), ...avisVf(garde) };
 }
 
@@ -4356,6 +4421,14 @@ const app = {
       if (!r || !r.status) return json({ saison: follow.season, date: "" }, 60);
       const stopped = r.status === "ANNULEE" || r.status === "TERMINEE";
       return json({ saison: follow.season, date: !stopped && seasonWhen(r.date, jour) ? r.date : "" }, 3600);
+    }
+    if (path === "/tendances/tri-series" && request.method === "POST") {
+      if (!same(request.headers.get("x-tri") || "", await triCle(env))) return json({ error: "interdit" }, 0);
+      const body = await request.json().catch(() => ({}));
+      const items = (Array.isArray(body.items) ? body.items : []).slice(0, TRI_LOT_SERIES)
+        .filter((it) => it && Number.isInteger(it.id) && it.id > 0)
+        .map((it) => ({ id: it.id, original_language: /^[a-z]{2,3}$/.test(it.original_language || "") ? it.original_language : "" }));
+      return json(await trierSeriesIci(env, items, parisToday()), 0);
     }
     if (path === "/tendances/tri" && request.method === "POST") {
       if (!same(request.headers.get("x-tri") || "", await triCle(env))) return json({ error: "interdit" }, 0);

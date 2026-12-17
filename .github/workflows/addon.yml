@@ -82,6 +82,13 @@ jobs:
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
         run: python scripts/build_sans_vf.py
+      - name: Séries avec VF de France prouvée (data/vf-series.json)
+        id: vfseries
+        # En échec, ce qui a été lu est gardé et la liste de la veille reste valable (bilan en rouge).
+        continue-on-error: true
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+        run: python scripts/build_vf_series.py
       - name: Âge des films d'après les visas du CNC (Mode famille)
         id: cnc
         # En échec (site du CNC ou TMDB en panne), ce qui a été relié est gardé et le fichier de la veille reste.
@@ -125,12 +132,13 @@ jobs:
           done
           exit 1
       - name: Bilan
-        if: steps.addon.outputs.code == '3' || steps.words.outcome == 'failure' || steps.vod.outcome == 'failure' || steps.sansvf.outcome == 'failure' || steps.cnc.outcome == 'failure' || steps.scenes.outcome == 'failure' || steps.ba.outcome == 'failure'
+        if: steps.addon.outputs.code == '3' || steps.words.outcome == 'failure' || steps.vod.outcome == 'failure' || steps.sansvf.outcome == 'failure' || steps.vfseries.outcome == 'failure' || steps.cnc.outcome == 'failure' || steps.scenes.outcome == 'failure' || steps.ba.outcome == 'failure'
         env:
           CODE: ${{ steps.addon.outputs.code }}
           MOTS: ${{ steps.words.outcome }}
           VOD: ${{ steps.vod.outcome }}
           SANSVF: ${{ steps.sansvf.outcome }}
+          VFSERIES: ${{ steps.vfseries.outcome }}
           CNC: ${{ steps.cnc.outcome }}
           SCENES: ${{ steps.scenes.outcome }}
           BA: ${{ steps.ba.outcome }}
@@ -139,6 +147,7 @@ jobs:
           [ "$MOTS" != failure ] || echo "::error::Vocabulaire de la recherche non refait : l'ancien reste."
           [ "$VOD" != failure ] || echo "::error::Fenêtres des distributeurs non refaites : data/estimations-vod.json de la veille reste."
           [ "$SANSVF" != failure ] || echo "::error::Films sans VF : panne, le reste attendra demain."
+          [ "$VFSERIES" != failure ] || echo "::error::Séries avec VF prouvée : panne, data/vf-series.json de la veille reste."
           [ "$CNC" != failure ] || echo "::error::Âges du CNC : panne, data/ages-cnc.json de la veille reste."
           [ "$SCENES" != failure ] || echo "::error::Scènes du générique : aftercredits.com en panne, la suite demain."
           [ "$BA" != failure ] || echo "::error::Bandes-annonces VF : YouTube en panne ou quota du jour atteint, le fichier de la veille reste."

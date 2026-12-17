@@ -7,7 +7,7 @@
  * d'heure en heure : les N° et l'ordre des rangées ne se suivaient plus.
  * Le N° est la place dans la rangée : le classement TMDB, dans son ordre, sans ce que la rangée ne montre pas (au
  * cinéma seulement, pas encore en VF… : classer, dans worker/index.js), renuméroté sans trous ; le reste suit, sans N°.
- * Classement impossible (TMDB, sources) : le classement brut, gardé 5 minutes seulement et jamais enregistré.
+ * Classement impossible (TMDB, sources) : rien (aucun titre), gardé 5 minutes seulement et jamais enregistré.
  * Sans base (Docker, ou base pas encore prête) : le classement du moment, gardé par Cloudflare jusqu'au changement.
  */
 export const BASCULE_UTC_H = 4;
@@ -19,7 +19,9 @@ const TOP = 100, GARDE_JOURS = 7;
 // depuis le même jour, celle-ci classait Oh! My Guard N°10 (sans identifiant IMDb, v5.38.25).
 // « rangs8 » depuis le 10 décembre 2026 : la photo garde une réserve (r) de films déjà triés, pour que la correction
 // horaire comble une place retirée sans faire remonter un titre jamais trié (Avengers : Doomsday N°20, pas encore sorti).
-const VERSION_PHOTO = { movie: "rangs8", series: "rangs6" };
+// Séries : « rangs7 » depuis le 17 décembre 2026 : même règle stricte que les films (VF prouvée ou plateforme française
+// sans source « pas de VF », triées par lots via /tendances/tri-series).
+const VERSION_PHOTO = { movie: "rangs8", series: "rangs7" };
 // Durée de la photo corrigée (corriger) : elle est relue chaque heure, pas seulement à 4 h.
 export const CORRECTION_S = 3600;
 const CLE = (kind) => `${kind}:${VERSION_PHOTO[kind]}`;
@@ -59,7 +61,15 @@ async function lueEnBase(env, jour, kind) {
   return Array.isArray(d) ? { ids: d, vf: {} } : d;
 }
 
-/** La photo renumérotée : { ids, provisoire } (provisoire : le classement brut, le classement ayant échoué), ou null. */
+/** La dernière photo enregistrée (veille ou avant, dans les 7 jours gardés), pour dépanner si TMDB ou le classement échoue. */
+async function derniereEnBase(env, kind) {
+  const r = await env.LIENS.prepare("SELECT ids FROM tendances WHERE k = ? ORDER BY j DESC LIMIT 1").bind(kind).first();
+  if (!r) return null;
+  const d = JSON.parse(r.ids);
+  return Array.isArray(d) ? { ids: d, vf: {} } : d;
+}
+
+/** La photo renumérotée : { ids, provisoire } (provisoire : vide, le classement ayant échoué), ou null. */
 async function prendre(env, kind, classer) {
   const titres = await lireTmdb(env, kind);
   if (!titres) return null;
@@ -67,7 +77,9 @@ async function prendre(env, kind, classer) {
   const classe = classer ? await classer(env, kind, titres).catch((e) => { console.warn(`classement des tendances : ${e && e.message}`); return null; }) : null;
   // classer rend { ids, vf, q, vfi } (ou les identifiants seuls).
   const rangs = Array.isArray(classe) ? classe : classe && classe.ids;
-  if (!Array.isArray(rangs)) return { ids, vf: {}, provisoire: true };
+  // Classement impossible : rien à montrer (jamais la liste brute de TMDB, qui n'a pas été filtrée : pas de VF, pas
+  // encore sortie). La route le rend 5 minutes, sans l'enregistrer.
+  if (!Array.isArray(rangs)) return { ids: [], vf: {}, provisoire: true };
   const premiers = new Set(rangs);
   const q = classe && classe.q && Object.keys(classe.q).length ? { q: classe.q } : {};
   const vfi = classe && classe.vfi && Object.keys(classe.vfi).length ? { vfi: classe.vfi } : {};
@@ -88,7 +100,12 @@ export async function photoDuJour(env, kind, now = Date.now(), classer = null) {
     const deja = await lueEnBase(env, jour, CLE(kind));
     if (deja) return { ...deja, provisoire: false };
     const photo = await prendre(env, kind, classer);
-    if (!photo || photo.provisoire) return photo;
+    if (!photo || photo.provisoire) {
+      // Panne de TMDB ou du classement : la dernière photo déjà filtrée (veille) dépanne 5 minutes, sans l'enregistrer pour aujourd'hui.
+      const veille = await derniereEnBase(env, CLE(kind));
+      if (veille) return { ...veille, provisoire: true };
+      return photo;
+    }
     // Une autre demande a pu la prendre entre-temps : la sienne reste, et c'est elle qu'on rend.
     await env.LIENS.prepare("INSERT OR IGNORE INTO tendances (j, k, ids) VALUES (?, ?, ?)").bind(jour, CLE(kind), JSON.stringify({ ids: photo.ids, vf: photo.vf, ...(photo.q ? { q: photo.q } : {}), ...(photo.vfi ? { vfi: photo.vfi } : {}), ...(photo.r ? { r: photo.r } : {}) })).run();
     await env.LIENS.prepare("DELETE FROM tendances WHERE j < ?").bind(jourTendances(now - GARDE_JOURS * 86400000)).run();
@@ -119,7 +136,7 @@ export async function routeTendances(env, kind, headers, classer = null, corrige
   // vfi : le même avis VF par identifiant IMDb (tt… → 1 ou 0), pour les rangées et les fiches de l'addon.
   const corps = JSON.stringify({ ids: photo.ids, ...(photo.vf && Object.keys(photo.vf).length ? { vf: photo.vf } : {}), ...(photo.q && Object.keys(photo.q).length ? { q: photo.q } : {}),
     ...(photo.vfi && Object.keys(photo.vfi).length ? { vfi: photo.vfi } : {}) });
-  // Classement brut (le classement a échoué) : 5 minutes, pour reprendre la vraie photo ensuite.
+  // Classement en échec : 5 minutes, pour reprendre la vraie photo ensuite.
   if (photo.provisoire) return rendre(corps, Math.min(300, secondesAvantBascule()));
   await caches.default.put(cle, new Response(corps, { headers: { "Cache-Control": `public, max-age=${duree}` } }));
   return rendre(corps, duree);

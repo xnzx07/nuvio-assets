@@ -16,6 +16,11 @@ function fakeD1() {
     },
     async first() {
       if (sql.startsWith("INSERT INTO sf_budget")) return { n: args[1] };   // plafond de StreamFusion : toujours la place ici
+      if (sql.includes("ORDER BY j DESC LIMIT 1")) {
+        const k = args[0];
+        const match = [...rows.entries()].filter(([cle]) => cle.endsWith(`/${k}`)).sort(([a], [b]) => (a < b ? 1 : -1))[0];
+        return match ? { ids: match[1] } : null;
+      }
       const ids = rows.get(`${args[0]}/${args[1]}`); return ids ? { ids } : null;
     },
   });
@@ -72,7 +77,7 @@ test("tache_de_4h", async () => {
   assert.equal(jourTendances(quatreHeures), "2026-10-22");
   assert.equal(jourTendances(quatreHeures - 1), "2026-10-21");
   assert.deepEqual(JSON.parse(env.LIENS.rows.get("2026-10-22/movie:rangs8")).ids, [...vides(), 1, 2, 3]);
-  assert.deepEqual(JSON.parse(env.LIENS.rows.get("2026-10-22/series:rangs6")).ids, [...vides(), 1, 2, 3]);
+  assert.deepEqual(JSON.parse(env.LIENS.rows.get("2026-10-22/series:rangs7")).ids, [...vides(), 1, 2, 3]);
   assert.ok(!env.LIENS.rows.has("2026-10-01/movie"));
   // Plus tard dans la journée, le classement a bougé : toujours la photo de 4 h.
   classement = [7];
@@ -96,7 +101,7 @@ test("sans_base_et_tmdb_en_panne", async () => {
 
 // Le N° est la place dans la rangée : le classement TMDB, dans son ordre, sans ce qu'elle ne montre pas (1 : au cinéma
 // seulement ; 4 : pas encore sorti), renuméroté sans trous ; le reste suit, sans N°. Le classement brut n'est jamais
-// enregistré : il ne sert que si le classement échoue, 5 minutes.
+// enregistré. Si le classement échoue, la photo est vide 5 minutes (jamais la liste brute non filtrée).
 test("photo_renumerotee_comme_la_rangee", async () => {
   const jour = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
   const film = (id, dates) => ({ id, imdb_id: "tt" + (900 + id), original_language: "en",
@@ -113,16 +118,16 @@ test("photo_renumerotee_comme_la_rangee", async () => {
   };
   assert.deepEqual(await (await get("/tendances/movie.json")).json(), { ids: [2, 3, ...vides(18), 1, 4] });
   assert.deepEqual(JSON.parse(env.LIENS.rows.get(`${jourTendances()}/movie:rangs8`)).ids, [2, 3, ...vides(18), 1, 4]);
-  // Le classement échoue : le classement brut, provisoire (la route le garde 5 minutes), jamais enregistré.
+  // Le classement échoue : rien, provisoire (la route le garde 5 minutes), jamais enregistré.
   env.LIENS.rows.clear();
   const brut = await photoDuJour(env, "movie", Date.now(), async () => { throw new Error("TMDB en panne"); });
-  assert.deepEqual(brut, { ids: [1, 4, 2, 3], vf: {}, provisoire: true });
+  assert.deepEqual(brut, { ids: [], vf: {}, provisoire: true });
   assert.equal(env.LIENS.rows.size, 0);
 });
 
 // Séries : seulement ce qui est en VF chez soi, comme leurs affiches. 1 : nouvelle série japonaise, sources sans VF →
-// écartée ; 2 : nouvelle, mêmes sources, mais sur Netflix en France (qui double) → gardée ; 3 : vieille série, saison 1
-// avec VF → gardée ; 10 : vieille série coréenne (Signal, 2016), saison 1 sans VF chez Torrentio → gardée ; 4 : nouvelle, sources VF → gardée ; 5 : pas encore diffusée → écartée ; 7 : nouvelle, sans
+// écartée ; 2 : nouvelle, sources sans VF, mais sur Netflix en France → écartée (une source « pas de VF » bat la plateforme) ; 3 : vieille série, saison 1
+// avec VF → gardée ; 10 : vieille série coréenne (Signal, 2016), saison 1 sans VF chez Torrentio → écartée (comme les films) ; 4 : nouvelle, sources VF → gardée ; 5 : pas encore diffusée → écartée ; 7 : nouvelle, sans
 // identifiant IMDb (Oh! My Guard, coréenne, N°10 le 25 octobre 2026) : aucune source à lire → écartée ; 8 : pareil, mais en
 // français (elle a sa VF) → gardée ; 9 : vieux talk-show américain (Jimmy Kimmel Live!, N°3 le 13 novembre 2026) →
 // écarté.
@@ -149,9 +154,9 @@ test("photo_des_series_seulement_en_vf", async () => {
     return new Response("{}");
   };
   const { ids } = await (await get("/tendances/series.json")).json();
-  // 10 (Signal) : gardée, Torrentio seul ne prouve pas l'absence de VF d'une vieille série (15 décembre 2026).
-  assert.deepEqual(ids.slice(0, 4), [2, 10, 3, 4]);
-  assert.ok(![1, 5, 6, 7, 9].some((id) => ids.slice(0, 20).includes(id)));
+  // 10 (Signal) : écartée, comme un film sans VF prouvée, même vieille série (17 décembre 2026).
+  assert.deepEqual(ids.slice(0, 2), [3, 4]);
+  assert.ok(![1, 2, 5, 6, 7, 9, 10].some((id) => ids.slice(0, 20).includes(id)));
 });
 
 // StreamFusion (STREAMFUSION_URL, réglé sans anglais ni VOSTFR) décide de la VF pour la photo : 1 a des sources (VF) ;
@@ -243,4 +248,88 @@ test("photo_des_films_remplie_par_lots", async () => {
   const refus = await worker.fetch(new Request("https://x/tendances/tri", { method: "POST", headers: { "x-tri": "faux" },
     body: JSON.stringify({ items: [{ id: 1000, release_date: jour(-80), original_language: "en" }] }) }), e, ctx);
   assert.deepEqual(await refus.json(), { error: "interdit" });
+});
+
+
+// Une série dont la fiche TMDB ne se lit pas n'entre jamais dans la photo, ni dans la rangée : le classement échoue, la
+// photo est vide (provisoire), rien n'est montré hors de la photo.
+test("serie_pas_lue_nentre_pas", async () => {
+  const jour = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    calls.push(u);
+    if (u.includes("/trending/tv/day")) return new Response(JSON.stringify({ results: new URL(u).searchParams.get("page") === "1" ? [11, 12].map((id) => ({ id, first_air_date: jour(-20), original_language: "ko", genre_ids: [] })) : [] }));
+    if (u.includes("/vf.json")) return new Response(JSON.stringify(Object.fromEntries((new URL(u).searchParams.get("v") || "").split(",").map((k) => [k, { vf: true, sources: 12 }]))));
+    const m = /\/tv\/(\d+)\?/.exec(u);
+    if (m && m[1] === "11") return new Response("erreur", { status: 500 });
+    if (m) return new Response(JSON.stringify({ id: 12, first_air_date: jour(-20), original_language: "ko", external_ids: { imdb_id: "tt8012" }, last_episode_to_air: { season_number: 1, episode_number: 3, air_date: jour(-2) }, "watch/providers": {} }));
+    return new Response("{}");
+  };
+  const { ids } = await (await get("/tendances/series.json")).json();
+  assert.ok(!ids.includes(11), "la série 11 (pas lue) n'est pas dans la photo : " + JSON.stringify(ids));
+});
+
+// En panne (TMDB ou classement), la dernière photo valide en base (la veille, déjà filtrée VF) dépanne 5 minutes sans
+// être enregistrée sous la date du jour : les rangées ne deviennent pas vides et rien de non filtré n'entre.
+test("panne_reprend_la_photo_de_la_veille", async () => {
+  const veille = jourTendances(Date.now() - 86400000);
+  env.LIENS.rows.set(`${veille}/series:rangs7`, JSON.stringify({ ids: [42, ...vides(19), 99], vf: { 42: 1 } }));
+  const echecClassement = await photoDuJour(env, "series", Date.now(), async () => { throw new Error("sources en panne"); });
+  assert.deepEqual(echecClassement, { ids: [42, ...vides(19), 99], vf: { 42: 1 }, provisoire: true });
+  assert.equal(env.LIENS.rows.has(`${jourTendances()}/series:rangs7`), false);
+  // Même chose si TMDB lui-même ne répond pas :
+  globalThis.fetch = async () => new Response("erreur", { status: 500 });
+  const echecTmdb = await photoDuJour(env, "series", Date.now(), async () => [1]);
+  assert.deepEqual(echecTmdb, { ids: [42, ...vides(19), 99], vf: { 42: 1 }, provisoire: true });
+  assert.equal(env.LIENS.rows.has(`${jourTendances()}/series:rangs7`), false);
+});
+
+// Le chemin direct (sans SELF) et le chemin par lots (/tendances/tri-series via SELF) rendent exactement la même photo,
+// des 20 premières places jusqu'à la fin.
+test("photo_des_series_identique_direct_et_self", async () => {
+  const jour = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+  const catalogue = Array.from({ length: 30 }, (_, i) => ({
+    id: 100 + i,
+    first_air_date: jour(-40),
+    original_language: i % 5 === 0 ? "ko" : "en",
+    genre_ids: i === 2 ? [10767] : [],   // talk-show écarté
+  }));
+  const mockFetch = async (url) => {
+    const u = String(url);
+    if (u.includes("/trending/tv/day")) {
+      const p = Number(new URL(u).searchParams.get("page"));
+      return new Response(JSON.stringify({ results: p === 1 ? catalogue.slice(0, 20) : p === 2 ? catalogue.slice(20) : [] }));
+    }
+    if (u.includes("/vf.json")) {
+      const keys = (new URL(u).searchParams.get("v") || "").split(",").filter(Boolean);
+      return new Response(JSON.stringify(Object.fromEntries(keys.map((k) => {
+        const id = Number(k.replace(/^tt9/, "").split(":")[0]);
+        return [k, { vf: id % 4 !== 1, sources: 8 }];
+      }))));
+    }
+    const m = /\/tv\/(\d+)\?/.exec(u);
+    if (m) {
+      const id = Number(m[1]);
+      return new Response(JSON.stringify({
+        id, first_air_date: jour(-40), original_language: (id - 100) % 5 === 0 ? "ko" : "en",
+        external_ids: { imdb_id: `tt9${id}` },
+        last_episode_to_air: { season_number: 1, episode_number: 4, air_date: jour(-2) },
+        "watch/providers": {},
+      }));
+    }
+    return new Response("{}");
+  };
+  globalThis.fetch = mockFetch;
+  const sansSelf = await (await get("/tendances/series.json", { TMDB_API_KEY: "tmdb", LIENS: fakeD1() })).json();
+  store.clear();
+  let appelsSelf = 0;
+  const envSelf = {
+    TMDB_API_KEY: "tmdb",
+    LIENS: fakeD1(),
+    SELF: { fetch: (u, init) => { appelsSelf++; return worker.fetch(new Request(u, init), envSelf, ctx); } },
+  };
+  const avecSelf = await (await get("/tendances/series.json", envSelf)).json();
+  assert.ok(appelsSelf >= 4, `attendu plusieurs lots SELF, eu ${appelsSelf}`);
+  assert.deepEqual(avecSelf, sansSelf);
+  assert.equal(avecSelf.ids.length, 30);
 });
