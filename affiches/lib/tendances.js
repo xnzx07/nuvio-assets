@@ -13,9 +13,12 @@ import { tmdbGet } from "./tmdb.js";
 export const BASCULE_UTC_H = 4;
 export const TOP = 60;
 export const ADDON_URL = "https://nuvio-assets.xnzxflix.workers.dev";
-const DELAI_MS = 2500, GARDE_ECHEC_MS = 5 * 60 * 1000;
+// 8 s : l'addon corrige la photo films chaque heure (25 fiches TMDB + base D1) ; 2,5 s coupait trop tôt à froid
+// et faisait basculer en « secours » (affiches dessinées sans N° pendant 5–10 min).
+const DELAI_MS = 8000, GARDE_ECHEC_MS = 5 * 60 * 1000;
 // La photo est corrigée chaque heure par l'addon (corrigerTendances) : relue aussi souvent, pas seulement à 4 h.
 export const GARDE_PHOTO_MS = 60 * 60 * 1000;
+const jourDe = (now) => new Date(now - BASCULE_UTC_H * 3600000).toISOString().slice(0, 10);
 
 /** Heure (ms) du prochain changement de photo. */
 export function prochaineBascule(now = Date.now()) {
@@ -67,12 +70,20 @@ async function lireSource(env, type, fetchImpl) {
  * secours : l'addon n'a pas répondu, c'est le classement du moment ; gardé 5 minutes seulement.
  */
 export function photoDuJour(env, type, fetchImpl = fetch, relais = null) {
-  const cle = relais ? type + "@relais" : type, now = Date.now(), hit = memo.get(cle);
+  const cle = relais ? type + "@relais" : type, now = Date.now(), jour = jourDe(now), hit = memo.get(cle);
   if (hit && now < hit.until) return hit.promesse;
-  const lue = relais ? lireRelais(relais, type, fetchImpl) : lireSource(env, type, fetchImpl);
-  const entry = { promesse: lue, until: Math.min(prochaineBascule(now), now + GARDE_PHOTO_MS) };
+  const valide = hit && hit.jour === jour ? hit.valide : null;
+  const lue = (relais ? lireRelais(relais, type, fetchImpl) : lireSource(env, type, fetchImpl)).then((p) => {
+    // Relecture horaire en échec ou en secours : on garde la photo valide déjà lue aujourd'hui (évite des affiches sans N°).
+    if ((!p || p.secours) && valide) return { ...valide, _reessayer: true };
+    return p;
+  });
+  const entry = { promesse: lue, until: Math.min(prochaineBascule(now), now + GARDE_PHOTO_MS), jour, valide };
   memo.set(cle, entry);
-  entry.promesse.then((p) => { if (!p || p.secours) entry.until = Date.now() + GARDE_ECHEC_MS; });
+  entry.promesse.then((p) => {
+    if (!p || p.secours || p._reessayer) entry.until = Date.now() + GARDE_ECHEC_MS;
+    else entry.valide = p;
+  });
   return entry.promesse;
 }
 

@@ -61,3 +61,22 @@ test("addon_et_tmdb_en_panne", async () => {
   assert.equal(res.status, 503);
   assert.equal(res.headers.get("Cache-Control"), "no-store");
 });
+
+// Relecture horaire en panne le même jour : on garde la photo valide déjà lue (pas de secours, pas d'affiches sans N°),
+// et on réessaie 5 minutes plus tard.
+test("panne_horaire_garde_la_photo_du_jour", async () => {
+  const base = Date.UTC(2026, 11, 17, 10, 0, 0);
+  mock.timers.enable({ apis: ["Date"], now: base });
+  try {
+    const ok = await makeTendances({ fetchImpl: sources([], { movie: [3, 1, 2], series: [9] }), env })(req("type=movie"));
+    assert.deepEqual(await ok.json(), { ids: [3, 1, 2] });
+    // 1 h + 1 s plus tard, l'addon échoue : la photo valide du jour reste servie (sans secours)
+    mock.timers.tick(3601 * 1000);
+    const panne = await makeTendances({ fetchImpl: sources([], null), env })(req("type=movie"));
+    assert.deepEqual(await panne.json(), { ids: [3, 1, 2] });
+    // 5 min + 1 s plus tard, l'addon répond avec la photo corrigée : elle est reprise
+    mock.timers.tick(301 * 1000);
+    const reprise = await makeTendances({ fetchImpl: sources([], { movie: [3, 2, 1], series: [9] }), env })(req("type=movie"));
+    assert.deepEqual(await reprise.json(), { ids: [3, 2, 1] });
+  } finally { mock.timers.reset(); }
+});
