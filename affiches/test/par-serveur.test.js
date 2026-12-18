@@ -130,6 +130,43 @@ test("serveur_redessine_les_nouvelles_vff", async () => {
   assert.deepEqual(appels, ["https://addon.test/vff/nouvelles.json"], "une fois seulement");
 });
 
+test("tendances_bougees_redessine_seulement_les_rangs_deplaces", async () => {
+  const appels = [];
+  let topMovies = [101, 102, 103];
+  const extIds = { 101: "tt101", 102: "tt102", 103: "tt103", 104: "tt104" };
+  const fetchImpl = async (url) => {
+    const u = String(url);
+    appels.push(u);
+    if (u.endsWith("/tendances/movie.json")) return Response.json({ ids: topMovies });
+    if (u.endsWith("/tendances/series.json")) return Response.json({ ids: [] });
+    const ext = /\/movie\/(\d+)\/external_ids/.exec(u);
+    if (ext) return Response.json({ imdb_id: extIds[Number(ext[1])] });
+    return new Response(null, { status: 404 });
+  };
+  const s = creerServeur({ env: { TMDB_API_KEY: "x", PORT: "8795", ADDON_URL: "https://addon.test" }, fetchImpl });
+  assert.equal(await s.tendancesBougees(), 0, "liste en ligne pas encore lue : rien");
+  s.enLigne.connu = new Map([
+    "/maison/movie/poster/tt101.jpg",
+    "/maison/movie/poster/tt102.jpg",
+    "/maison/movie/landscape/tt102.jpg",
+    "/maison/movie/poster/tt103.jpg",
+    "/maison/movie/poster/tt104.jpg",
+  ].map((c) => [c, {}]));
+  appels.length = 0;
+  assert.equal(await s.tendancesBougees(), 0, "premier relevé : pose la référence sans redessiner");
+  // 102 monte au rang 1 (inchangé pour 103, 101 descend au rang 2)
+  topMovies = [102, 101, 103];
+  appels.length = 0;
+  await s.tendancesBougees();
+  const dessins = appels.filter((u) => !u.startsWith("https://addon.test") && !u.includes("/external_ids"));
+  assert.ok(dessins.some((u) => /tt101\b/.test(u)), "tt101 redessiné (rang 1 → 2)");
+  assert.ok(dessins.some((u) => /tt102\b/.test(u)), "tt102 redessiné (rang 2 → 1)");
+  assert.ok(!dessins.some((u) => /tt103\b|tt104\b/.test(u)), "tt103 (rang 3 inchangé) et tt104 non redessinés");
+  appels.length = 0;
+  await s.tendancesBougees();
+  assert.deepEqual(appels, ["https://addon.test/tendances/movie.json", "https://addon.test/tendances/series.json"], "plus de changement : aucun redessin");
+});
+
 // Une affiche en ligne : lue une fois à son fichier, puis servie d'ici (un renvoi de moins pour chaque affiche).
 function serveurEnLigne(fichier) {
   const lus = [];
