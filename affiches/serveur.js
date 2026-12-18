@@ -136,17 +136,26 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
   }
 
   // Affiches dessinées pour le Worker, en attente de publication (chemin → { jpg, hash }).
-  const enAttente = new Map();
+  const enAttente = new Map(), enCours = new Map();
   const etat = { depuis: new Date(horloge()).toISOString(), dessinees: 0, publiees: 0, dernierePublication: null, erreur: null, liaisonsPosees: false };
 
   const CORS_AFFICHE = { "Access-Control-Allow-Origin": "*" };
   // Gardée peu de temps dans Nuvio : la version publiée (avec le badge, si Torrentio était en retard) la remplace.
   const jpgDuServeur = (jpg, retard) => new Response(jpg, { headers: { ...CORS_AFFICHE, "Content-Type": "image/jpeg", "Cache-Control": `public, max-age=${retard ? 120 : 600}` } });
   async function dessinerPourNuvio(chemin) {
-    const r = await dessinerStatique(afficheDuWorker, BASE, chemin);
+    let p = enCours.get(chemin);
+    if (!p) {
+      p = dessinerStatique(afficheDuWorker, BASE, chemin).then((r) => {
+        if (r.jpg) {
+          etat.dessinees++;
+          enAttente.set(chemin, { jpg: r.jpg, hash: empreinte(r.jpg), retard: r.retard });
+        }
+        return r;
+      }).finally(() => { enCours.delete(chemin); });
+      enCours.set(chemin, p);
+    }
+    const r = await p;
     if (!r.jpg) return new Response(null, { status: r.statut === 404 ? 404 : 503, headers: { ...CORS_AFFICHE, "Cache-Control": "no-store" } });
-    etat.dessinees++;
-    enAttente.set(chemin, { jpg: r.jpg, hash: empreinte(r.jpg), retard: r.retard });
     return jpgDuServeur(r.jpg, r.retard);
   }
   /** Le Worker renvoie-t-il au serveur ? true, false, ou null (pas de réponse claire). */

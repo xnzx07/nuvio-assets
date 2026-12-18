@@ -683,23 +683,29 @@ export const MARQUE_BADGES = "kalyo-badges=";
 /** La zone lue : de 40 % de la largeur au bord droit (la pastille n'est jamais plus large), les 42 % du haut. */
 const ZONE_X = 0.4, ZONE_H = 0.42;
 
+/** Lecture pure mémoire du bas de la pile de badges sur un calque RGBA brut (w × hgt × 4). */
+function basDesBadgesRaw(data, w, hgt, channels) {
+  const x0 = Math.round(w * ZONE_X), zh = Math.round(hgt * ZONE_H);
+  const trou = Math.max(2, Math.round(hgt * 0.05));
+  let dernier = -1;
+  for (let y = 0; y < zh; y++) {
+    let plein = 0;
+    const row = y * w;
+    for (let x = x0; x < w; x++) if (data[(row + x) * channels + 3] >= 128) plein++;
+    if (plein >= 2) dernier = y;
+    else if (dernier >= 0 && y - dernier > trou) break;
+  }
+  return dernier < 0 ? 0 : (dernier + 1) / hgt;
+}
+
 /**
  * Bas de la pile de badges dans la droite du haut, en part de la hauteur de l'affiche (0 : rien). Lu sur le calque des textes SEUL (transparent) :
  * la photo, claire ou chargée, ne peut pas être prise pour un badge. Un vide de plus de 5 % de la hauteur après des badges : la pile est finie.
  */
 export async function basDesBadges(calque, w, hgt) {
   if (!calque) return 0;
-  const x0 = Math.round(w * ZONE_X), zh = Math.round(hgt * ZONE_H);
-  const { data, info } = await sharp(calque).resize(w, hgt).ensureAlpha().extract({ left: x0, top: 0, width: w - x0, height: zh }).extractChannel(3).raw().toBuffer({ resolveWithObject: true });
-  const trou = Math.max(2, Math.round(hgt * 0.05));
-  let dernier = -1;
-  for (let y = 0; y < info.height; y++) {
-    let plein = 0;
-    for (let x = 0; x < info.width; x++) if (data[y * info.width + x] >= 128) plein++;
-    if (plein >= 2) dernier = y;
-    else if (dernier >= 0 && y - dernier > trou) break;
-  }
-  return dernier < 0 ? 0 : (dernier + 1) / hgt;
+  const { data, info } = await sharp(calque).resize(w, hgt).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  return basDesBadgesRaw(data, info.width, info.height, info.channels);
 }
 
 /** JPEG d'une affiche (400×600 en portrait, 800×450 en paysage). Lève une erreur si l'image de base manque. */
@@ -727,14 +733,17 @@ export async function draw(content, fetchImpl = fetch) {
   // Pas encore sorti : l'image en noir et blanc ; les badges, posés ensuite, gardent leurs couleurs.
   let image = content.fondAffiche ? sharp(await fondDeLAffiche(fond, w, hgt)) : sharp(fond).resize(w, hgt, { fit: "cover", position: "attention" });
   if (content.gris) image = image.grayscale().toColourspace("srgb");
-  let base = await image.toBuffer();
+  const fondu = content.full && st.fondu;
+  const besoinHsl = (fondu && fondu.couleur === "affiche") || (st.accent === "affiche" && !st.accentC);
+  const besoinFlou = (fondu && fondu.flou) || (content.line && content.full && st.barre === "verre");
+  const besoinBase = !!(content.moitie || st.retouche || besoinHsl || besoinFlou);
+  let base = besoinBase ? await image.toBuffer() : null;
   // Le doute (VFQ possible) : une moitié de l'image en noir et blanc ; les badges, posés ensuite, gardent leurs couleurs.
   if (content.moitie) base = await moitieEnGris(base, w, hgt);
   // Retouches choisies (luminosité, contraste, saturation, filtre), puis grain de film.
   if (st.retouche) base = await retoucher(base, st.retouche);
   if (st.retouche && st.retouche.grain) base = await ajouterGrain(base);
-  const fondu = content.full && st.fondu;
-  const hsl = (fondu && fondu.couleur === "affiche") || (st.accent === "affiche" && !st.accentC) ? await hslDuBas(base, taille) : null;
+  const hsl = besoinHsl ? await hslDuBas(base, taille) : null;
   const texte = enParallele ? texteFixe : await calqueTexte(content, taille, m, accentFixe ? accentHex : hsl ? teinteVive(hsl) : OR, images);
   // Un seul flou de l'image, calculé au premier besoin (fondu flou, barre de verre).
   let floue = null;
@@ -749,9 +758,15 @@ export async function draw(content, fetchImpl = fetch) {
   if (habillage) calques.push({ input: habillage, left: 0, top: 0 });
   if (logo && logo.sous) calques.push(logo.sous);
   if (logo) calques.push({ input: logo.input, left: logo.left, top: logo.top });
-  if (texte) calques.push({ input: texte, left: 0, top: 0 });
-  // Où finit la pile de badges (droite du haut), lue dans le calque des textes seul : Kalyo y pose « Reste 6 min » sans deviner depuis la photo.
-  const bas = await basDesBadges(texte, w, hgt);
+  // Le calque des textes (SVG satori) est rastérisé une seule fois : on y lit la hauteur des badges (Kalyo)
+  // puis on pose directement ce tampon RGBA sur l'image, sans second passage librsvg.
+  let bas = 0;
+  if (texte) {
+    const { data, info } = await sharp(texte).resize(w, hgt).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    bas = basDesBadgesRaw(data, info.width, info.height, info.channels);
+    calques.push({ input: data, raw: { width: info.width, height: info.height, channels: info.channels }, left: 0, top: 0 });
+  }
   // JPEG standard plutôt que mozjpeg : 3 fois moins de calcul pour des fichiers à peine plus lourds.
-  return sharp(base).composite(calques).jpeg({ quality: 82 }).withExif({ IFD0: { ImageDescription: `${MARQUE_BADGES}${bas.toFixed(4)}` } }).toBuffer();
+  const cible = base ? sharp(base) : image;
+  return cible.composite(calques).jpeg({ quality: 82 }).withExif({ IFD0: { ImageDescription: `${MARQUE_BADGES}${bas.toFixed(4)}` } }).toBuffer();
 }
