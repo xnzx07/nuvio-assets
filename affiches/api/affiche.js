@@ -286,10 +286,20 @@ export function makeHandler({ fetchImpl = fetch, env = process.env } = {}) {
       // la VFQ (quebec), l'avis ne compte que s'il prouve la VFF par ses noms (vff) : sinon Lumio et StreamFusion prennent
       // la VFQ pour de la VF (Hope, By Any Means, le 28 octobre 2026). Resident Evil, le 11 novembre 2026 : un
       // « MULTi.VFQ » chez Torrentio, huit fichiers TRUEFRENCH, VFF ou VF2 chez Lumio.
-      const avisLu = videoAvis ? chrono.mesure("avis", Promise.resolve(qualiteLue).then(({ quality: q }) => (q && q.vff
-        ? { vf: true, sources: Math.max(1, q.sources || 0), qualite: q.vfq || null }
-        : vieilleSerie && q && q.vf ? null
-        : avisDuJour(env.ADDON_URL || ADDON_URL, videoAvis, env.RELAIS_KEY, fetchImpl)))) : null;
+      const avisLu = videoAvis ? chrono.mesure("avis", Promise.resolve(qualiteLue).then(async ({ quality: q }) => {
+        if (q && q.vff) {
+          const base = { vf: true, vff: true, sources: Math.max(1, q.sources || 0), qualite: q.vfq || null };
+          // Comme l'addon (worker/index.js) : quand Torrentio voit déjà la VFF sur un film, on relit l'avis gardé
+          // en base (?garde=1, zéro appel AllDebrid) pour conserver `franche` et `vffDepuis` (sinon un indépendant
+          // vérifié sur les trackers repasse en « VFQ possible » dès que Torrentio indexe un fichier VFF).
+          const garde = type === "movie" ? await avisDuJour(env.ADDON_URL || ADDON_URL, videoAvis, env.RELAIS_KEY, fetchImpl, true) : null;
+          return garde && garde.vff
+            ? { ...base, ...(garde.vffDepuis ? { vffDepuis: garde.vffDepuis } : {}), ...(garde.franche ? { franche: true } : {}) }
+            : base;
+        }
+        if (vieilleSerie && q && q.vf) return null;
+        return avisDuJour(env.ADDON_URL || ADDON_URL, videoAvis, env.RELAIS_KEY, fetchImpl);
+      })) : null;
       const lectures = Promise.all([
         noteImdb && facts.imdbId ? chrono.mesure("imdb", lireNoteImdb(facts.imdbId, fetchImpl, ATTENTE_NOTES_MS)) : { note: undefined, manque: false },
         tendance || lireSources ? chrono.mesure("tendances", lireRang(env, type, facts.tmdbId, fetchImpl, relais).catch(() => ({ rang: null, illisible: true, vf: null, qualite: null }))) : { rang: null, illisible: false, vf: null, qualite: null },

@@ -348,14 +348,15 @@ let avisMemo = new Map();
 // Sentiments, le 27 novembre 2026 : avis de Lumio arrivé par les rangées, affiche restée « Au cinéma »).
 const AVIS_MEMO_MS = 3 * 3600000, AVIS_MEMO_NON_MS = 3600000, AVIS_MEMO_RIEN_MS = 1800000;
 /** Oublie l'avis gardé d'un titre (« movie/tt… ») : redemandé à l'addon au prochain dessin (une VFF trouvée en journée). */
-export const oublierAvisDuJour = (video) => avisMemo.delete(video);
+export const oublierAvisDuJour = (video) => { avisMemo.delete(video); avisMemo.delete(`${video}#g`); };
 
-export function avisDuJour(addon, video, cle, fetchImpl = fetch) {
-  const hit = avisMemo.get(video);
+export function avisDuJour(addon, video, cle, fetchImpl = fetch, garde = false) {
+  const memoCle = garde ? `${video}#g` : video;
+  const hit = avisMemo.get(memoCle);
   if (hit && Date.now() < hit.until) return hit.promesse;
   const promesse = (async () => {
     try {
-      const res = await fetchImpl(`${addon}/sf/${video}.json`, { headers: { "X-Relais-Cle": cle }, signal: AbortSignal.timeout(SF_ATTENTE_MS) });
+      const res = await fetchImpl(`${addon}/sf/${video}.json${garde ? "?garde=1" : ""}`, { headers: { "X-Relais-Cle": cle }, signal: AbortSignal.timeout(SF_ATTENTE_MS) });
       if (!res.ok) return null;
       const d = await res.json();
       return d && typeof d.vf === "boolean" ? d : null;
@@ -366,8 +367,8 @@ export function avisDuJour(addon, video, cle, fetchImpl = fetch) {
     if (!d) memo.until = Math.min(memo.until, Date.now() + AVIS_MEMO_RIEN_MS);
     else if (d.vf === false) memo.until = Math.min(memo.until, Date.now() + AVIS_MEMO_NON_MS);
   });
-  avisMemo.delete(video);
-  avisMemo.set(video, memo);
+  avisMemo.delete(memoCle);
+  avisMemo.set(memoCle, memo);
   while (avisMemo.size > MAX_MEMO) avisMemo.delete(avisMemo.keys().next().value);
   return promesse;
 }

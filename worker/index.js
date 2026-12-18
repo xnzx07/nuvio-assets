@@ -1528,6 +1528,13 @@ async function routeStreamFusion(request, env, cle) {
   if (!env.RELAIS_KEY || (await sha256(request.headers.get("X-Relais-Cle") || "")) !== (await sha256(env.RELAIS_KEY))) {
     return new Response(JSON.stringify({ error: "refusé" }), { status: 403, headers: entete });
   }
+  // ?garde=1 : relit uniquement l'avis déjà gardé en base (sans appeler Lumio ni StreamFusion), pour récupérer
+  // franche et vffDepuis quand Torrentio voit déjà la VFF (ex. film indépendant vérifié sur les trackers).
+  if (new URL(request.url).searchParams.get("garde") === "1") {
+    const gardes = await lireAvisGardes(env, [cle]);
+    const { vffVu, ...a } = (gardes.get(cle) || {}).avis || {};
+    return new Response(JSON.stringify(a), { headers: entete });
+  }
   const { avis, plafond } = await avisDuJour(env, [cle]);
   // vffVu (le premier jour vu) ne sert qu'aux fiches de l'addon (releaseNote) : pas aux affiches.
   const { vffVu, ...a } = avis.get(cle) || {};

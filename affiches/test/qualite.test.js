@@ -406,3 +406,24 @@ test("film_francais_seulement_au_cinema", async () => {
   assert.equal(oui(film([[3, "2026-11-18"]], { originalLanguage: "en" })), false, "pas en français");
   assert.equal(oui(film([[4, "2026-11-18"]])), false, "jamais en salle");
 });
+
+// Film indépendant dont Torrentio finit par voir un fichier VFF alors que les trackers avaient déjà prouvé `franche` :
+// `avisDuJour(..., true)` lit l'avis gardé en base (`?garde=1`, sans appel AllDebrid) et `oublierAvisDuJour` le vide aussi.
+test("avis_du_jour_garde_recupere_franche_et_vffDepuis", async () => {
+  const { avisDuJour, oublierAvisDuJour, resetMemo } = await import("../lib/qualite.js");
+  resetMemo();
+  const vus = [];
+  const faux = async (url) => {
+    vus.push(url);
+    return new Response(JSON.stringify({ vf: true, vff: true, franche: true, vffDepuis: "2026-12-15" }), { status: 200 });
+  };
+  const a = await avisDuJour("https://addon.test", "movie/tt31495504", "cle", faux, true);
+  assert.deepEqual(a, { vf: true, vff: true, franche: true, vffDepuis: "2026-12-15" });
+  assert.deepEqual(vus, ["https://addon.test/sf/movie/tt31495504.json?garde=1"]);
+  // En mémoire ensuite, puis vidé par oublierAvisDuJour
+  await avisDuJour("https://addon.test", "movie/tt31495504", "cle", faux, true);
+  assert.equal(vus.length, 1);
+  oublierAvisDuJour("movie/tt31495504");
+  await avisDuJour("https://addon.test", "movie/tt31495504", "cle", faux, true);
+  assert.equal(vus.length, 2);
+});
