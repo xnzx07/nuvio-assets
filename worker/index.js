@@ -1751,8 +1751,8 @@ export async function tourneeTrackers(env, lire, { now = Date.now(), pause = TRA
       if (!film) continue;
       const fichiers = await fichiersDuFilm(env, cookie, film);
       if (!fichiers) continue;
-      const jour = premiereVff(fichiers, film.id) || (notes.get(f.cle) || {}).jour || null;
-      if (jour && vffFranche(fichiers, film.id)) franches.add(f.cle);
+      const jour = premiereVff(fichiers, film.id, { langue: film.original_language }) || (notes.get(f.cle) || {}).jour || null;
+      if (jour && vffFranche(fichiers, film.id, { langue: film.original_language })) franches.add(f.cle);
       lus.push([f.cle, jour]);
       if (jour) aEcrire.set(f.cle, jour);
     }

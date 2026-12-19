@@ -4,6 +4,10 @@
 
 /** Les mêmes noms qu'index.js (VFF_NOM, RIP) : la VFF d'après le nom, jamais sur une copie refaite. */
 const VFF = /\b(TRUEFRENCH|VFF|VFI|VF2)\b/i;
+/** Pour un film français (original_language === "fr"), il n'y a pas de VFQ : « FRENCH » / « VF » est bien la VFF. */
+const VF_FR = /\b(TRUEFRENCH|VFF|VFI|VF2|FRENCH|VF)\b/i;
+const VOST = /\b(VOSTFR|SUBFRENCH|FASTSUB)\b/i;
+const estVff = (titre, langue) => (langue === "fr" ? VF_FR.test(titre) && !VOST.test(titre) : VFF.test(titre));
 const RIP = /\b(WEB-?RIP|HD-?CAM|CAM-?RIP|CAM|HD-?TS|TELESYNC|TS|HD-?TC|TELECINE|TC|MD|LiNE)\b/i;
 /**
  * Fichiers VFF qu'il faut pour y croire. Un seul isolé est trop souvent un nom faux : L'Invitation, vérifié à l'oreille
@@ -16,8 +20,8 @@ const EQUIPES_MIN = 3;
 const JOUR_PARIS = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" });
 
 /** Le jour (Paris) du plus ancien fichier VFF de ce film, ou null. fichiers : [{ title, publishedAt (ms), tmdbId? }]. */
-export function premiereVff(fichiers, tmdbId) {
-  const vff = (fichiers || []).filter((f) => f && f.publishedAt > 0 && VFF.test(f.title || "") && !RIP.test(f.title || "")
+export function premiereVff(fichiers, tmdbId, { langue } = {}) {
+  const vff = (fichiers || []).filter((f) => f && f.publishedAt > 0 && estVff(f.title || "", langue) && !RIP.test(f.title || "")
     && (!f.tmdbId || String(f.tmdbId) === String(tmdbId)));
   if (new Set(vff.map((f) => f.title.toLowerCase())).size < FICHIERS_MIN) return null;
   return JOUR_PARIS.format(new Date(Math.min(...vff.map((f) => f.publishedAt))));
@@ -30,10 +34,10 @@ export function premiereVff(fichiers, tmdbId) {
  * (A24), en Blu-ray français depuis septembre, de même. Les fausses VFF n'avaient qu'un fichier pour 18 à 31 en VFQ
  * (Mutiny, L'Invitation), ou aucun (Pressure).
  */
-export function vffFranche(fichiers, tmdbId) {
+export function vffFranche(fichiers, tmdbId, { langue } = {}) {
   const bons = (fichiers || []).filter((f) => f && f.title && !RIP.test(f.title) && (!f.tmdbId || String(f.tmdbId) === String(tmdbId)));
-  const vff = new Set(bons.filter((f) => VFF.test(f.title)).map((f) => f.title.toLowerCase()));
-  const vfq = new Set(bons.filter((f) => !VFF.test(f.title) && VFQ.test(f.title)).map((f) => f.title.toLowerCase()));
+  const vff = new Set(bons.filter((f) => estVff(f.title, langue)).map((f) => f.title.toLowerCase()));
+  const vfq = new Set(bons.filter((f) => !estVff(f.title, langue) && VFQ.test(f.title)).map((f) => f.title.toLowerCase()));
   const equipes = new Set([...vff].map((t) => (/-([a-z0-9]+)(\.mkv|\.mp4)?$/.exec(t) || [])[1]).filter(Boolean));
   // Deux équipes suffisent quand aucun fichier ne porte la VFQ (The Last Pickpocket in New York) : les fausses VFF avaient
   // toujours des VFQ en face, ou un fichier isolé.
