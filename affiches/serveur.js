@@ -398,7 +398,7 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
    */
   const dernierTop = { movie: null, series: null };
   const imdbDeTmdb = new Map();
-  async function tendancesBougees() {
+  async function tendancesBougees({ tout = false } = {}) {
     if (!enLigne.connu) return 0;
     const base = env.ADDON_URL || ADDON_URL;
     let n = 0;
@@ -410,11 +410,17 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
       } catch { continue; }
       if (!ids.length) continue;
       const actuel = new Map(ids.map((id, i) => [id, i + 1]));
-      if (!dernierTop[type]) { dernierTop[type] = actuel; continue; }
-      const bouges = [];
-      for (const [id, rang] of actuel) if (dernierTop[type].get(id) !== rang) bouges.push(id);
-      for (const [id] of dernierTop[type]) if (!actuel.has(id)) bouges.push(id);
-      dernierTop[type] = actuel;
+      let bouges;
+      if (!dernierTop[type]) {
+        dernierTop[type] = actuel;
+        if (!tout) continue;
+        bouges = ids;
+      } else {
+        bouges = [];
+        for (const [id, rang] of actuel) if (dernierTop[type].get(id) !== rang) bouges.push(id);
+        for (const [id] of dernierTop[type]) if (!actuel.has(id)) bouges.push(id);
+        dernierTop[type] = actuel;
+      }
       if (!bouges.length) continue;
       resetTendances();
       for (const tmdbId of bouges) {
@@ -457,7 +463,10 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
           .catch((e) => console.error(`liaison du Worker : ${e.message}`));
       }
       // Un passage tout de suite (sans attendre 3 minutes) : la première publication remet les fichiers à leur place.
-      preparer().then(() => cf.signaler("serveur")).then(() => passage()).catch((e) => console.error(`base : ${e.message}`));
+      preparer().then(() => cf.signaler("serveur")).then(() => passage())
+        .then(() => tendancesBougees({ tout: true }))
+        .then((n) => { if (n) return passage(); })
+        .catch((e) => console.error(`base : ${e.message}`));
       // Toutes les 5 minutes (la machine GitHub attend 15 minutes sans signe) : chaque signe est une écriture en base.
       minuteries.push(setInterval(() => cf.signaler("serveur").catch(() => {}), 5 * 60000));
       // Toutes les 3 minutes ce qui attend, et la file un tour sur cinq. Une fois par jour après 4 h 17 UTC (la photo des
