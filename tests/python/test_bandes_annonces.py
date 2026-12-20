@@ -217,3 +217,33 @@ class OrdreDesTroisSortes(unittest.TestCase):
 
     def test_rang(self):
         self.assertTrue(ba.RANG_LANGUE[None] < ba.RANG_LANGUE["vost"] < ba.RANG_LANGUE["fr"])
+
+class FichesOuvertes(unittest.TestCase):
+    """Les fiches ouvertes dans les applis (worker/oracle/ouvertes.mjs) : leur bande-annonce VF est cherchée aussi."""
+
+    def test_titres_ouverts_hors_des_rangees(self):
+        appels = []
+
+        def faux_tmdb(chemin, **params):
+            appels.append(chemin)
+            if chemin == "/find/tt37458193":
+                return {"movie_results": [{"id": 1257147, "title": "Entre amies", "release_date": "2026-09-03"}]}
+            if chemin == "/find/tt9":
+                return {"tv_results": [{"id": 9, "name": "Une série", "first_air_date": ""}]}
+            return {}
+        ancien, ba.tmdb = ba.tmdb, faux_tmdb
+        try:
+            ouvertes = {"titres": {"movie:tt37458193": "2026-12-20", "movie:tt1": "2026-12-19", "series:tt9": "2026-12-18",
+                                   "movie:tt404": "2026-12-17", "rien": "2026-12-17"}}
+            out = ba.titres_ouverts(ouvertes, {"movie:tt1"})
+        finally:
+            ba.tmdb = ancien
+        self.assertEqual(out, [
+            {"cle": "movie:tt37458193", "type": "movie", "imdb": "tt37458193", "nom": "Entre amies", "annee": 2026, "tmdb": 1257147},
+            {"cle": "series:tt9", "type": "series", "imdb": "tt9", "nom": "Une série", "annee": None, "tmdb": 9},
+        ])
+        self.assertNotIn("/find/tt1", appels)    # déjà dans une rangée
+
+    def test_rien_d_ouvert(self):
+        self.assertEqual(ba.titres_ouverts({}, set()), [])
+

@@ -7,6 +7,7 @@ import { creerCache, avecCacheCf } from "../worker/oracle/cache.mjs";
 import { creerD1 } from "../worker/oracle/d1.mjs";
 import { creerService, enteteVersRequete, ADRESSES_ADDON } from "../worker/oracle/addon.mjs";
 import { redirige, regles, SERVEUR_ADDON } from "../worker/construire/redirections.mjs";
+import { creerOuvertes, cleDeFiche } from "../worker/oracle/ouvertes.mjs";
 
 const O = "https://addon.exemple";
 
@@ -179,4 +180,33 @@ test("regles_comme_l_essai_et_comme_le_service", () => {
   assert.match(SERVEUR_ADDON, /^https:\/\/[^/]+$/);
   // Tout ce qui est redirigé, le serveur le prend ; et rien du site.
   for (const l of r) assert.ok(ADRESSES_ADDON.test(l.split(" ")[0].replace(":cfg", "abc").replace("*", "x.json")), l);
+});
+
+// Les fiches ouvertes (films et séries, identifiant IMDb), le dernier jour de chacune, sur 30 jours : lues la nuit par
+// scripts/build_bandes_annonces.py pour leur chercher une bande-annonce VF.
+test("fiches_ouvertes_notees_et_listees", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const fichier = join(dossier(t), "ouvertes.json");
+  let maintenant = Date.parse("2026-12-20T10:00:00Z");
+  const ouvertes = creerOuvertes({ fichier, horloge: () => maintenant, delai: 0 });
+  const s = creerService({ worker: faux(), env: {}, origine: O, ouvertes });
+  assert.equal(cleDeFiche("/abc/meta/movie/tt37458193.json"), "movie:tt37458193");
+  assert.equal(cleDeFiche("/meta/series/tt1:1:2.json"), "series:tt1");
+  assert.equal(cleDeFiche("/meta/movie/tmdb:12.json"), null);
+  assert.equal(cleDeFiche("/catalog/movie/tt1.json"), null);
+  await s.repondre("GET", "/abc/meta/movie/tt1.json", {});
+  maintenant = Date.parse("2026-12-21T10:00:00Z");
+  await s.repondre("GET", "/meta/series/tt2.json", {});
+  await s.repondre("HEAD", "/meta/movie/tt3.json", {});
+  await s.repondre("GET", "/catalog/movie/tt4.json", {});
+  const r = await s.repondre("GET", "/meta/ouvertes.json", {});
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get("Access-Control-Allow-Origin"), "*");
+  assert.deepEqual((await r.json()).titres, { "series:tt2": "2026-12-21", "movie:tt1": "2026-12-20" });
+  // Gardées sur le disque (un redémarrage à chaque mise à jour), sans celles de plus de 30 jours.
+  await ouvertes.sauver();
+  maintenant = Date.parse("2027-01-20T10:00:00Z");
+  const relues = creerOuvertes({ fichier, horloge: () => maintenant });
+  await relues.charger();
+  assert.deepEqual(relues.liste().titres, { "series:tt2": "2026-12-21" });
 });

@@ -10,12 +10,18 @@ import { createServer } from "node:http";
 import { creerCache, avecCacheCf } from "./cache.mjs";
 import { creerD1 } from "./d1.mjs";
 import { creerService } from "./addon.mjs";
+import { creerOuvertes } from "./ouvertes.mjs";
+import { join } from "node:path";
 
 register("./chargeur.mjs", import.meta.url);
 
 const e = process.env, PORT = Number(e.ADDON_PORT) || 8788;
 const origine = e.ADDON_ORIGINE || "https://nuvio-assets.xnzxflix.workers.dev";
-const cache = creerCache({ dossier: e.ADDON_CACHE || "/var/cache/addon" });
+const dossierCache = e.ADDON_CACHE || "/var/cache/addon";
+const cache = creerCache({ dossier: dossierCache });
+// Un fichier à la racine du cache : le ménage ne lit que ses sous-dossiers.
+const ouvertes = creerOuvertes({ fichier: join(dossierCache, "ouvertes.json") });
+await ouvertes.charger();
 const fetchDirect = globalThis.fetch;
 globalThis.caches = { default: cache, open: async () => cache };
 globalThis.fetch = avecCacheCf(fetchDirect, cache);
@@ -28,7 +34,7 @@ const env = {
   ...(e.GEMINI_API_KEY ? { GEMINI_API_KEY: e.GEMINI_API_KEY } : {}), ...(e.GEMINI_MODEL ? { GEMINI_MODEL: e.GEMINI_MODEL } : {}),
   LIENS: creerD1({ jeton: e.CLOUDFLARE_API_TOKEN, compte: e.CLOUDFLARE_ACCOUNT_ID, base: e.D1_LIENS, fetchImpl: fetchDirect }),
 };
-const service = creerService({ worker, env, origine, fetchImpl: fetchDirect });
+const service = creerService({ worker, env, origine, fetchImpl: fetchDirect, ouvertes });
 
 createServer(async (req, res) => {
   let r;

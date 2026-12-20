@@ -3,6 +3,8 @@
  * (site, manifest, tâches de la nuit, avis Lumio et StreamFusion) reste sur Cloudflare.
  * Les réponses sont fabriquées sous l'adresse de l'addon (origine) : leurs liens sont les mêmes que sur le Worker.
  */
+import { ADRESSE_OUVERTES, cleDeFiche } from "./ouvertes.mjs";
+
 export const ADRESSES_ADDON = /^\/(?:[^/]+\/)?(?:catalog|meta)\//;
 const SANS = new Set(["host", "connection", "keep-alive", "transfer-encoding", "upgrade", "content-length"]);
 
@@ -15,7 +17,7 @@ export function enteteVersRequete(entetes) {
   return h;
 }
 
-export function creerService({ worker, env, origine, fetchImpl = fetch }) {
+export function creerService({ worker, env, origine, fetchImpl = fetch, ouvertes = null }) {
   const contexte = () => ({
     waitUntil: (p) => { Promise.resolve(p).catch((e) => console.warn(`après la réponse : ${e && e.message}`)); },
     passThroughOnException() {},
@@ -49,10 +51,15 @@ export function creerService({ worker, env, origine, fetchImpl = fetch }) {
     async repondre(methode, adresse, entetes) {
       const chemin = adresse.split("?")[0];
       if (chemin === "/sante") return Response.json({ depuis, compte });
+      // Les fiches ouvertes, pour le script de nuit des bandes-annonces (ouvertes.mjs).
+      if (ouvertes && chemin === ADRESSE_OUVERTES) {
+        return Response.json(ouvertes.liste(), { headers: { "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } });
+      }
       if (!ADRESSES_ADDON.test(chemin)) return new Response("introuvable", { status: 404 });
       if (!["GET", "HEAD", "OPTIONS"].includes(methode)) return new Response(null, { status: 405 });
       const r = await worker.fetch(new Request(origine + adresse, { method: methode, headers: enteteVersRequete(entetes) }), service, contexte());
       noter(entetes["user-agent"], r.status);
+      if (ouvertes && methode === "GET" && r.ok) ouvertes.noter(cleDeFiche(chemin));
       return r;
     },
   };

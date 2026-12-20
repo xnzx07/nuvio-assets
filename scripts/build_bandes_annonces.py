@@ -3,7 +3,8 @@
 Avant, l'addon lisait en direct la page d'AlloCiné puis la page de recherche de YouTube à l'ouverture d'une fiche : deux
 lectures que leurs conditions interdisent, et YouTube bloquait souvent (« pas un robot », pause de 10 minutes). Ici,
 seulement l'API YouTube Data v3 (clé gratuite, 10 000 unités par jour) :
-1. Les titres : ceux des rangées de l'addon (addon/catalog, refaites cette nuit), l'accueil d'abord. Ceux dont TMDB a
+1. Les titres : les fiches ouvertes dans les applis ces 30 derniers jours (lues sur le serveur de l'addon, OUVERTES),
+   puis ceux des rangées de l'addon (addon/catalog, refaites cette nuit), l'accueil d'abord. Ceux dont TMDB a
    déjà une bande-annonce VF sont laissés de côté (l'addon la prend chez TMDB) ; TMDB revu tous les REVOIR_TMDB jours.
 2. Les vidéos des chaînes françaises des distributeurs et des plateformes (CHAINES), lues en entier chaque nuit :
    1 unité pour 50 vidéos (~1 300 unités).
@@ -44,6 +45,9 @@ SUIVI = ROOT / "data" / "bandes-annonces-suivi.json"
 IMDB_CACHE = ROOT / "data" / "imdb_cache.json"
 API = "https://www.googleapis.com/youtube/v3"
 RECHERCHES = 90
+# Les fiches ouvertes dans les applis (worker/oracle/ouvertes.mjs), au plus OUVERTES_MAX, les plus récentes d'abord.
+OUVERTES = os.environ.get("ADDON_OUVERTES", "https://141-145-210-31.sslip.io/meta/ouvertes.json")
+OUVERTES_MAX = 400
 UNITES_MAX = 8000          # garde de la marge sur les 10 000 unités du jour
 # Chaînes qui reprennent les bandes-annonces de tous les distributeurs : l'année reste exigée dans le titre.
 REPRISES = {"UC_i8X3p8oZNaik8X513Zn1Q"}
@@ -332,6 +336,35 @@ def encore_en_ligne(ids: list[str]) -> set[str]:
     return ok
 
 
+def lire_ouvertes() -> dict:
+    """La liste du serveur de l'addon ({ "titres": { "movie:tt…": jour } }) ; {} s'il ne répond pas."""
+    try:
+        req = urllib.request.Request(OUVERTES, headers={"User-Agent": "nuvio-assets"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.load(r)
+    except (urllib.error.URLError, TimeoutError, ValueError) as e:
+        print(f"fiches ouvertes : panne ({e})", file=sys.stderr)
+        return {}
+
+
+def titres_ouverts(ouvertes: dict, deja: set) -> list[dict]:
+    """Les fiches ouvertes qui ne sont dans aucune rangée (deja) : { cle, type, imdb, nom, annee, tmdb }, nom et année
+    chez TMDB (en français) ; un identifiant que TMDB ne connaît pas est laissé."""
+    out = []
+    for cle in list((ouvertes.get("titres") or {}))[:OUVERTES_MAX]:
+        kind, _, imdb = cle.partition(":")
+        if cle in deja or kind not in ("movie", "series") or not re.fullmatch(r"tt\d+", imdb):
+            continue
+        r = tmdb(f"/find/{imdb}", external_source="imdb_id")
+        hit = (r.get("movie_results" if kind == "movie" else "tv_results") or [None])[0]
+        if not hit or not hit.get("id"):
+            continue
+        an = re.match(r"\d{4}", str(hit.get("release_date") or hit.get("first_air_date") or ""))
+        out.append({"cle": cle, "type": kind, "imdb": imdb, "nom": hit.get("title") or hit.get("name") or "",
+                    "annee": int(an.group()) if an else None, "tmdb": hit["id"]})
+    return out
+
+
 def main() -> None:
     if not os.environ.get("YOUTUBE_API_KEY"):
         print("Pas de clé YouTube (YOUTUBE_API_KEY) : rien à faire.")
@@ -347,6 +380,11 @@ def main() -> None:
     cache = json.loads(IMDB_CACHE.read_text(encoding="utf-8")) if IMDB_CACHE.exists() else {}
     tmdb_ids = {f"{k.split(':')[0]}:{v}": int(k.split(":")[1]) for k, v in cache.items()
                 if isinstance(v, str) and v.startswith("tt") and k.split(":")[1].isdigit()}
+    # Les fiches ouvertes d'abord : quelqu'un les regarde (« Entre amies », dans aucune rangée, restait sans rien).
+    ouverts = titres_ouverts(lire_ouvertes(), {t["cle"] for t in titres})
+    tmdb_ids.update({t["cle"]: t["tmdb"] for t in ouverts})
+    titres = ouverts + titres
+    print(f"fiches ouvertes hors des rangées : {len(ouverts)}")
 
     def a_revoir(t):
         x = vu_tmdb.get(t["cle"])
