@@ -247,3 +247,44 @@ class FichesOuvertes(unittest.TestCase):
     def test_rien_d_ouvert(self):
         self.assertEqual(ba.titres_ouverts({}, set()), [])
 
+class VersionOriginale(unittest.TestCase):
+    """Ni VF ni VOSTFR sur YouTube : la bande-annonce en VO, cherchée sous le titre d'origine (« l »: « vo »)."""
+    P = "2026-08-20T00:00:00Z"
+
+    def test_vo_par_le_titre_d_origine(self):
+        self.assertTrue(ba.convient("Minha Melhor Amiga | Trailer Oficial | Netflix Brasil", "Minha Melhor Amiga", 2026, False,
+                                    False, self.P, vo=True))
+        self.assertTrue(ba.convient("My Best Friend | Official Trailer | Netflix", "My Best Friend", 2026, False, False, self.P, vo=True))
+        self.assertTrue(ba.convient("Official Trailer: Heat (1995)", "Heat", 1995, False, vo=True))
+
+    def test_vo_pas_une_vf_ni_une_vostfr(self):
+        self.assertFalse(ba.convient("Minha Melhor Amiga - Bande-annonce VF", "Minha Melhor Amiga", 2026, False, False, self.P, vo=True))
+        self.assertFalse(ba.convient("Minha Melhor Amiga - Trailer VOSTFR", "Minha Melhor Amiga", 2026, False, False, self.P, vo=True))
+
+    def test_vo_memes_preuves(self):
+        self.assertFalse(ba.convient("Minha Melhor Amiga 2 | Trailer Oficial", "Minha Melhor Amiga", 2026, False, False, self.P, vo=True))
+        self.assertFalse(ba.convient("Minha Melhor Amiga | Bastidores", "Minha Melhor Amiga", 2026, False, False, self.P, vo=True))
+        self.assertFalse(ba.convient("Minha Melhor Amiga | Trailer Oficial", "Minha Melhor Amiga", 2026, False, False, "2019-01-01", vo=True))
+        self.assertFalse(ba.convient("Minha Melhor Amiga | Trailer Oficial", "Minha Melhor Amiga", 2026, False, False, "", vo=True))
+
+    def test_vo_en_dernier(self):
+        self.assertTrue(ba.RANG_LANGUE["fr"] < ba.RANG_LANGUE["vo"])
+
+    def test_chercher_vo(self):
+        vus = []
+
+        def faux_yt(chemin, cout=1, **params):
+            vus.append(params["q"])
+            return {"items": [
+                {"id": {"videoId": "bastidores01"}, "snippet": {"title": "Minha Melhor Amiga | Bastidores", "publishedAt": self.P}},
+                {"id": {"videoId": "trailer0001"}, "snippet": {"title": "Minha Melhor Amiga | Trailer Oficial | Netflix Brasil",
+                                                              "publishedAt": self.P}}]}
+        ancien, ba.yt = ba.yt, faux_yt
+        try:
+            t = {"cle": "movie:tt37458193", "type": "movie", "imdb": "tt37458193", "nom": "Entre amies", "annee": 2026}
+            v = ba.chercher_vo(t, "Minha Melhor Amiga", None)
+        finally:
+            ba.yt = ancien
+        self.assertEqual(vus, ["Minha Melhor Amiga trailer 2026"])
+        self.assertEqual(v, {"k": "trailer0001", "t": "Minha Melhor Amiga | Trailer Oficial | Netflix Brasil", "l": "vo"})
+

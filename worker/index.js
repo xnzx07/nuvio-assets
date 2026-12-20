@@ -72,7 +72,7 @@ import { routeCpu } from "./cpu.js";
 import { routeReserve, nettoyerReserve } from "./reserve.js";
 import { looksDescriptive, aiTitles, aiMiss, resolveTitles, aiRecap, aiProfile, aiProfiles, aiRenewal, aiEnv, AI_WAIT_MS } from "./ai.js";
 
-const VERSION = "5.72.2";
+const VERSION = "5.72.3";
 // Format des réponses gardées dans le cache Cloudflare (pages de rangées, fiches) : à augmenter seulement quand
 // ce qu'elles contiennent change (champ ajouté, règle d'affichage…). Avec VERSION dans les clés, chaque mise à jour
 // vidait tous les caches d'un coup : pic d'appels TMDB et Gemini. Les réponses de Gemini ont leurs propres clés (ai.js).
@@ -3268,6 +3268,7 @@ export const oublierBandesAnnonces = BA_VF.oublier;
 async function vfTrailer(kind, imdb) {
   const table = await BA_VF.lire();
   const x = table && table[`${kind}:${imdb}`];
+  if (x && x.k && x.l === "vo") return { key: x.k, title: x.t, vo: true };
   return x && x.k ? { key: x.k, title: x.t, vost: x.l === "vost" || x.l === "fr", sansLangue: x.l === "fr" } : { key: null };
 }
 
@@ -3298,7 +3299,9 @@ function withEdit(trailers, edit) {
 async function readVfIndex() {
   const table = (await BA_VF.lire()) || {};
   const out = {};
-  for (const [cle, x] of Object.entries(table)) if (x && x.k) out[cle] = { key: x.k, vost: x.l === "vost" || x.l === "fr" };
+  for (const [cle, x] of Object.entries(table)) {
+    if (x && x.k) out[cle] = x.l === "vo" ? { key: x.k, title: x.t, vo: true } : { key: x.k, vost: x.l === "vost" || x.l === "fr" };
+  }
   return out;
 }
 
@@ -3309,6 +3312,8 @@ async function readVfIndex() {
  */
 function withFileTrailer(trailers, vf) {
   if (!vf || !vf.key) return trailers;
+  // La VO du fichier (ni VF ni VOSTFR sur YouTube) : seulement quand TMDB n'a aucune bande-annonce, sans langue française.
+  if (vf.vo) return trailers.length ? trailers : [{ source: vf.key, ytId: vf.key, type: "Trailer", ...(vf.title ? { name: vf.title } : {}) }];
   if (vf.vost ? trailers.some((t) => t.lang === "fr") : trailers.some((t) => isVf(t.lang, t.name))) return trailers;
   // sansLangue (« fr » : l'annonce d'une chaîne officielle qui ne dit pas sa langue) : son titre tel quel, sans lui prêter « VOSTFR ».
   const name = vf.vost && !vf.sansLangue ? (/\bVOST/i.test(vf.title || "") ? vf.title : "VOSTFR") : vf.title;
@@ -3951,10 +3956,12 @@ async function trailer(env, kind, id) {
   const d = await tmdb(env, `/${kind === "series" ? "tv" : "movie"}/${tmdbId}`, { append_to_response: "external_ids" });
   const imdb = (d.imdb_id || (d.external_ids && d.external_ids.imdb_id)) || null;
   const vf = imdb ? await vfTrailer(kind, imdb).catch(() => null) : null;
-  if (vf && vf.key && !vf.vost) return { key: vf.key, lang: "fr" };
+  const vfFichier = vf && vf.key && !vf.vo ? vf : null;
+  if (vfFichier && !vfFichier.vost) return { key: vfFichier.key, lang: "fr" };
   if (fr) return { key: fr.key, lang: fr.iso_639_1, vost: true };
-  if (vf && vf.key) return { key: vf.key, lang: "fr", vost: true };
+  if (vfFichier) return { key: vfFichier.key, lang: "fr", vost: true };
   const v = pick(await tmdb(env, path, {}, "en-US"));
+  if (!v && vf && vf.key && vf.vo) return { key: vf.key, lang: null };
   return { key: v ? v.key : null, lang: v ? v.iso_639_1 : null };
 }
 

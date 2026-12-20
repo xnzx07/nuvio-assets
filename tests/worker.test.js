@@ -365,6 +365,35 @@ test("bande_annonce_sans_langue_du_fichier", async () => {
   }
 });
 
+// La VO du fichier (« l: "vo" », cherchée la nuit quand YouTube n'a ni VF ni VOSTFR) : seulement quand TMDB n'a aucune
+// bande-annonce (Entre amies, film brésilien sans vidéo chez TMDB) ; jamais devant une vidéo de TMDB.
+test("bande_annonce_vo_du_fichier", async () => {
+  for (const [id, tmdbVideos, attendu] of [
+    [7408, [], ["vofichier01"]],
+    [7409, [{ key: "vo_trailer1", iso_639_1: "en" }], ["vo_trailer1"]],
+  ]) {
+    oublierBandesAnnonces();
+    oublierInfos();
+    const sortie = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+    globalThis.fetch = async (url) => {
+      const u = decodeURIComponent(String(url));
+      if (u.endsWith("/data/bandes-annonces-vf.json")) return Response.json({ titres: { [`movie:tt${id}`]: { k: "vofichier01", t: "Minha Melhor Amiga | Trailer Oficial | Netflix", hd: true, l: "vo" } } });
+      if (u.includes(`/movie/${id}?`)) return Response.json({ id, imdb_id: `tt${id}`, title: "Film", release_date: sortie(400),
+        videos: { results: tmdbVideos.map((v) => ({ site: "YouTube", type: "Trailer", size: 1080, ...v })) }, "watch/providers": { results: {} } });
+      if (u.includes("/discover/movie")) return Response.json({ results: [{ id, title: "Film", release_date: sortie(400), original_language: "pt" }], page: 1, total_pages: 1 });
+      return new Response("{}");
+    };
+    const m = (await (await get(`/meta/movie/tmdb:${id}.json`)).json()).meta;
+    assert.deepEqual(m.trailers.map((t) => t.ytId), attendu);
+    if (id === 7408) {
+      assert.notEqual(m.trailers[0].lang, "fr");
+      assert.equal(m.trailers[0].name, "Minha Melhor Amiga | Trailer Oficial | Netflix");
+    }
+    const { metas } = await (await get(`/${seg({ x: [{ n: `Films ${id}`, t: 0 }] })}/catalog/movie/perso-0.json`)).json();
+    assert.equal(metas[0].trailers[0].ytId, attendu[0]);
+  }
+});
+
 // Un edit (data/edits.json) est ajouté À LA FIN des bandes-annonces, en « Clip » : jamais devant, jamais « officielle »
 // (Nuvio lance la première), sur la fiche comme dans les rangées.
 test("edit_a_la_fin_des_bandes_annonces", async () => {

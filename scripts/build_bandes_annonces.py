@@ -37,7 +37,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from update_addon import tmdb  # noqa: E402
+from update_addon import TMDBError, tmdb  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "data" / "bandes-annonces-vf.json"
@@ -97,7 +97,11 @@ PAS_UNE_ANNONCE = (r"\b(extrait|interview|making of|coulisses|clip|recap|resume|
 # Les trois sortes de bandes-annonces gardées, de la meilleure à la moins sûre (« l » dans le fichier) : la VF (rien),
 # la VOSTFR (« vost », « VOST » dans le titre), et celle d'une chaîne officielle francophone qui ne dit pas sa langue
 # (« fr » : en pratique une VF ou une VOSTFR, mais Be tv incruste ses sous-titres : YouTube ne le sait pas).
-RANG_LANGUE = {None: 0, "vost": 1, "fr": 2}
+# En dernier, la VO (« vo ») : ni VF ni VOSTFR sur YouTube, la bande-annonce d'origine cherchée sous le titre d'origine
+# (« Entre amies », film brésilien : « Minha Melhor Amiga | Trailer Oficial »). L'addon ne la donne que si TMDB n'a rien.
+RANG_LANGUE = {None: 0, "vost": 1, "fr": 2, "vo": 3}
+# Les mots d'une bande-annonce en VO, autour du nom de l'œuvre (« Official Trailer », « Trailer Oficial »).
+MOTS_VO = {"official", "oficial", "trailer", "teaser"}
 unites = 0
 
 
@@ -116,7 +120,7 @@ def sous_titre_apres(titre: str, nom: str) -> bool:
 
 
 def convient(titre: str, nom: str, annee: int | None, serie: bool, officielle: bool | str = False, publiee: str = "",
-             fin: int | None = None, vost: bool = False, sans_marque: bool = False) -> bool:
+             fin: int | None = None, vost: bool = False, sans_marque: bool = False, vo: bool = False) -> bool:
     """Le titre d'une vidéo est-il celui d'une bande-annonce VF de l'œuvre ? Les règles qu'avait l'addon (youtubeVf),
     resserrées après le premier passage :
     - le mot qui suit le nom de l'œuvre dit bande-annonce, VF, saison… (« Jumanji : Next Level » n'est pas « Jumanji ») ;
@@ -128,10 +132,15 @@ def convient(titre: str, nom: str, annee: int | None, serie: bool, officielle: b
     vost : la même chose pour une VOSTFR (« VOST » dans le titre) au lieu d'une VF.
     sans_marque : une annonce ni VF ni VOSTFR dans son titre, d'une chaîne officielle (officielle, obligatoire) : la
     langue n'est pas dite, mais une chaîne francophone ne publie que du français ; sa preuve de l'œuvre est la même, avec
-    en plus pour une série le nom d'une saison après le sien (« : SANG TROUBLE ») et des initiales devant (« C.B. »)."""
+    en plus pour une série le nom d'une saison après le sien (« : SANG TROUBLE ») et des initiales devant (« C.B. »).
+    vo : une bande-annonce ni VF ni VOSTFR, nom (le titre d'origine) et preuves pareils ; sans année dans le titre, la
+    date de publication suffit pour un film (à un an près), quelle que soit la chaîne."""
     t = norm(titre)
     want = f" {norm(nom)} "
-    if sans_marque:
+    if vo:
+        if est_vf(t) or est_vost(t) or not re.search(r"\b(bande d? ?annonce|trailer|teaser)\b", t) or want not in f" {t} ":
+            return False
+    elif sans_marque:
         if (est_vf(t) or est_vost(t) or not officielle or not re.search(ANNONCE, t) or re.search(PAS_UNE_ANNONCE, t)
                 or want not in f" {t} "):
             return False
@@ -139,13 +148,13 @@ def convient(titre: str, nom: str, annee: int | None, serie: bool, officielle: b
             not re.search(r"\b(bande d? ?annonce|ba|trailer|teaser|nouvelle saison)\b", t) or want not in f" {t} "):
         return False
     suite = f" {t} "[f" {t} ".index(want) + len(want):].split()
-    if (suite and suite[0] not in APRES_LE_NOM and not re.fullmatch(r"(?:19|20)\d\d", suite[0])
+    if (suite and suite[0] not in APRES_LE_NOM and not (vo and suite[0] in MOTS_VO) and not re.fullmatch(r"(?:19|20)\d\d", suite[0])
             and not (sans_marque and serie and sous_titre_apres(titre, nom))):
         return False
     if not annee:
         return True
     avant = f" {t} "[:f" {t} ".index(want)].split()
-    if any(w not in TRAILER_WORDS and not (sans_marque and len(w) == 1) for w in avant):
+    if any(w not in TRAILER_WORDS and not (vo and w in MOTS_VO) and not (sans_marque and len(w) == 1) for w in avant):
         return False
     annees = [int(x) for x in re.findall(r"\b(?:19|20)\d\d\b", t)]
     mots_serie = bool(re.search(r"\b(saison|season|serie|series|episode)\b", t))
@@ -161,6 +170,8 @@ def convient(titre: str, nom: str, annee: int | None, serie: bool, officielle: b
         return False
     if serie:
         return annee - 2 <= pub <= derniere and (mots_serie or officielle == "plateforme")
+    if vo:
+        return annee - 1 <= pub <= annee + 1
     return bool(officielle) and annee - 2 <= pub <= annee + 2
 
 
@@ -336,6 +347,29 @@ def encore_en_ligne(ids: list[str]) -> set[str]:
     return ok
 
 
+def nom_d_origine(t: dict, tmdb_ids: dict) -> str:
+    """Le titre d'origine d'un titre (chez TMDB), pour chercher sa VO ; son nom français à défaut."""
+    tid = t.get("tmdb") or tmdb_ids.get(t["cle"])
+    if not tid:
+        r = tmdb(f"/find/{t['imdb']}", external_source="imdb_id")
+        tid = ((r.get("movie_results" if t["type"] == "movie" else "tv_results") or [{}])[0]).get("id")
+    d = tmdb(f"/{'movie' if t['type'] == 'movie' else 'tv'}/{tid}") if tid else {}
+    return d.get("original_title") or d.get("original_name") or t["nom"]
+
+
+def chercher_vo(t: dict, nom: str, fin: int | None) -> dict | None:
+    """Une recherche YouTube de la bande-annonce en VO (« l »: « vo »), sous le titre d'origine ; None sinon."""
+    serie = t["type"] == "series"
+    q = f"{nom} {'series ' if serie else ''}trailer {t['annee'] or ''}".strip()
+    d = yt("search", cout=0, part="snippet", q=q, type="video", maxResults=10)
+    for it in d.get("items", []):
+        titre = it["snippet"]["title"].replace("&#39;", "'").replace("&quot;", '"').replace("&amp;", "&")
+        pub = it["snippet"].get("publishedAt", "")
+        if any(convient(titre, n, t["annee"], serie, False, pub, fin, vo=True) for n in {nom, t["nom"]}):
+            return {"k": it["id"]["videoId"], "t": titre, "l": "vo"}
+    return None
+
+
 def lire_ouvertes() -> dict:
     """La liste du serveur de l'addon ({ "titres": { "movie:tt…": jour } }) ; {} s'il ne répond pas."""
     try:
@@ -461,6 +495,20 @@ def main() -> None:
         # chaînes n'en ont pas déjà donné une.
         if (vost or fr) and t["cle"] not in trouves:
             trouves[t["cle"]] = vost or fr
+        # Ni VF ni VOSTFR nulle part (ni avant) : la VO, une recherche de plus, sous le titre d'origine.
+        if t["cle"] not in trouves and t["cle"] not in deja and faites < RECHERCHES:
+            fin = vu_tmdb[t["cle"]][2] if len(vu_tmdb[t["cle"]]) > 2 else None
+            try:
+                v = chercher_vo(t, nom_d_origine(t, tmdb_ids), fin)
+            except urllib.error.HTTPError as e:
+                print(f"recherche YouTube (VO) : erreur {e.code} (quota du jour ?)", file=sys.stderr)
+                break
+            except TMDBError as e:
+                print(f"titre d'origine : {e}", file=sys.stderr)
+                v = None
+            faites += 1
+            if v:
+                trouves[t["cle"]] = v
     print(f"recherches : {faites}, {sum(1 for k in trouves if k in cherche and cherche[k] == jour.isoformat())} trouvées")
 
     # 4. Garder les anciennes encore en ligne, ajouter les nouvelles (avec leur définition).
