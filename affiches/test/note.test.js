@@ -40,3 +40,32 @@ test("note_de_kalyo_adresse_invalide", async () => {
   assert.equal((await demande("type=film&id=tt1")).status, 404);
   assert.equal((await demande("type=movie&id=abc")).status, 404);
 });
+
+// Kalyo, « détail des notes » : chaque site avec sa note telle qu'il la donne, ramenée sur 10, et s'il compte dans la
+// note écrite. Tous les sites trouvés, cochés ou pas.
+test("note_de_kalyo_detail_de_chaque_site", async () => {
+  const moy = await (await demande("type=movie&id=tt15239678&s=1.R1M1b13l13m1&detail=1")).json();
+  assert.equal(moy.note, 8.5);
+  assert.equal(moy.source, "moy");
+  assert.deepEqual(moy.detail, [
+    { s: "tmdb", v: "8,1", n: 8.1, c: true },
+    { s: "rt", v: "94 %", n: 9.4, c: true },
+    { s: "mc", v: "81", n: 8.1, c: true },
+    { s: "lb", v: "4,1", n: 8.2, c: true },
+  ]);
+  const seule = await (await demande("type=movie&id=tt15239678&detail=1")).json();
+  assert.deepEqual(seule.detail.map((x) => [x.s, x.c]), [["tmdb", true], ["rt", false], ["mc", false], ["lb", false]]);
+});
+
+test("note_de_kalyo_detail_relais_en_panne_pas_garde", async () => {
+  let panne = true;
+  const g = async (url) => (panne && /\/notes\//.test(String(url)) ? new Response("?", { status: 503 }) : f(url));
+  const get = makeNote({ fetchImpl: g, env: { TMDB_API_KEY: "k" } });
+  const q = () => get(new Request("https://affiches.test/api/note?type=movie&id=tt15239678&detail=1"));
+  const r = await q();
+  assert.match(r.headers.get("Cache-Control"), /max-age=300$/);
+  assert.deepEqual((await r.json()).detail.map((x) => x.s), ["tmdb"]);
+  panne = false;
+  r3();
+  assert.deepEqual((await (await q()).json()).detail.map((x) => x.s), ["tmdb", "rt", "mc", "lb"]);
+});

@@ -86,6 +86,20 @@ const AUTRES_NOTES = {
 const SITES = ["rt", "mc", "lb", "mal"];
 
 /**
+ * Chaque note trouvée pour un titre, cochée ou pas (Kalyo, « détail des notes ») : { s, v (telle que le site la donne,
+ * « 94 % », « 4,1 »), n (sur 10) }, IMDb et TMDB d'abord.
+ */
+export function toutesLesNotes(facts, imdbRating, notes) {
+  const tmdb = note(facts, null, "tmdb");
+  const sur10 = (s, v) => ({ s, v, n: Number(v.replace(",", ".")) });
+  return [
+    ...(imdbRating ? [sur10("imdb", virgule(imdbRating))] : []),
+    ...(tmdb ? [sur10("tmdb", tmdb.valeur)] : []),
+    ...(notes ? SITES.filter((k) => notes[k]).map((k) => ({ s: k, ...AUTRES_NOTES[k](notes[k]) })) : []),
+  ];
+}
+
+/**
  * Les notes d'un titre selon les réglages : la principale (`n`), les autres côte à côte (`autres`, { s, v, n } ramenées
  * sur 10 dans `n`) et, réglage « La moyenne », la seule note à montrer (`moyenne`, même forme ; une seule note : elle-même).
  * `visibles` faux : aucune. Le dessin (posterContent) et la note de Kalyo (api/note.js) passent par ici.
