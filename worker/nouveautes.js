@@ -10,6 +10,15 @@ import { LOGO_V } from "./reglages.js";
 
 export const NOUVEAUTES = [
   {
+    date: "2026-12-20",
+    titre: "Une liste MDBList dans une collection",
+    points: [
+      "En ajoutant une liste MDBList, choisis « Où la mettre » : sur l'accueil, en rangée, ou dans une collection (Genres, J'ai envie de…, Sagas…).",
+      "Dans une collection, la liste devient une tuile de plus, au bout, dessinée comme les autres : son nom, et les affiches de ses premiers films en éventail.",
+      "Il faut réimporter le lien des collections dans Nuvio pour voir la nouvelle tuile.",
+    ],
+  },
+  {
     date: "2026-12-12",
     titre: "Tes listes MDBList en rangées d'accueil",
     points: [

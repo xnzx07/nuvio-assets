@@ -39,6 +39,7 @@ import { definirSecours } from "./lib/qualite.js";
 import { lireReglages, ecrireReglages } from "./lib/lien-affiches.js";
 import { secondesAvantBascule } from "./lib/tendances.js";
 import { creerGuide } from "./lib/guide-tv.js";
+import { makeTuileListe } from "./lib/tuile-liste.js";
 
 // Aperçus gardés en mémoire (les mêmes pour tous les visiteurs du site : les rangées du hall, la galerie) ; ~100 Ko chacun.
 const APERCUS_MAX = 400;
@@ -86,6 +87,7 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
   const notesDisque = creerNotesDisque({ chemin: env.NOTES_DISQUE || join(homedir(), "notes-mdblist.json"), horloge });
   // Les affiches demandées, comptées à côté de la liste en ligne (lib/vues.js).
   const vues = creerVues({ chemin: env.VUES_DISQUE || join(dirname(env.LISTE_DISQUE || join(homedir(), "x")), "vues-affiches.json"), horloge });
+  const tuileListe = makeTuileListe({ fetchImpl, horloge });
   const relais = { tendances: makeTendances({ env: envService, fetchImpl }), notes: makeNotes({ env: envService, fetchImpl, garde: notesDisque }), vf: makeVf({ env: envService, fetchImpl }),
     qualite: makeQualite({ env: envService, fetchImpl }), anilist: makeAnilist({ env: envService, fetchImpl }),
     note: makeNote({ env: envService, fetchImpl, horloge }) };
@@ -268,6 +270,8 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
       passage({ tout: url.searchParams.get("tout") === "1" });
       return new Response(null, { status: 202 });
     }
+    // La tuile d'une liste MDBList rangée dans une collection, demandée par l'addon (worker : route /couverture).
+    if (p === "/tuile-liste.jpg") return tuileListe(url);
     if (p === "/guide/index.json") return guideReponse(guideTv.index());
     const gm = /^\/guide\/([^/]{1,120})\.json$/.exec(p);
     if (gm) {

@@ -219,6 +219,8 @@ ${PROFILS_HTML}
             <div class="chips" id="l-listes"></div>
           </div>
           <div class="field"><span>Quoi</span><div class="seg" id="l-type" role="group" aria-label="Type"></div></div>
+          <label class="field"><span>Où la mettre</span><select id="l-ou"></select>
+            <small>Dans une collection, la liste devient une tuile de plus (au bout, avec son nom), et plus une rangée de l'accueil.</small></label>
           <p class="summary" id="l-summary" aria-live="polite"></p>
           <div class="b-actions"><button type="button" class="mini ok" id="l-save">Ajouter à l'affiche</button><button type="button" class="mini" id="l-cancel">Annuler</button></div>
         </div>
@@ -561,6 +563,7 @@ input[type=text] {
 .tools { display: flex; gap: 4px; align-items: center; }
 .toggle { font: 800 .72rem var(--body); letter-spacing: .1em; text-transform: uppercase; border-radius: 99px; padding: 6px 10px; border: 1px solid var(--seat); background: transparent; color: var(--dim); cursor: pointer; white-space: nowrap; }
 .frame.on .toggle { background: var(--red); border-color: var(--red); color: #fff; }
+.toggle.dans { cursor: default; border-color: var(--bulb); color: var(--bulb); background: transparent; }
 .arrow { width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--seat); background: transparent; color: var(--cream); cursor: pointer; font-size: .95rem; }
 .arrow:disabled { opacity: .25; cursor: default; }
 .frame:focus-within { outline: 2px solid var(--bulb); outline-offset: 2px; }
@@ -1246,7 +1249,7 @@ function compact(st) {
     const r = {};
     if (x.n) r.n = x.n; if (x.t) r.t = x.t; if (x.g.length) r.g = x.g; if (x.w.length) r.w = x.w;
     if (x.l) r.l = x.l; if (x.y[0] || x.y[1]) r.y = x.y; if (x.v) r.v = x.v; if (x.s) r.s = x.s;
-    if (x.md) r.md = x.md;
+    if (x.md) r.md = x.md; if (x.dc) r.dc = x.dc;
     return r;
   });
   if (st.g !== df.g) o.g = st.g;
@@ -1321,7 +1324,7 @@ const fmtVote = (v) => v ? v.toLocaleString("fr-FR") + "+" : "Toutes";
 function rowInfo(id) {
   if (id.startsWith("perso-")) {
     const i = Number(id.slice(6)), x = state.x[i]; if (!x) return null;
-    return { id, custom: i, name: x.n || "Ma rangée " + (i + 1), kind: ["Films", "Séries", "Films + séries"][x.t], hint: describe(x) };
+    return { id, custom: i, dc: x.dc, name: x.n || "Ma rangée " + (i + 1), kind: ["Films", "Séries", "Films + séries"][x.t], hint: describe(x) };
   }
   return D.rows.find(r => r.id === id);
 }
@@ -1348,7 +1351,7 @@ function renderRows(flashId) {
     const on = state.r.includes(id);
     const shown = state.o[id] || r.name;
     const li = el("li", { class: "frame" + (on ? " on" : "") + (id === flashId ? " flash" : "") + (id === justOn ? " lit" : "") });
-    const cb = el("input", { type: "checkbox", id: "row-" + id }); cb.checked = on;
+    const cb = el("input", { type: "checkbox", id: "row-" + id }); cb.checked = on; cb.disabled = !!r.dc;
     cb.addEventListener("change", () => { setRow(id, cb.checked); renderRows(id); update(); });
     const lab = el("label", { for: cb.id },
       el("b", { text: shown }),
@@ -1361,7 +1364,9 @@ function renderRows(flashId) {
     inp.addEventListener("keydown", (e) => { if (e.key === "Enter") saveName(); if (e.key === "Escape") renderRows(); });
     const box = el("div", { class: "body" }, lab, el("div", { class: "rename" }, inp, el("button", { type: "button", class: "mini ok", text: "OK", "data-cle": "ok:" + id, onclick: saveName })));
     const tools = el("div", { class: "tools" });
-    tools.append(el("button", { type: "button", class: "toggle", "aria-pressed": String(on), "data-cle": "affiche:" + id, text: on ? "À l'affiche" : "Ajouter", onclick: () => { setRow(id, !on); renderRows(id); update(); } }));
+    // Liste rangée dans une collection : pas une rangée de l'accueil, on la change avec ⚙ (« Où la mettre »).
+    if (r.dc) tools.append(el("span", { class: "toggle dans", text: "Dans " + nomCollection(r.dc) }));
+    else tools.append(el("button", { type: "button", class: "toggle", "aria-pressed": String(on), "data-cle": "affiche:" + id, text: on ? "À l'affiche" : "Ajouter", onclick: () => { setRow(id, !on); renderRows(id); update(); } }));
     if (r.custom !== undefined) tools.append(el("button", { type: "button", class: "icon", title: "Modifier", "aria-label": "Modifier " + shown, "data-cle": "outil:" + id, text: "⚙", onclick: () => openBuilder(r.custom) }));
     else tools.append(el("button", { type: "button", class: "icon", title: "Renommer", "aria-label": "Renommer " + shown, "data-cle": "outil:" + id, text: "✎", onclick: () => { li.classList.add("editing"); inp.focus(); inp.select(); } }));
     [["↑", -1, "Monter"], ["↓", 1, "Descendre"]].forEach(([t, d, a]) => {
@@ -1399,7 +1404,7 @@ function setRow(id, on) {
 let draft = null, editing = -1;
 const blank = () => ({ n: "", t: 0, g: [], w: [], l: "", y: [0, 0], v: 0, s: 0 });
 function describe(x) {
-  if (x.md) return "Liste MDBList " + nomListe(x.md) + " · " + ["les films", "les séries", "films et séries"][x.t];
+  if (x.md) return "Liste MDBList " + nomListe(x.md) + " · " + ["les films", "les séries", "films et séries"][x.t] + (x.dc ? " · tuile de la collection " + nomCollection(x.dc) : "");
   const kind = ["Films", "Séries", "Films et séries"][x.t];
   const lang = x.l ? " · " + (D.languages.find(l => l[0] === x.l) || ["", ""])[1].toLowerCase() : "";
   const g = x.g.length ? " · " + x.g.map(i => D.genres[i][0]).join(" ou ") : "";
@@ -1457,11 +1462,14 @@ $("b-cancel").after(delBtn);
 
 // ---------- rangée d'une liste MDBList (voir mdblist.js) ----------
 let listeDraft = null, listeEdit = -1, listeNoms = {};
+const nomCollection = (id) => (D.collections.find((c) => c.id === id) || { name: id }).name;
 const nomListe = (md) => listeNoms[md] || (md === "watchlist" ? "(ta liste de suivi)" : md.indexOf("id:") === 0 ? "(à toi)" : md);
 function dessineListe(message) {
   seg($("l-type"), ["Films", "Séries", "Les deux"], listeDraft.t, (i) => { listeDraft.t = i; dessineListe(); });
   $("l-summary").textContent = message || (listeDraft.md ? (listeDraft.n || "Ta rangée") + " → " + describe(listeDraft) : "Colle un lien de liste, ou choisis une des tiennes.");
   $("l-save").disabled = !listeDraft.md;
+  $("l-name").previousElementSibling.textContent = listeDraft.dc ? "Nom de la tuile" : "Nom de la rangée";
+  $("l-save").textContent = listeDraft.dc ? "Ranger dans " + nomCollection(listeDraft.dc) : listeEdit >= 0 ? "Enregistrer" : "Ajouter à l'affiche";
   Array.from($("l-listes").children).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.md === listeDraft.md)));
 }
 function openListe(i) {
@@ -1469,6 +1477,11 @@ function openListe(i) {
   $("builder").hidden = true;
   $("l-title").textContent = i >= 0 ? "Modifier la liste" : "Ta liste MDBList";
   $("l-save").textContent = i >= 0 ? "Enregistrer" : "Ajouter à l'affiche";
+  // Plateformes : ses tuiles sont celles des plateformes choisies, une liste n'y a pas sa place.
+  $("l-ou").textContent = "";
+  $("l-ou").append(el("option", { value: "", text: "Sur l'accueil, en rangée" }));
+  byPos(D.collections).filter((c) => c.id !== "plateformes-streaming").forEach((c) => $("l-ou").append(el("option", { value: c.id, text: "Dans la collection " + c.name })));
+  $("l-ou").value = listeDraft.dc || "";
   $("l-name").value = listeDraft.n; $("l-lien").value = ""; $("l-cle").value = state.mk || ""; $("l-listes").textContent = "";
   delListe.hidden = i < 0;
   $("liste").hidden = false; dessineListe();
@@ -1515,6 +1528,7 @@ $("l-cle").addEventListener("input", () => {
   update();
 });
 $("l-name").addEventListener("input", () => { listeDraft.n = $("l-name").value.trim(); dessineListe(); });
+$("l-ou").addEventListener("change", () => { if ($("l-ou").value) listeDraft.dc = $("l-ou").value; else delete listeDraft.dc; dessineListe(); });
 $("l-lire").addEventListener("click", lireListeCollee);
 $("l-mes").addEventListener("click", voirMesListes);
 $("l-lien").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); lireListeCollee(); } });
@@ -1525,7 +1539,9 @@ $("l-save").addEventListener("click", () => {
   if (!listeDraft.md) return;
   let i = listeEdit;
   if (i >= 0) state.x[i] = listeDraft;
-  else { state.x.push(listeDraft); i = state.x.length - 1; order.push("perso-" + i); setRow("perso-" + i, true); }
+  else { state.x.push(listeDraft); i = state.x.length - 1; order.push("perso-" + i); }
+  // Rangée de l'accueil, ou tuile d'une collection : jamais les deux (l'addon ignore une liste rangée dans une collection).
+  setRow("perso-" + i, !listeDraft.dc);
   $("liste").hidden = true; renderRows("perso-" + i); update();
 });
 const delListe = el("button", { type: "button", class: "mini del", text: "Supprimer cette rangée", onclick: () => { if (listeEdit >= 0) { deleteCustom(listeEdit); $("liste").hidden = true; renderRows(); update(); } } });

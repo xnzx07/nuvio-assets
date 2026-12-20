@@ -201,6 +201,8 @@ function cleanCustom(x) {
     v: Math.min(9.5, Math.max(0, Number(x.v) || 0)),       // note minimale
     s: [0, 1, 2, 3].includes(x.s) ? x.s : 0,               // tri
     ...(refListe(x.md) ? { md: x.md } : {}),               // liste MDBList (les critères ci-dessus sont alors sans effet)
+    // Liste MDBList rangée dans une collection (identifiant de COLLECTIONS) : une tuile de plus, plus une rangée d'accueil.
+    ...(refListe(x.md) && COLLECTIONS.some((c) => c.id === x.dc) ? { dc: x.dc } : {}),
   };
 }
 
@@ -242,6 +244,7 @@ function oldTiles(t, to) {
  *      les autres viennent après toutes les rangées (Plateformes, épinglée, reste en tête)
  *   k clé Gemini personnelle (l'IA tourne avec le quota de l'utilisateur ; hors clé de cache)
  *   mk clé MDBList personnelle (secrète comme k) ; x[i].md : la rangée est une liste MDBList (voir mdblist.js)
+ *      x[i].dc : cette liste est une tuile de la collection dc (Genres…) au lieu d'une rangée d'accueil
  *   al jeton d'alerte de l'hébergeur d'une copie (voir hote.js ; hors clé de cache)
  *   pf profils du lien principal : [{ i: lien fixe, m: clé de modification }] (les autres membres de la famille, un
  *      lien chacun) ; secret comme k et al : jamais dans la page d'un lien fixe, relu avec sa clé (voir fixe.js)

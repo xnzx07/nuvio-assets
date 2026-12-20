@@ -72,7 +72,7 @@ import { routeCpu } from "./cpu.js";
 import { routeReserve, nettoyerReserve } from "./reserve.js";
 import { looksDescriptive, aiTitles, aiMiss, resolveTitles, aiRecap, aiProfile, aiProfiles, aiRenewal, aiEnv, AI_WAIT_MS } from "./ai.js";
 
-const VERSION = "5.71.0";
+const VERSION = "5.72.0";
 // Format des réponses gardées dans le cache Cloudflare (pages de rangées, fiches) : à augmenter seulement quand
 // ce qu'elles contiennent change (champ ajouté, règle d'affichage…). Avec VERSION dans les clés, chaque mise à jour
 // vidait tous les caches d'un coup : pic d'appels TMDB et Gemini. Les réponses de Gemini ont leurs propres clés (ai.js).
@@ -241,7 +241,8 @@ function customDef(x, i) {
 
 /** Rangées d'accueil de cette config, dans l'ordre choisi, avec les noms choisis. */
 function homeDefs(today, cfg) {
-  const all = [...allRows(today, cfg), ...cfg.x.map(customDef)].filter((d) => d && !d.horsFete);
+  // Une liste rangée dans une collection n'est pas une rangée d'accueil (voir dossierDefs).
+  const all = [...allRows(today, cfg), ...cfg.x.map((x, i) => (x.dc ? null : customDef(x, i)))].filter((d) => d && !d.horsFete);
   return cfg.r
     .map((id) => all.find((d) => d.id === id))
     .filter(Boolean)
@@ -249,6 +250,9 @@ function homeDefs(today, cfg) {
     .filter(Boolean)
     .map((d) => (cfg.o[d.id] ? { ...d, name: cfg.o[d.id] } : d));
 }
+
+/** Les listes MDBList rangées dans une collection (x[i].dc) : catalogues hors accueil, ouverts par leur tuile. */
+const dossierDefs = (cfg) => cfg.x.map((x, i) => (x.md && x.dc ? { ...customDef(x, i), dc: x.dc, i } : null)).filter(Boolean);
 
 /** Taille d'une page : 20, ou 40 pour une rangée qui mélange films et séries (20 + 20). */
 const pageSizeOf = (def) => (def.mix ? PAGE * def.mix.length : PAGE);
@@ -306,7 +310,9 @@ function manifest(today, cfg, url, alerts, annonce = false) {
     // Recherche : deux catalogues « Films » et « Séries » (titres en français), à la place
     // des « TMDB Search » de Discover Plus dont le nom ne se change pas.
     // Lien de l'hébergeur d'une copie : la rangée « Mise à jour » en tête (vide, donc masquée, sans mise à jour).
-    catalogs: [...(annonce ? [ADRESSE_CATALOG] : []), ...(alerts ? [UPDATE_CATALOG] : []), ...discover, ...home, ...sagaCatalog(cfg, PAGE), ...facultativeCatalogs(cfg, PAGE), ...topCatalogs(cfg, PAGE), ...SEARCH.map((c) => ({
+    catalogs: [...(annonce ? [ADRESSE_CATALOG] : []), ...(alerts ? [UPDATE_CATALOG] : []), ...discover, ...home, ...sagaCatalog(cfg, PAGE), ...facultativeCatalogs(cfg, PAGE), ...topCatalogs(cfg, PAGE), ...dossierDefs(cfg).map((d) => ({
+      type: d.type, id: d.id, name: d.name, showInHome: false, pageSize: PAGE, extra: [paging], extraSupported: ["skip"],
+    })), ...SEARCH.map((c) => ({
       type: c.type, id: c.id, name: c.name, showInHome: false,
       extra: [{ name: "search", isRequired: true }, paging], extraRequired: ["search"], extraSupported: ["search", "skip"],
     }))],
@@ -3097,7 +3103,7 @@ async function catalogPage(env, ctx, type, id, extra, today, cfg, bilan, prefixe
   // « accueil-en-ce-moment » : ancien identifiant de la rangée de saison, encore demandé
   // par les Nuvio qui ont gardé l'ancien manifeste en mémoire.
   const wanted = id === "accueil-en-ce-moment" ? "accueil-saison" : id;
-  const home = homeDefs(today, cfg).find((d) => d.id === wanted && d.type === type);
+  const home = [...homeDefs(today, cfg), ...dossierDefs(cfg)].find((d) => d.id === wanted && d.type === type);
   if (home) {
     // Une moitié d'une rangée mélangée, demandée par l'addon lui-même (voir moitieParSelf) : sa page N telle quelle.
     if (extra.partie !== undefined) {
@@ -3958,7 +3964,7 @@ function json(data, maxAge) {
   });
 }
 
-const RESERVED = new Set(["manifest.json", "catalog", "configure", "collections.json", "accueil.json", "guide", "tv", "trailer", "lien", "meta", "logo.png", "debug", "affiche", "prefetch", "dossier", "hote", "statique", "copie", "lien-fixe", "tendances", "sf", "avis", "rangee", "sans-vf", "saison.json", "seance", "diagnostic", "nouveautes", "cpu", "reserve", "compte-nuvio", "vfq", "vff", "tops.json", "transfert", "mdblist"]);
+const RESERVED = new Set(["manifest.json", "catalog", "configure", "collections.json", "accueil.json", "guide", "tv", "trailer", "lien", "meta", "logo.png", "debug", "affiche", "prefetch", "dossier", "hote", "statique", "copie", "lien-fixe", "tendances", "sf", "avis", "rangee", "sans-vf", "saison.json", "seance", "diagnostic", "nouveautes", "cpu", "reserve", "compte-nuvio", "vfq", "vff", "tops.json", "transfert", "mdblist", "couverture"]);
 
 async function loadCollections() {
   const res = await fetch(`${ASSETS}/collections/collections.json`, { cf: { cacheTtl: 600, cacheEverything: true } });
@@ -4013,13 +4019,63 @@ const notreAddon = (src, id) => (src.provider === "addon" && src.addonId && src.
   ? { ...src, addonId: id } : src);
 
 /** Collections Nuvio filtrées : collections, plateformes et tuiles choisies, filtres appliqués. */
+/**
+ * La tuile d'une liste MDBList rangée dans une collection : au bout de la collection, son nom écrit dessus, au format
+ * des autres tuiles, et pour image le fond (ou l'affiche) du premier titre de la liste (route /couverture).
+ */
+function tuileDeListe(d, c, url) {
+  const forme = (c.folders[0] && c.folders[0].tileShape) || "POSTER";
+  const base = url ? url.origin + url.pathname.replace(/\/collections\.json$/, "") : "";
+  return {
+    id: `liste-mdblist-${d.i}`, title: d.name, tileShape: forme, hideTitle: false, focusGifEnabled: false,
+    sources: [{ provider: "addon", addonId: "com.xnzx07.catalogue-fr", type: d.type, catalogId: d.id }],
+    ...(base ? { coverImageUrl: `${base}/couverture/${d.i}.jpg?f=${forme === "POSTER" ? "portrait" : "paysage"}` } : {}),
+  };
+}
+
+/**
+ * /couverture/<i>.jpg, l'image de la tuile de la liste x[i]. En paysage : la tuile dessinée comme celles de Genres par le
+ * serveur des affiches (affiches/lib/tuile-liste.js : nom, fond flou du premier titre, éventail des 5 premières
+ * affiches), gardée un jour ; sans serveur ou s'il ne répond pas, le fond du premier titre seul. En portrait (f=portrait) :
+ * l'affiche du premier titre. { url } pour un renvoi vers TMDB, { jpg } pour la tuile dessinée, null sans image.
+ */
+async function couvertureDeListe(env, cfg, i, portrait) {
+  const x = cfg.x[i];
+  if (!x || !x.md) return null;
+  let titres;
+  try { titres = await lireListe(x.md, cfg.mk); } catch (e) { if (e instanceof ErreurMdblist) return null; throw e; }
+  const voulus = titres.filter((t) => x.t === 2 || t.type === (x.t === 1 ? "series" : "movie")).slice(0, 8);
+  const fiches = await Promise.all(voulus.map((t) => tmdb(env, `/${t.type === "series" ? "tv" : "movie"}/${t.tmdb}`, {}, langOf(cfg))));
+  const fond = (fiches.find((d) => d.backdrop_path) || {}).backdrop_path;
+  if (portrait) { const a = (fiches.find((d) => d.poster_path) || {}).poster_path; return a ? { url: `https://image.tmdb.org/t/p/w500${a}` } : null; }
+  if (!fond) return null;
+  const secours = { url: `https://image.tmdb.org/t/p/w780${fond}` };
+  const affiches = fiches.map((d) => d.poster_path).filter(Boolean).slice(0, 5);
+  if (!affiches.length || !/^https:\/\/[^/]+/.test(env.RELAIS_URL || "")) return secours;
+  const q = new URLSearchParams({ t: x.n || "Ma liste", f: fond, p: affiches.join(",") });
+  const demande = new Request(`${env.RELAIS_URL.replace(/\/+$/, "")}/tuile-liste.jpg?${q}`);
+  const garde = await caches.default.match(demande).catch(() => null);
+  if (garde) return { jpg: await garde.arrayBuffer() };
+  try {
+    const r = await fetch(demande, { signal: AbortSignal.timeout(15000) });
+    if (!r.ok) return secours;
+    const jpg = await r.arrayBuffer();
+    await caches.default.put(demande, new Response(jpg, { headers: { "Content-Type": "image/jpeg", "Cache-Control": "public, max-age=86400" } })).catch(() => {});
+    return { jpg };
+  } catch (e) {
+    return secours;
+  }
+}
+
 async function collections(cfg, url) {
   const all = await loadCollections();
+  const listes = dossierDefs(cfg);
   const chosenFolders = new Set(PROVIDERS.filter((p) => cfg.p.includes(p.id)).map((p) => p.folder));
   const platformFolders = new Set(PROVIDERS.map((p) => p.folder).filter(Boolean));
   const filtered = hasGlobalFilters(cfg) || cfg.g !== "FR";
   return all
-    .filter((c) => cfg.c.includes(c.id))
+    // Une collection décochée reste montrée si une liste y est rangée : la personne l'a choisie pour sa liste.
+    .filter((c) => cfg.c.includes(c.id) || listes.some((d) => d.dc === c.id))
     .map((c) => {
       const hidden = new Set(cfg.t[c.id] || []);
       const folders = userOrder(cfg.to[c.id], displayOrder(c, c.folders), (f) => c.folders.indexOf(f))
@@ -4030,6 +4086,7 @@ async function collections(cfg, url) {
         .map((f) => (filtered && f.sources ? { ...f, sources: f.sources.map((src) => filterSource(src, cfg)) } : f))
         // Le top d'une plateforme : le classement de la France, pas pour les autres pays.
         .map((f) => (cfg.g !== "FR" && f.sources ? { ...f, sources: f.sources.filter((src) => !TOPS.some((t) => t.id === src.catalogId)) } : f))
+        .concat(listes.filter((d) => d.dc === c.id).map((d) => tuileDeListe(d, c, url)))
         .map((f) => (url && f.sources ? { ...f, sources: f.sources.map((src) => notreAddon(src, addonId(url))) } : f));
       // « Comme l'accueil » : Nuvio TV ouvre la tuile avec la disposition de l'accueil, et ses
       // bandes-annonces au survol si elles y sont activées (les onglets n'en ont pas).
@@ -4466,6 +4523,15 @@ const app = {
     }
     // IA : clé du lien de l'utilisateur (les /debug au-dessus gardent celle de l'instance).
     env = aiEnv(env, cfg);
+    // L'image de la tuile d'une liste MDBList rangée dans une collection (voir tuileDeListe) : gardée un jour.
+    const cv = /^\/couverture\/(\d{1,2})\.jpg$/.exec(path);
+    if (cv) {
+      const img = await couvertureDeListe(env, cfg, Number(cv[1]), url.searchParams.get("f") === "portrait");
+      if (!img) return new Response("introuvable", { status: 404, headers: { "Cache-Control": "public, max-age=600" } });
+      if (img.jpg) return new Response(img.jpg, { headers: { "Content-Type": "image/jpeg", "Cache-Control": "public, max-age=86400" } });
+      // Le secours (fond seul) : gardé une heure, pour que la vraie tuile arrive vite quand le serveur revient.
+      return new Response(null, { status: 302, headers: { Location: img.url, "Cache-Control": "public, max-age=3600" } });
+    }
     // Une tuile de collection ouverte dans l'aperçu du site : /dossier/<collection>/<tuile>/<n° de source>.json?page=1
     // (mêmes filtres que le collections.json de ce lien : pays, genres exclus, note…).
     const dm = path.match(/^\/dossier\/([\w-]{1,60})\/([\w-]{1,60})\/(\d{1,2})\.json$/);
