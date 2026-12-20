@@ -3,7 +3,7 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { premiereVff, vffFranche } from "../worker/trackers.js";
-import worker, { tourneeTrackers, oublierAvis } from "../worker/index.js";
+import worker, { tourneeTrackers, oublierAvis, demanderTrackers } from "../worker/index.js";
 import { fakeD1 } from "./support/d1.mjs";
 
 const H = 3600000;
@@ -176,4 +176,17 @@ test("connexion refusée : une erreur dite, rien d'écrit", async () => {
   globalThis.fetch = async () => new Response("{}", { status: 401 });
   assert.equal((await tournee()).erreur, "connexion 401");
   assert.equal(env.LIENS.ecritures.length, 0);
+});
+
+test("film demandé par sa fiche, hors des rangées (La Nirvana, sans VF chez Torrentio, quota de Lumio dépensé) : relu sur les trackers", async () => {
+  rangees = { bientot: [], semaine: [] };
+  await demanderTrackers(env, "tt900", jour(-120));
+  await demanderTrackers(env, "tt900", jour(-120));
+  assert.equal(env.LIENS.demandes.size, 1);
+  const r = await tournee();
+  assert.deepEqual(r.vff, ["movie/tt900"]);
+  assert.equal(avis().vf, true);
+  // une demande de plus de 60 jours : plus relue
+  env.LIENS.demandes.get("movie/tt900").t = Date.now() - 61 * 86400000;
+  assert.equal((await tournee(Date.now() + 48 * H)).vus, 0);
 });

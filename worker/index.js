@@ -1708,7 +1708,24 @@ const TRACKERS_PROCHE_MS = 110 * 60000, TRACKERS_LOIN_MS = 23 * 3600000;
 let trackersPrets = null;
 const preparerTrackers = (env) => (trackersPrets = trackersPrets || env.LIENS.prepare(
   "CREATE TABLE IF NOT EXISTS vff_trackers (cle TEXT PRIMARY KEY, jour TEXT, t INTEGER NOT NULL)").run()
+  .then(() => env.LIENS.prepare("CREATE TABLE IF NOT EXISTS vff_demandes (cle TEXT PRIMARY KEY, jour TEXT, t INTEGER NOT NULL)").run())
   .catch((e) => { trackersPrets = null; throw e; }));
+
+/**
+ * Un film récent qu'une fiche montre sans VF (sources en VO, ou rien : plus d'avis de Lumio, son quota dépensé) : noté
+ * une fois (vff_demandes), la tournée le relit sur les trackers pendant TRACKERS_DEMANDE_JOURS, même hors des rangées
+ * (La Nirvana, le 20 décembre 2026 : neuf fichiers « FRENCH » chez Lumio, rien chez Torrentio, « Aucune date »).
+ */
+const TRACKERS_DEMANDE_JOURS = 60;
+const demandes = new Set();
+export async function demanderTrackers(env, imdb, jour, now = Date.now()) {
+  const cle = `movie/${imdb}`;
+  if (!env.LIENS || !trackersRegles(env) || !/^tt\d{1,10}$/.test(imdb || "") || demandes.has(cle)) return;
+  demandes.add(cle);
+  if (demandes.size > 5000) demandes.clear();
+  await preparerTrackers(env);
+  await env.LIENS.prepare("INSERT INTO vff_demandes (cle, jour, t) VALUES (?1, ?2, ?3) ON CONFLICT(cle) DO NOTHING").bind(cle, String(jour || "").slice(0, 10), now).run();
+}
 export async function tourneeTrackers(env, lire, { now = Date.now(), pause = TRACKERS_PAUSE_MS } = {}) {
   const rien = { vus: 0, relus: 0, vff: [] };
   if (!env.LIENS || !trackersRegles(env)) return rien;
@@ -1723,8 +1740,15 @@ export async function tourneeTrackers(env, lire, { now = Date.now(), pause = TRA
       if (metas.length < 20) break;
     }
   }
-  if (!films.size) return rien;
   await preparerTrackers(env);
+  // les films demandés par les fiches (demanderTrackers), même absents des rangées
+  const { results: demandés } = await env.LIENS.prepare("SELECT cle, jour FROM vff_demandes WHERE t >= ?1")
+    .bind(now - TRACKERS_DEMANDE_JOURS * 86400000).all();
+  for (const r of demandés || []) {
+    const imdb = String(r.cle || "").slice(6);
+    if (/^tt\d{1,10}$/.test(imdb) && !films.has(r.cle)) films.set(r.cle, { cle: r.cle, imdb, jour: r.jour || "" });
+  }
+  if (!films.size) return rien;
   const cles = [...films.keys()];
   const { results } = await env.LIENS.prepare(`SELECT cle, jour, t FROM vff_trackers WHERE cle IN (${cles.map((_, i) => `?${i + 1}`).join(", ")})`).bind(...cles).all();
   const notes = new Map((results || []).map((r) => [r.cle, r]));
@@ -1783,7 +1807,7 @@ export async function tourneeTrackers(env, lire, { now = Date.now(), pause = TRA
 }
 
 /** Pour les tests : oublie les plafonds atteints et la table des avis déjà préparée. */
-export const oublierAvis = () => { plafondsAtteints.clear(); avisPret = null; budgetPret = null; joursPrets = null; nouvellesPret = null; trackersPrets = null; };
+export const oublierAvis = () => { plafondsAtteints.clear(); avisPret = null; budgetPret = null; joursPrets = null; nouvellesPret = null; trackersPrets = null; demandes.clear(); };
 
 async function lireVf(env, cles) {
   try {
@@ -3426,6 +3450,11 @@ async function meta(env, kind, id, cfg, today, ctx, opts = {}) {
   const etat = lu ? { vf: lu.vf, vo: sansVf(lu), vfq: !!lu.vfqPossible, vffLe: lu.vffLe, vffVers: !!lu.vffVers, vff: !!(lu.vf && lu.vff && !abonnementVf(wp, d.original_language, d.keywords)), vffDepuis: lu.vffDepuis, vfDepuis: lu.vfDepuis, torDepuis: lu.torDepuis, vffVu: lu.vffVu, incruste: !!(lu.vf && lu.incruste) } : { vf: movie && vfSurPlateforme(wp, d.original_language, d.keywords), surPlateforme: plateformeFrance(wp) };
   const note = (await sansVfListe()).has(imdb) ? "Sans VF"
     : movie ? releaseNote(releases, d.original_language, today, etat, vod) : await noteSerie(env, d, imdb, wp, today);
+  // sans VF d'après les sources : relu sur les trackers à la prochaine tournée (demanderTrackers)
+  if (recent && etat.vo && !etat.vf) {
+    const demande = demanderTrackers(env, imdb, date).catch((e) => console.warn(`demande trackers : ${e && e.message}`));
+    if (ctx && ctx.waitUntil) ctx.waitUntil(demande);
+  }
   // La même date que l'affiche et les rangées : la sortie numérique américaine (dispoChezSoi), ou son estimation.
   const dispo = movie ? dispoChezSoi(releases, d.original_language, vod).date : "";
   const shownDate = dispo && dispo > today ? dispo : date;
