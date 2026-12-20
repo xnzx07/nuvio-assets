@@ -186,7 +186,7 @@ test("serveur_sert_lui_meme_une_affiche_en_ligne", async () => {
     assert.equal(r.status, 200);
     assert.equal(await r.text(), "octets");
     assert.equal(r.headers.get("ETag"), `"${HASH}"`);
-    assert.equal(r.headers.get("Cache-Control"), "public, max-age=3600");
+    assert.equal(r.headers.get("Cache-Control"), "public, max-age=3600, stale-while-revalidate=604800");
     assert.equal(r.headers.get("Access-Control-Allow-Origin"), "*");
     assert.equal(r.headers.get("Content-Type"), "image/jpeg");
   }

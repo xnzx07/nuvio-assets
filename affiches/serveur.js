@@ -144,7 +144,10 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
 
   const CORS_AFFICHE = { "Access-Control-Allow-Origin": "*" };
   // Gardée peu de temps dans Nuvio : la version publiée (avec le badge, si Torrentio était en retard) la remplace.
-  const jpgDuServeur = (jpg, retard) => new Response(jpg, { headers: { ...CORS_AFFICHE, "Content-Type": "image/jpeg", "Cache-Control": `public, max-age=${retard ? 120 : 600}` } });
+  // Une affiche déjà vue s'affiche tout de suite (SWR), même passé son délai : l'appareil la redemande ensuite en fond
+  // et prend la nouvelle (VF arrivée, saison) au passage suivant. Chrome, la télé et Android le font ; Safari revalide.
+  const GARDE_VUE = ", stale-while-revalidate=604800";
+  const jpgDuServeur = (jpg, retard) => new Response(jpg, { headers: { ...CORS_AFFICHE, "Content-Type": "image/jpeg", "Cache-Control": retard ? "public, max-age=120" : `public, max-age=600${GARDE_VUE}` } });
   async function dessinerPourNuvio(chemin) {
     let p = enCours.get(chemin);
     if (!p) {
@@ -190,7 +193,7 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
   const renvoiAuFichier = (p) => new Response(null, { status: 302, headers: { ...CORS_AFFICHE, Location: `${statiques}${PREFIXE}${p}`, "Cache-Control": "public, max-age=300" } });
   async function servirEnLigne(p, hash, connue) {
     const etag = `"${hash}"`, tetes = { ...CORS_AFFICHE, "Content-Type": "image/jpeg" };
-    const entieres = { ...tetes, "Cache-Control": "public, max-age=3600", ETag: etag };
+    const entieres = { ...tetes, "Cache-Control": `public, max-age=3600${GARDE_VUE}`, ETag: etag };
     if (String(connue || "").includes(etag)) return new Response(null, { status: 304, headers: entieres });
     const jpg = gardees.get(hash);
     if (jpg) {
