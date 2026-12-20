@@ -16,7 +16,9 @@ import { calqueSaison } from "./habillage.js";
 
 export const SIZES = { poster: [400, 600], landscape: [800, 450] };
 const IMG = "https://image.tmdb.org/t/p/";
-const DELAI_MS = 3000;
+// Une image de TMDB arrive en 50 ms ; ce délai couvre surtout l'attente du processeur quand le serveur dessine beaucoup
+// à la fois (3 s faisaient échouer 1 à 2 % des dessins aux heures chargées, le 2026-12-20).
+const DELAI_MS = 10000;
 const OR = "#f5c518", ENCRE = "#120b0e", CREME = "#f3ead7";
 // Couleur d'accent (étoile, flèche, ruban, bandeau, barre fine) ; « affiche » : la teinte vive de l'image.
 const ACCENTS = { or: OR, blanc: "#ffffff", rouge: "#e5484d", bleu: "#4c9aff" };

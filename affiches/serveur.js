@@ -43,6 +43,8 @@ import { makeTuileListe } from "./lib/tuile-liste.js";
 
 // Aperçus gardés en mémoire (les mêmes pour tous les visiteurs du site : les rangées du hall, la galerie) ; ~100 Ko chacun.
 const APERCUS_MAX = 400;
+// Attente la plus longue d'un dessin de fond derrière ceux qu'une appli attend (voir aSonTour).
+const PRIORITE_MAX_MS = 30000;
 
 /**
  * Le service des passages du serveur (la nuit, la file) : sans le plafond du disjoncteur, qui protège l'adresse
@@ -315,6 +317,13 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
   };
   // Tables et index : au démarrage, et redemandés au passage suivant tant que la base les refuse (bloquée pour la journée).
   const preparer = () => (prete ? Promise.resolve() : cf.preparer().then(() => { prete = true; }));
+  // Les dessins de fond (passages) laissent passer ceux qu'une appli attend : sans ça, une grille d'affiches neuves
+  // tombait sur 4 dessins de fond et le processeur saturé faisait échouer des affiches (le 2026-12-20). Attente bornée :
+  // le fond n'est jamais arrêté pour de bon.
+  async function aSonTour() {
+    const fin = Date.now() + PRIORITE_MAX_MS;
+    while (enCours.size > 0 && Date.now() < fin) await new Promise((ok) => setTimeout(ok, 250));
+  }
   async function passage({ tout = false } = {}) {
     if (!cf || occupe) return;
     occupe = true;
@@ -325,7 +334,7 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
       enLigne.connu = parChemin;
       for (const [c, x] of plusTard) if (x.apres <= horloge() && !aFaire.has(c)) { aFaire.set(c, x.essais); plusTard.delete(c); }
       for (const c of enAttente.keys()) aFaire.delete(c);
-      const fait = await dessinerTout([...aFaire], (c) => dessinerStatique(afficheDesPassages, BASE, c), parChemin, { enMemeTemps: Number(env.EN_MEME_TEMPS) || 4 });
+      const fait = await dessinerTout([...aFaire], (c) => aSonTour().then(() => dessinerStatique(afficheDesPassages, BASE, c)), parChemin, { enMemeTemps: Number(env.EN_MEME_TEMPS) || 4 });
       const pris = [...enAttente];
       for (const [chemin, x] of pris) {
         const avant = parChemin.get(chemin);
