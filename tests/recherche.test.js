@@ -545,3 +545,22 @@ test("addon_vieux_titre_identique_sans_votes_derriere_un_titre_connu", async () 
     film(1979, "Les 4 Fantastiques et le Surfer d'argent", 2007, 8700, { original_title: "Fantastic Four: Rise of the Silver Surfer" })]);
   assert.equal(noms[0], "Les 4 Fantastiques et le Surfer d'argent");
 });
+
+// « my best friend » : le titre anglais (et le logo) d'Entre amies (Minha Melhor Amiga, 2026). TMDB le classe loin derrière
+// les homonymes plus anciens (3e page) ; cherché parmi les titres de l'année et de l'année d'avant, il remonte en tête.
+test("recherche_titre_anglais_recent", async () => {
+  const VIEUX = film(1244665, "My Best Friend", 2024, 3);
+  const AMIES = film(1257147, "Entre amies", 2026, 69, { original_title: "Minha Melhor Amiga", popularity: 4.2 });
+  const search = async (q, page, extra = {}) => {
+    calls.push({ path: "search", q, page, extra });
+    if (norm(q) !== "my best friend" || page > 1) return { results: [] };
+    const year = extra.year;
+    if (!year) return { results: [{ ...VIEUX }], total_pages: 3 };
+    if (String(year) !== "2026") return { results: [] };
+    return { results: [extra.language === "en-US" ? { ...AMIES, title: "My Best Friend" } : { ...AMIES }], total_pages: 1 };
+  };
+  const api = async () => ({ results: [] });
+  const out = await smartSearch("my best friend", 1, search, "movie", api, { words: async () => VOCAB, year: 2026 });
+  assert.equal(out[0] && out[0].title, "Entre amies");
+  assert.ok(out.some((it) => it.id === 1244665));
+});

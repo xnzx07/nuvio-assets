@@ -850,6 +850,11 @@ export async function smartSearch(query, page, search, kind, api, opts = {}) {
   const names = [...new Set(splits.flat())];
 
   const none = Promise.resolve(null);
+  // Titres récents cherchés par leur titre anglais, cette année et l'an dernier : « my best friend » (le logo
+  // anglais d'Entre amies, 2026) n'arrive qu'en 3e page de TMDB, derrière les homonymes plus anciens.
+  const thisYear = opts.year || new Date().getUTCFullYear();
+  const recentYears = !alias && !ym && !sq && !studio && !genre ? [thisYear, thisYear - 1] : [];
+  const recentEn = Promise.all(recentYears.map((y) => search(main, 1, { language: "en-US", [yearKey]: y })));
   const [rawRes, cleanRes, aliasRes, yearRes, fixedRes, fixed2Res, pluralRes, enRes, people, sagas, studioRes, otherRes, genreRes, ...namesRes] = await Promise.all([
     search(raw, 1),
     clean ? search(clean, 1) : none,
@@ -880,6 +885,16 @@ export async function smartSearch(query, page, search, kind, api, opts = {}) {
     ...results(rawRes), ...results(cleanRes), ...results(aliasRes), ...results(yearRes), ...results(fixedRes), ...results(fixed2Res),
     ...results(pluralRes).filter((it) => titleMatch(main, it)),
   ]));
+  // Un titre récent dont le titre anglais est la requête, absent de la 1re page : repris en français (même recherche,
+  // même année, mêmes résultats).
+  const recent = await recentEn;
+  const inPool = new Set(pool.map((it) => it.id));
+  const recentFr = await Promise.all(recentYears.map((y, i) => {
+    const hits = results(recent[i]).filter((it) => titleMatch(main, it) && !inPool.has(it.id));
+    hits.forEach((it) => { inPool.add(it.id); en.set(it.id, it.title || it.name); });
+    return hits.length ? search(main, 1, { [yearKey]: y }).then((d) => usable(results(d)).filter((it) => hits.some((h) => h.id === it.id))) : [];
+  }));
+  pool = dedupe([...pool, ...recentFr.flat()]);
   pool.forEach((it) => { if (en.has(it.id)) it.en_title = en.get(it.id); });
   const text = new Map();
   const scoreAll = (list) => list.forEach((it) => { if (!text.has(it.id)) text.set(it.id, textScore(forms, it)); });
