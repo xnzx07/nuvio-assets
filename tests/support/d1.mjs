@@ -19,8 +19,8 @@ export function fakeD1() {
       if (sql.startsWith("INSERT OR IGNORE INTO vff_nouvelles")) { if (!nouvelles.has(args[0])) nouvelles.set(args[0], args[1]); return {}; }
       // Les films lus sur les trackers (vff_trackers).
       if (sql.startsWith("INSERT INTO vff_trackers")) { const [cle, j, t] = args; trackers.set(cle, { cle, jour: j, t }); return {}; }
-      // Les films demandés par les fiches (vff_demandes) : gardés à la première demande.
-      if (sql.startsWith("INSERT INTO vff_demandes")) { const [cle, j, t] = args; if (!demandes.has(cle)) demandes.set(cle, { cle, jour: j, t }); return {}; }
+      // Les films montrés sans VF (vff_demandes) : renotés (t), le jour gardé si la demande n'en a pas.
+      if (sql.startsWith("INSERT INTO vff_demandes")) { const [cle, j, t] = args; const a = demandes.get(cle); demandes.set(cle, { cle, jour: j || (a && a.jour) || "", t }); return {}; }
       throw new Error("requête inattendue : " + sql);
     },
     async first() {
