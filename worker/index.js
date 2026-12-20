@@ -4052,7 +4052,8 @@ async function couvertureDeListe(env, cfg, i, portrait) {
   const secours = { url: `https://image.tmdb.org/t/p/w780${fond}` };
   const affiches = fiches.map((d) => d.poster_path).filter(Boolean).slice(0, 5);
   if (!affiches.length || !/^https:\/\/[^/]+/.test(env.RELAIS_URL || "")) return secours;
-  const q = new URLSearchParams({ t: x.n || "Ma liste", f: fond, p: affiches.join(",") });
+  // v : à changer avec le dessin (affiches/lib/tuile-liste.js), pour ne pas ressortir une ancienne tuile gardée ici.
+  const q = new URLSearchParams({ t: x.n || "Ma liste", f: fond, p: affiches.join(","), v: "1" });
   const demande = new Request(`${env.RELAIS_URL.replace(/\/+$/, "")}/tuile-liste.jpg?${q}`);
   const garde = await caches.default.match(demande).catch(() => null);
   if (garde) return { jpg: await garde.arrayBuffer() };
@@ -4060,6 +4061,9 @@ async function couvertureDeListe(env, cfg, i, portrait) {
     const r = await fetch(demande, { signal: AbortSignal.timeout(15000) });
     if (!r.ok) return secours;
     const jpg = await r.arrayBuffer();
+    // Seulement un vrai JPEG : un serveur pas encore à jour répond « introuvable », parfois avec un code 200.
+    const debut = new Uint8Array(jpg, 0, Math.min(2, jpg.byteLength));
+    if (debut[0] !== 0xff || debut[1] !== 0xd8) return secours;
     await caches.default.put(demande, new Response(jpg, { headers: { "Content-Type": "image/jpeg", "Cache-Control": "public, max-age=86400" } })).catch(() => {});
     return { jpg };
   } catch (e) {

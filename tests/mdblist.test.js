@@ -224,6 +224,10 @@ test("couverture_dessinee_par_le_serveur_des_affiches", async () => {
   assert.equal(demandee.searchParams.get("t"), "Psycho");
   assert.equal(demandee.searchParams.get("f"), "/fond3.jpg");
   assert.equal(demandee.searchParams.get("p"), "/affiche3.jpg,/affiche7.jpg,/affiche1.jpg");
+  // Une réponse qui n'est pas une image (serveur pas encore à jour) : le fond, et rien de gardé.
+  globalThis.fetch = async (url, o) => (new URL(String(url.url || url)).hostname === "affiches.test" ? new Response("introuvable") : avant(url, o));
+  const pasImage = await worker.fetch(new Request(`${SITE}/${seg(dansGenres({ n: "Encore" }))}/couverture/0.jpg?f=paysage`), avecServeur, ctx);
+  assert.equal(pasImage.status, 302);
   // Le serveur en panne : le fond du premier titre, comme avant.
   globalThis.fetch = async (url, o) => (new URL(String(url.url || url)).hostname === "affiches.test" ? new Response(null, { status: 502 }) : avant(url, o));
   const s = await worker.fetch(new Request(`${SITE}/${seg(dansGenres({ n: "Autre" }))}/couverture/0.jpg?f=paysage`), avecServeur, ctx);
