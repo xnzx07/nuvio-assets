@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { cheminValable } from "./statiques.js";
 
 const JOUR_MS = 86400000, TETE = 16, JOURS_MAX_MS = 3 * JOUR_MS, STABLE_S = 6 * 86400, TROP_COURT_S = 600, REVOIR_MS = 2 * 3600000;
-const CODE = ["./dessin.js", "./habillage.js", "./polices.js", "./contenu.js", "./styles.js", "./lien-affiches.js", "./statut.js", "./fanart.js", "../package.json"];
+const CODE = ["./dessin.js", "./habillage.js", "./polices.js", "./contenu.js", "./styles.js", "./lien-affiches.js", "./statut.js", "./fanart.js", "./texte.js", "../package.json"];
 export const EMPREINTE_CODE = (() => {
   const h = createHash("sha1");
   for (const f of CODE) h.update(readFileSync(new URL(f, import.meta.url), "utf8").replace(/\r\n/g, "\n"));

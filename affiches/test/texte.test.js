@@ -87,3 +87,18 @@ test("sans_texte_garde_en_memoire", async () => {
   assert.equal(await sansTexte(["/lt.jpg", "/propre.jpg"], f), "/propre.jpg");
   assert.equal(f.calls.length, avant);
 });
+
+test("grande bande vide coupée net : une autre affiche d'abord, elle seulement faute de mieux", async () => {
+  const { bandeVide, choisirSansTexte, resetMemo } = await import("../lib/texte.js");
+  const s = (await import("sharp")).default;
+  const jpg = (corps) => s(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="342" height="513">${corps}</svg>`)).jpeg().toBuffer();
+  const fondu = `<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d22"/><stop offset="0.7" stop-color="#000"/></linearGradient></defs><rect width="342" height="513" fill="url(#g)"/>`;
+  const bande = await jpg(`<rect width="342" height="513"/><rect y="20" width="342" height="240" fill="#d22"/>`), pleine = await jpg(fondu);
+  assert.equal(await bandeVide(bande), true);
+  assert.equal(await bandeVide(pleine), false, "un fondu vers le noir n'est pas une bande");
+  assert.equal(await bandeVide(await jpg(`<rect width="342" height="513" fill="#fff"/><rect x="90" y="60" width="160" height="300" fill="#742"/>`)), false, "personnage debout sur du blanc");
+  const f = async (u) => new Response(String(u).includes("bande") ? bande : pleine);
+  resetMemo();
+  assert.equal((await choisirSansTexte(["/bande.jpg", "/pleine.jpg"], f)).chemin, "/pleine.jpg");
+  assert.equal((await choisirSansTexte(["/bande.jpg"], f)).chemin, "/bande.jpg");
+});

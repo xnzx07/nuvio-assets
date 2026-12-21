@@ -90,6 +90,32 @@ export async function lignesDeTexte(image) {
   return total;
 }
 
+/**
+ * Une grande bande unie, en haut ou en bas, coupée net du reste (Upgrade : la photo sur une moitié, du noir pour le titre
+ * sur l'autre). Au moins 22 % de la hauteur, et un bord franc sur un bon tiers de la largeur, des deux côtés de l'image (pas
+ * un personnage debout sur du blanc : L'Âge de glace, Orange mécanique) : un fond sombre ou blanc
+ * qui se fond dans l'image (Alien, Le Parrain, Toy Story 2) n'en est pas une.
+ */
+const BANDE_MIN = 0.22, BORD_LARGEUR = 0.35, BORD_ECART = 45;
+export async function bandeVide(image) {
+  const w = 120, { data, info } = await sharp(image).resize({ width: w }).removeAlpha().toColourspace("srgb").raw().toBuffer({ resolveWithObject: true });
+  const h = info.height, moyenne = (y) => [0, 1, 2].map((c) => { let s = 0; for (let x = 0; x < w; x++) s += data[(y * w + x) * 3 + c]; return s / w; });
+  for (const [depart, pas] of [[0, 1], [h - 1, -1]]) {
+    const teinte = moyenne(depart);
+    // Écart d'un point avec la couleur de la bande : le plus grand des trois canaux.
+    const ecart = (x, y) => Math.max(...[0, 1, 2].map((c) => Math.abs(data[(y * w + x) * 3 + c] - teinte[c])));
+    const unie = (y) => { let hors = 0; for (let x = 0; x < w; x++) if (ecart(x, y) > 10) hors++; return hors <= w * 0.02; };
+    let n = 0;
+    while (n < h && unie(depart + pas * n)) n++;
+    if (n < h * BANDE_MIN || n > h - 4) continue;
+    let francs = 0, gauche = 0, droite = 0;
+    const cote = Math.round(w * 0.1);
+    for (let x = 0; x < w; x++) if (ecart(x, depart + pas * (n + 2)) > BORD_ECART) { francs++; if (x < cote) gauche++; else if (x >= w - cote) droite++; }
+    if (francs >= w * BORD_LARGEUR && Math.min(gauche, droite) >= cote * 0.6) return true;
+  }
+  return false;
+}
+
 const IMG = "https://image.tmdb.org/t/p/w342";
 // mémoires assez grandes pour tout le stock (~10 000 titres, jusqu'à 6 images chacun) : plus rien recalculé chaque nuit
 const DELAI_MS = 2500, MAX_MEMO = Number(process.env.MEMO_MAX) || 60000;
@@ -97,7 +123,8 @@ let memo = new Map();   // chemin TMDB → promesse de « a du texte » (true au
 export function resetMemo() { memo = new Map(); }
 
 /**
- * Promesse de « a du texte » : true (aussi pour une image absente ou illisible : écartée), false, ou null si on n'a
+ * Promesse de « a du texte » : true (aussi pour une image absente ou illisible : écartée), false, "bande" (sans texte,
+ * mais avec une grande bande vide : prise seulement faute de mieux), ou null si on n'a
  * pas pu la lire (réseau, délai, TMDB en panne). null n'est pas gardé : on réessaiera à la demande suivante.
  */
 function aDuTexte(chemin, fetchImpl) {
@@ -106,7 +133,7 @@ function aDuTexte(chemin, fetchImpl) {
       .then(async (r) => {
         if (!r.ok) return r.status >= 500 || r.status === 429 ? null : true;
         const image = Buffer.from(await r.arrayBuffer());
-        try { return (await lignesDeTexte(image)) > 0; } catch { return true; }
+        try { return (await lignesDeTexte(image)) > 0 || ((await bandeVide(image)) ? "bande" : false); } catch { return true; }
       })
       .catch(() => null);
     memo.set(chemin, verdict);
@@ -123,7 +150,7 @@ function aDuTexte(chemin, fetchImpl) {
  */
 export async function choisirSansTexte(chemins, fetchImpl = fetch) {
   const verdicts = await Promise.all((chemins || []).map((c) => aDuTexte(c, fetchImpl)));
-  const i = verdicts.indexOf(false);
+  const i = verdicts.includes(false) ? verdicts.indexOf(false) : verdicts.indexOf("bande");
   return { chemin: i < 0 ? null : chemins[i], incertain: verdicts.slice(0, i < 0 ? verdicts.length : i).includes(null) };
 }
 
