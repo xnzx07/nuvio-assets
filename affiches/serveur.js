@@ -56,7 +56,7 @@ const DESSINS_EN_MEME_TEMPS = 24;
 // Au-delà de cette attente, un dessin pas commencé répond 503 (l'appli le redemande plus tard) au lieu de traîner.
 const TOUR_MAX_MS = 20000;
 // Affiches de Kalyo à préparer derrière les autres styles (prevoirKalyo), au plus.
-const PREVUS_MAX = 10000;
+const PREVUS_MAX = 10000, PREVOIR_PAUSE_MS = 600;
 
 /** Demande venue d'une page web (Kalyo, le site) : elle porte l'adresse de sa page ; les applis natives, non. */
 export function demandeDePage(headers = {}) {
@@ -549,14 +549,16 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
       aPrevoir.push({ c, t: horloge() });
     }
     while (aPrevoir.length > PREVUS_MAX) prevus.delete(aPrevoir.shift().c);
-    while (prevoyants < 2) { prevoyants++; prevoir().finally(() => { prevoyants--; }); }
+    if (!prevoyants) { prevoyants = 1; prevoir().finally(() => { prevoyants = 0; }); }
   }
   async function prevoir() {
     while (aPrevoir.length) {
       const { c, t } = aPrevoir.pop();
       try {
         if (horloge() - t > 50 * 60000 || (enLigne.connu && enLigne.connu.has(c)) || (await surDisque.lire(c))?.fraiche) continue;
-        await aSonTour(3);
+        // Une à la fois, avec une pause : deux de suite sans pause prenaient un cœur entier (le 21 décembre 2026).
+        await new Promise((ok) => setTimeout(ok, PREVOIR_PAUSE_MS).unref());
+        await aSonTour(1);
         if ((await dessinerEtGarder(afficheDesPassages, c)).jpg) etat.prevues++;
       } catch (e) { console.warn(`${c} : ${e.message}`); } finally { prevus.delete(c); }
     }

@@ -119,7 +119,7 @@ test("serveur_prepare_les_affiches_de_kalyo_derriere_les_autres", async (t) => {
   const s = creerServeur({ env: { TMDB_API_KEY: "x", PORT: "8793", SERVEUR_URL: "https://srv.test", AFFICHES_PAR_SERVEUR: "on", AFFICHES_STATIQUES: "https://statiques.test", DESSINS_DISQUE: dossier, VUES_DISQUE: join(dossier, "v.json") }, fetchImpl });
   s.enLigne.connu = new Map();
   assert.equal((await s.route({ url: "/maison/movie/poster/tt77.jpg", headers: {} })).status, 200);
-  for (let i = 0; i < 100 && s.etat.prevues < 2; i++) await new Promise((ok) => setTimeout(ok, 100));
+  for (let i = 0; i < 150 && s.etat.prevues < 2; i++) await new Promise((ok) => setTimeout(ok, 100));
   assert.equal(s.etat.prevues, 2);
   assert.equal(fiches.length, 1, "la fiche de TMDB relue en mémoire");
 });
