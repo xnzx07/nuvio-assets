@@ -475,6 +475,69 @@ function calqueDegrades(content, [w, hgt], teinte) {
 </svg>`);
 }
 
+// ---------- Titre lisible sur une image claire ----------
+
+const lineaire = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+const enSrgb = (l) => (l <= 0.0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - 0.055);
+const luminance = (r, g, b) => 0.2126 * lineaire(r / 255) + 0.7152 * lineaire(g / 255) + 0.0722 * lineaire(b / 255);
+// Contraste voulu entre le titre ou la ligne du bas et ce qu'il y a dessous (règle d'accessibilité : 3 au moins pour un grand
+// texte, 4,5 pour un petit). VOILE_MAX, VOILE_TITRE_MAX : l'image se devine toujours. Un titre plus sombre que TITRE_SOMBRE : pas de
+// voile pour lui, il le rendrait moins lisible.
+const CONTRASTE_TITRE = 3.5, CONTRASTE_LIGNE = 4.5, VOILE_MAX = 0.82, VOILE_TITRE_MAX = 0.6, TITRE_SOMBRE = 0.12, TEINTE_VOILE = 0.12;
+
+/** Luminance d'une zone RGB(A) brute : moyenne et écart-type ; `alpha` : pondérée par l'opacité (un logo). */
+function lumiere({ data, info }, { left, top, width, height }, alpha = false) {
+  const x1 = Math.min(info.width, left + width), y1 = Math.min(info.height, top + height), k = info.channels;
+  let p = 0, s = 0, s2 = 0;
+  for (let y = Math.max(0, top); y < y1; y += 2) for (let x = Math.max(0, left); x < x1; x += 2) {
+    const i = (y * info.width + x) * k, a = alpha ? data[i + 3] / 255 : 1;
+    if (!a) continue;
+    const l = luminance(data[i], data[i + 1], data[i + 2]);
+    p += a; s += a * l; s2 += a * l * l;
+  }
+  const moyenne = p ? s / p : 0;
+  return { moyenne, ecart: p ? Math.sqrt(Math.max(0, s2 / p - moyenne * moyenne)) : 0 };
+}
+
+/** Opacité du voile qui amène un fond de luminance `fond` au contraste voulu sous un texte de luminance `texte`. */
+function opaciteVoile(fond, texte, contraste) {
+  const but = enSrgb(Math.max(0.02, (texte + 0.05) / contraste - 0.05)), v = enSrgb(Math.min(1, fond));
+  return v <= but ? 0 : Math.min(VOILE_MAX, (v - but) / (v - Math.min(TEINTE_VOILE, but * 0.9)));
+}
+
+/**
+ * Affiche claire (Amour & turbulences, le 21 décembre 2026 : titre blanc sur sol blanc) : un voile sombre de plus sous
+ * le titre et la ligne du bas, juste assez opaque pour les lire. null quand ils se lisent déjà : rien ne change alors.
+ * fond : l'image avec son fondu, en pixels bruts ; logo : le calque du titre.
+ */
+async function calqueLisible(fond, logo, content, [w, hgt], m, hsl) {
+  const hautLigne = Math.round(hgt - m.ligneBas - hauteurLigne(content, m) - m.texte * 0.2);
+  let titre = 0, ligne = 0, hautTitre = hautLigne;
+  if (logo) {
+    const lu = await sharp(logo.input).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    const zone = { left: 0, top: 0, width: lu.info.width, height: lu.info.height }, encre = lumiere(lu, zone, true).moyenne;
+    if (encre >= TITRE_SOMBRE) {
+      const dessous = lumiere(fond, { ...zone, left: logo.left, top: logo.top });
+      titre = Math.min(VOILE_TITRE_MAX, opaciteVoile(dessous.moyenne + dessous.ecart / 2, encre, CONTRASTE_TITRE));
+      hautTitre = Math.min(hautTitre, logo.top);
+    }
+  }
+  if (content.line) {
+    const dessous = lumiere(fond, { left: 0, top: hautLigne, width: w, height: hgt - hautLigne });
+    // Couleur choisie dans la régie (texteC) : la sienne ; sombre, pas de voile.
+    const c = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(content.styles.texteC || ""), encre = c ? luminance(...c.slice(1).map((x) => parseInt(x, 16))) : 1;
+    if (encre >= TITRE_SOMBRE) ligne = opaciteVoile(dessous.moyenne + dessous.ecart / 2, encre, CONTRASTE_LIGNE);
+  }
+  if (Math.max(titre, ligne) < 0.04) return null;
+  // Déjà à son opacité en haut du titre, et adouci au-dessus sur 14 % de la hauteur : pas de bord visible.
+  const debut = Math.max(0, hautTitre - Math.round(hgt * 0.14)), H = hgt - debut, part = (y) => Math.min(1, Math.max(0, (y - debut) / H)).toFixed(4);
+  const couleur = hsl ? hex({ hue: hsl.hue, s: Math.min(0.6, hsl.s) }, TEINTE_VOILE) : "#000";
+  const arret = (o, a) => `<stop offset="${o}" stop-color="${couleur}" stop-opacity="${a.toFixed(3)}"/>`;
+  return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${hgt}"><defs><linearGradient id="l" x1="0" y1="0" x2="0" y2="1">
+${arret(0, 0)}${arret(part(debut + (hautTitre - debut) * 0.5), titre * 0.4)}${arret(part(hautTitre), titre * 0.9)}${arret(part((hautTitre + hautLigne) / 2), titre)}${arret(part(hautLigne), Math.max(titre, ligne))}${arret(1, Math.max(titre, ligne))}
+</linearGradient></defs><rect x="0" y="${debut}" width="${w}" height="${H}" fill="url(#l)"/></svg>`);
+}
+
 /** Une bande de l'image floutée (de top à bottom), avec un masque SVG facultatif pour l'adoucir. */
 async function bandeFloue(flouDe, [w, hgt], top, masque) {
   const haut = hgt - top;
@@ -755,6 +818,12 @@ export async function draw(content, fetchImpl = fetch) {
   const degrades = calqueDegrades(content, taille, fondu && fondu.couleur === "affiche" && hsl ? teinteSombre(hsl) : null);
   if (degrades) calques.push({ input: degrades, left: 0, top: 0 });
   if (content.line && content.full && st.barre === "verre") calques.push(...(await calquesBarreVerre(flouDe, content, taille, m)));
+  // Un fondu choisi (le réglage par défaut) mais trop léger pour cette image : renforcé sous le titre.
+  if (fondu && base) {
+    const vue = await sharp(base).composite(calques).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const lisible = await calqueLisible(vue, logo, content, taille, m, hsl);
+    if (lisible) calques.push({ input: lisible, left: 0, top: 0 });
+  }
   // Habillage de la saison (film de la rangée « Spécial … ») : sur l'image, sous le logo et les textes.
   const habillage = content.saison ? calqueSaison(content.saison, taille, coinsHautLibres(content, m)) : null;
   if (habillage) calques.push({ input: habillage, left: 0, top: 0 });
