@@ -55,6 +55,8 @@ const PRIORITE_MAX_MS = 30000;
 const DESSINS_EN_MEME_TEMPS = 24;
 // Au-delà de cette attente, un dessin pas commencé répond 503 (l'appli le redemande plus tard) au lieu de traîner.
 const TOUR_MAX_MS = 20000;
+// Affiches de Kalyo à préparer derrière les autres styles (prevoirKalyo), au plus.
+const PREVUS_MAX = 10000;
 
 /** Demande venue d'une page web (Kalyo, le site) : elle porte l'adresse de sa page ; les applis natives, non. */
 export function demandeDePage(headers = {}) {
@@ -109,7 +111,10 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
   const surDisque = creerReserveDisque({ dossier: dossierDessins, horloge });
   const dessinerEtGarder = async (service, chemin) => {
     const r = await dessinerStatique(service, BASE, chemin);
-    if (r.jpg) surDisque.garder(chemin, r, secondesAvantBascule(horloge()));
+    if (r.jpg) {
+      surDisque.garder(chemin, r, secondesAvantBascule(horloge()));
+      prevoirKalyo(chemin);
+    }
     return r;
   };
   const tuileListe = makeTuileListe({ fetchImpl, horloge });
@@ -165,7 +170,7 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
 
   // Affiches dessinées pour le Worker, en attente de publication (chemin → { jpg, hash }).
   const enAttente = new Map(), enCours = new Map();
-  const etat = { depuis: new Date(horloge()).toISOString(), dessinees: 0, relues: 0, publiees: 0, dernierePublication: null, erreur: null, liaisonsPosees: false };
+  const etat = { depuis: new Date(horloge()).toISOString(), dessinees: 0, relues: 0, prevues: 0, publiees: 0, dernierePublication: null, erreur: null, liaisonsPosees: false };
 
   const CORS_AFFICHE = { "Access-Control-Allow-Origin": "*" };
   // Gardée peu de temps dans Nuvio : la version publiée (avec le badge, si Torrentio était en retard) la remplace.
@@ -380,9 +385,9 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
   // Les dessins de fond (passages) laissent passer ceux qu'une appli attend : sans ça, une grille d'affiches neuves
   // tombait sur 4 dessins de fond et le processeur saturé faisait échouer des affiches (le 2026-12-20). Attente bornée :
   // le fond n'est jamais arrêté pour de bon.
-  async function aSonTour() {
+  async function aSonTour(seuil = 0) {
     const fin = Date.now() + PRIORITE_MAX_MS;
-    while (enCours.size > 0 && Date.now() < fin) await new Promise((ok) => setTimeout(ok, 250));
+    while (enCours.size > seuil && Date.now() < fin) await new Promise((ok) => setTimeout(ok, 250));
   }
   async function passage({ tout = false } = {}) {
     if (!cf || occupe) return;
@@ -527,9 +532,39 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
   }
 
   /**
+   * Un titre dessiné dans un autre style : ses deux affiches de Kalyo aussi, juste derrière, tant que TMDB et la qualité
+   * de ses sources sont en mémoire (aucun appel de plus, sauf les images). Le 21 décembre 2026, 84 % des résultats de 30
+   * recherches étaient des titres vus dans la semaine, mais 15 % seulement avaient leur affiche de Kalyo.
+   * Les derniers d'abord ; oubliés après 50 minutes (TMDB est gardé une heure), ils reviendront au prochain dessin.
+   */
+  const aPrevoir = [], prevus = new Set();
+  let prevoyants = 0;
+  function prevoirKalyo(chemin) {
+    const m = surDisque.actif && !chemin.startsWith("/signature/") && /\/(movie|series)\/(?:poster|landscape)\/([^/]+\.jpg)$/.exec(chemin);
+    if (!m) return;
+    for (const forme of ["landscape", "poster"]) {
+      const c = `/signature/${m[1]}/${forme}/${m[2]}`;
+      if (prevus.has(c)) continue;
+      prevus.add(c);
+      aPrevoir.push({ c, t: horloge() });
+    }
+    while (aPrevoir.length > PREVUS_MAX) prevus.delete(aPrevoir.shift().c);
+    while (prevoyants < 2) { prevoyants++; prevoir().finally(() => { prevoyants--; }); }
+  }
+  async function prevoir() {
+    while (aPrevoir.length) {
+      const { c, t } = aPrevoir.pop();
+      try {
+        if (horloge() - t > 50 * 60000 || (enLigne.connu && enLigne.connu.has(c)) || (await surDisque.lire(c))?.fraiche) continue;
+        await aSonTour(3);
+        if ((await dessinerEtGarder(afficheDesPassages, c)).jpg) etat.prevues++;
+      } catch (e) { console.warn(`${c} : ${e.message}`); } finally { prevus.delete(c); }
+    }
+  }
+
+  /**
    * Après la nuit et après un redémarrage : les affiches au style de Kalyo vues ces 30 derniers jours, redessinées si leur copie est périmée.
-   * Deux à la fois, derrière ce qu'une appli attend. Seulement des titres déjà vus dans Kalyo : en préparer d'autres
-   * demanderait leurs notes à MDBList, dont le quota du jour est compté.
+   * Deux à la fois, derrière ce qu'une appli attend. Les autres titres : prevoirKalyo.
    */
   async function preparerKalyo({ max = 3000 } = {}) {
     if (!surDisque.actif) return 0;

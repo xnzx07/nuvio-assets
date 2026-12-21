@@ -26,11 +26,15 @@ test("reserve_relit_puis_perime", async (t) => {
   assert.equal(await r.lire(C), null);
 });
 
-test("reserve_une_semaine_ramenee_a_trois_jours", async (t) => {
+test("reserve_affiche_stable_montree_trente_jours_revue_apres_trois", async (t) => {
   const { r, h } = essai(t);
   await r.garder(C, { jpg, duree: 604800 });
-  h.now += 71 * HEURE; assert.ok(await r.lire(C));
-  h.now += 2 * HEURE; assert.equal(await r.lire(C), null);
+  await r.garder(D, { jpg, duree: 604800 });
+  h.now += 71 * HEURE; assert.equal((await r.lire(C)).fraiche, true);
+  h.now += 2 * HEURE; assert.equal((await r.lire(C)).fraiche, false);
+  h.now += 5 * 24 * HEURE; assert.equal(await r.lire(D), null);
+  assert.ok(await r.lire(C));
+  h.now += 23 * 24 * HEURE; assert.equal(await r.lire(C), null);
 });
 
 test("reserve_a_revoir_montrable_jusqu_a_la_bascule", async (t) => {
@@ -85,4 +89,37 @@ test("serveur_sert_la_reserve_sans_dessiner", async (t) => {
   assert.equal(appels, 0);
   assert.equal(s.etat.relues, 1);
   assert.equal(await s.preparerKalyo(), 0, "déjà fraîche : rien à préparer");
+});
+
+test("serie_finie_depuis_longtemps", async () => {
+  const { serieFinie } = await import("../lib/statut.js");
+  const f = { type: "series", status: "Ended", nextEpisode: null, lastEpisode: "2020-01-01" };
+  assert.equal(serieFinie(f, "2026-12-21"), true);
+  assert.equal(serieFinie({ ...f, lastEpisode: "2026-12-18" }, "2026-12-21"), false, "nouvel épisode encore affiché");
+  assert.equal(serieFinie({ ...f, status: "Returning Series" }, "2026-12-21"), false);
+  assert.equal(serieFinie({ ...f, nextEpisode: "2027-01-01" }, "2026-12-21"), false);
+});
+
+// Une affiche dessinée pour Nuvio : les deux de Kalyo suivent, sans redemander la fiche à TMDB.
+test("serveur_prepare_les_affiches_de_kalyo_derriere_les_autres", async (t) => {
+  const sharp = (await import("sharp")).default;
+  const image = await sharp({ create: { width: 800, height: 1200, channels: 3, background: "#456" } }).jpeg().toBuffer();
+  const dossier = mkdtempSync(join(tmpdir(), "dessins-"));
+  t.after(() => rmSync(dossier, { recursive: true, force: true, maxRetries: 5 }));
+  const fiches = [];
+  const fetchImpl = async (u) => {
+    const s = String(u);
+    if (s.includes("image.tmdb.org")) return new Response(image, { headers: { "Content-Type": "image/jpeg" } });
+    if (/themoviedb\.org\/3\/movie\/tt77\?/.test(s)) {
+      fiches.push(s);
+      return Response.json({ id: 77, title: "Essai", original_language: "en", release_date: "1990-01-01", poster_path: "/p.jpg", backdrop_path: "/b.jpg", genres: [], external_ids: { imdb_id: "tt77" }, images: { posters: [{ file_path: "/p.jpg", iso_639_1: null }], backdrops: [{ file_path: "/b.jpg", iso_639_1: null }], logos: [] } });
+    }
+    return new Response("{}", { status: 404 });
+  };
+  const s = creerServeur({ env: { TMDB_API_KEY: "x", PORT: "8793", SERVEUR_URL: "https://srv.test", AFFICHES_PAR_SERVEUR: "on", AFFICHES_STATIQUES: "https://statiques.test", DESSINS_DISQUE: dossier, VUES_DISQUE: join(dossier, "v.json") }, fetchImpl });
+  s.enLigne.connu = new Map();
+  assert.equal((await s.route({ url: "/maison/movie/poster/tt77.jpg", headers: {} })).status, 200);
+  for (let i = 0; i < 100 && s.etat.prevues < 2; i++) await new Promise((ok) => setTimeout(ok, 100));
+  assert.equal(s.etat.prevues, 2);
+  assert.equal(fiches.length, 1, "la fiche de TMDB relue en mémoire");
 });

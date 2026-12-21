@@ -288,6 +288,15 @@ export async function qualityOf(type, imdbId, lastSeason, fetchImpl = fetch, rel
 }
 
 /**
+ * La qualité d'un film « tt… », demandée pendant que TMDB répond (150 à 400 ms de gagnés sur un premier dessin). Pas pour
+ * un film récent (numéro IMDb haut) : il se lit avec StreamFusion (sf), sous une autre adresse.
+ */
+const TT_RECENT = 30000000;
+export function preparerQualite(imdbId, fetchImpl, relais, cle) {
+  if (Number(imdbId.slice(2)) < TT_RECENT) qualityOf("movie", imdbId, null, fetchImpl, relais, cle).catch(() => {});
+}
+
+/**
  * Qualité déjà connue seulement : la mémoire de l'instance, sinon le relais sans clé (une réponse déjà au CDN passe,
  * une adresse nouvelle est refusée). Jamais Torrentio, et rien n'est gardé en mémoire : un « inconnu » lu ainsi ne
  * doit pas répondre plus tard à la place d'une vraie lecture avec la clé.

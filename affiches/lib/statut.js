@@ -262,6 +262,9 @@ export const statutDe = (facts, today) => etatSortie(facts, today).statut;
 // L'avancement de la saison (réglage Avancement) n'est pas un libellé : un petit badge « S1 · ÉP. 4/8 » sous le libellé (ou seul),
 // pour une série pas finie dont la saison en cours n'est pas complète.
 const FINS = { Ended: "TERMINÉE", Canceled: "ANNULÉE" };
+/** Série finie depuis plus de 60 jours : plus de nouvel épisode, son affiche ne change plus avec le jour. */
+export const serieFinie = (f, today) => f.type === "series" && ["Ended", "Canceled"].includes(f.status) && !f.nextEpisode
+  && !!f.lastEpisode && f.lastEpisode < ajoute(today, -60);
 export const LIBELLES_FIN = Object.freeze(Object.values(FINS));
 const NOUVEL_EPISODE_JOURS = 7;
 

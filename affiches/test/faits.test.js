@@ -45,9 +45,9 @@ test("film tt lu directement, sans /find", async () => {
   assert.equal(detail.searchParams.get("language"), "fr-FR");
   assert.equal(facts.tmdbId, 693134);
   assert.equal(facts.imdbId, "tt15239678");
-  // La correspondance est retenue : la fois suivante, la fiche par son identifiant TMDB (même adresse qu'avant).
+  // La fois suivante, la même adresse : la réponse gardée une heure (TMDB_GARDE) sert à tous les styles.
   await titleFacts(env, { type: "movie", id: "tt15239678", imdb: "" }, f);
-  assert.equal(new URL(f.calls[1]).pathname, "/3/movie/693134");
+  assert.equal(new URL(f.calls[1]).pathname, "/3/movie/tt15239678");
   assert.ok(!f.calls.some((u) => u.includes("/find/")));
 });
 

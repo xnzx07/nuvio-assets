@@ -12,9 +12,9 @@
 import { titleFacts } from "../lib/tmdb.js";
 import { lireNoteImdb } from "../lib/notes.js";
 import { lireRang, secondesAvantBascule, ADDON_URL } from "../lib/tendances.js";
-import { qualityOf, avisDuJour, qualiteDeQ, avecAvisDoute, vffProuvee, vfDuFrancais } from "../lib/qualite.js";
+import { qualityOf, avisDuJour, qualiteDeQ, avecAvisDoute, vffProuvee, vfDuFrancais, preparerQualite } from "../lib/qualite.js";
 import { posterContent, contentKey } from "../lib/contenu.js";
-import { etatSortie, sourcesUtiles, saisonVf, dispoChezSoi, estimationDe, besoinEstimation, LIBELLES_FIN, seulementAuCinema } from "../lib/statut.js";
+import { etatSortie, sourcesUtiles, saisonVf, dispoChezSoi, estimationDe, besoinEstimation, LIBELLES_FIN, seulementAuCinema, serieFinie } from "../lib/statut.js";
 import { lireEstimations } from "../lib/estimations.js";
 import { lireSansVf } from "../lib/sans-vf.js";
 import { lireReglages, lireReglagesPaysage, ecrireReglages } from "../lib/lien-affiches.js";
@@ -229,6 +229,7 @@ export function makeHandler({ fetchImpl = fetch, env = process.env } = {}) {
       if (type === "movie") lireEstimations(fetchImpl, 0).catch(() => {});
       const relais = new URL(request.url).origin;
       if (tendance) lireRang(env, type, 0, fetchImpl, relais).catch(() => {});
+      if (type === "movie" && id.startsWith("tt") && qualite) preparerQualite(id, fetchImpl, env.QUALITE_RELAIS || relais, env.RELAIS_KEY);
       let facts = await chrono.mesure("tmdb", titleFacts(env, { type, id, imdb }, fetchImpl, { plateforme: reglages.plateforme.on, vo: reglages.titre.on && reglages.titre.langue === "vo", credits: reglages.titre.on && reglages.infos.ligne2 === "realisateur" }));
       if (!facts) return absent();
       // Film en salle aux États-Unis sans date numérique : son estimation d'après son distributeur américain, la même
@@ -398,7 +399,7 @@ export function makeHandler({ fetchImpl = fetch, env = process.env } = {}) {
       // « TERMINÉE », « ANNULÉE » ne changent pas avec le jour : pas revérifiées chaque jour pour elles.
       const fixe = (x) => LIBELLES_FIN.includes(x);
       const suitLeCalendrier = (content.statut && !fixe(content.statut)) || (content.bandeau && reglages.bandeau.porte === "statut" && !fixe(content.bandeau.texte))
-        || (type === "series" && reglages.statut.on && reglages.statut.episode);
+        || (type === "series" && reglages.statut.on && reglages.statut.episode && !serieFinie(facts, aujourdhui));
       // Barre d'avancement d'une série : jusqu'au lendemain de son prochain épisode (date connue de TMDB).
       const avance = content.avance && facts.nextEpisode ? secondesAvantJourParis(lendemain(facts.nextEpisode)) : undefined;
       const jusqua = avance && finSaison ? Math.min(avance, finSaison) : avance || finSaison;

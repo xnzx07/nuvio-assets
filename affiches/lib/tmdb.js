@@ -175,7 +175,8 @@ export async function titleFacts(env, { type, id, imdb }, fetchImpl = fetch, opt
   // Un film « tt… » pas encore vu par l'instance : TMDB lit sa fiche directement par l'identifiant IMDb (pour les
   // films seulement, pas les séries), sans /find avant : un appel de moins, 110 à 260 ms mesurés le 2026-10-23.
   const memoCle = `${type}:${id}`;
-  const direct = type !== "series" && id.startsWith("tt") && !memoFind.has(memoCle);
+  // Toujours cette adresse-là, même son identifiant TMDB connu : la réponse gardée (GARDE_MS) sert à tous les styles.
+  const direct = type !== "series" && id.startsWith("tt") && memoFind.get(memoCle) !== null;
   const demande = id.startsWith("tmdb:") ? Number(id.slice(5)) : direct ? id : await tmdbIdDe(env, type, id, fetchImpl);
   if (!demande) return null;
   const d = await tmdbGet(env, `/${type === "series" ? "tv" : "movie"}/${demande}`, {

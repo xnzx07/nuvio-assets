@@ -12,7 +12,7 @@ import { mkdir, readFile, writeFile, rename, rm, readdir, stat, utimes } from "n
 import { join } from "node:path";
 import { cheminValable } from "./statiques.js";
 
-const TETE = 16, JOURS_MAX_MS = 3 * 86400000, TROP_COURT_S = 600, REVOIR_MS = 2 * 3600000;
+const JOUR_MS = 86400000, TETE = 16, JOURS_MAX_MS = 3 * JOUR_MS, STABLE_S = 6 * 86400, TROP_COURT_S = 600, REVOIR_MS = 2 * 3600000;
 const CODE = ["./dessin.js", "./habillage.js", "./polices.js", "./contenu.js", "./styles.js", "./lien-affiches.js", "./statut.js", "../package.json"];
 export const EMPREINTE_CODE = (() => {
   const h = createHash("sha1");
@@ -21,7 +21,7 @@ export const EMPREINTE_CODE = (() => {
 })();
 
 /** dossier null : pas de réserve, tout se dessine comme avant. Aucune de ces fonctions ne rejette. */
-export function creerReserveDisque({ dossier, horloge = Date.now, octetsMax = 8e9 }) {
+export function creerReserveDisque({ dossier, horloge = Date.now, octetsMax = 20e9 }) {
   const racine = dossier && join(dossier, EMPREINTE_CODE);
   const duTitre = (type, id) => join(racine, type, id.replace(":", "_"));
   const fichier = (chemin) => {
@@ -43,7 +43,9 @@ export function creerReserveDisque({ dossier, horloge = Date.now, octetsMax = 8e
     },
     /**
      * Range un dessin (r : dessinerStatique). duree : sa garde en secondes. « revoir » (récent, sans VF pour l'instant) :
-     * montrable jusqu'à `bascule` secondes (la photo des tendances), mais redessiné en fond après 2 heures.
+     * montrable jusqu'à `bascule` secondes (la photo des tendances), mais redessiné en fond après 2 heures. Un dessin
+     * sans rien qui suive le jour (une semaine de garde) : redessiné en fond après 3 jours, montré tel quel entre-temps
+     * jusqu'à 30 jours au style de Kalyo, 7 pour les autres.
      */
     async garder(chemin, { jpg, retard, revoir, duree }, bascule = 0) {
       const f = racine && fichier(chemin);
@@ -51,9 +53,10 @@ export function creerReserveDisque({ dossier, horloge = Date.now, octetsMax = 8e
       const cible = join(f.dir, f.nom), now = horloge();
       try {
         if (retard || !(duree >= TROP_COURT_S)) { await rm(cible, { force: true }); return; }
-        const max = now + (revoir ? Math.max(duree, bascule) * 1000 : Math.min(duree * 1000, JOURS_MAX_MS));
+        const stable = !revoir && duree >= STABLE_S;
+        const max = now + (revoir ? Math.max(duree, bascule) * 1000 : stable ? (chemin.startsWith("/signature/") ? 30 : 7) * JOUR_MS : duree * 1000);
         const tete = Buffer.alloc(TETE);
-        tete.writeDoubleLE(revoir ? Math.min(max, now + REVOIR_MS) : max, 0);
+        tete.writeDoubleLE(Math.min(max, now + (revoir ? REVOIR_MS : JOURS_MAX_MS)), 0);
         tete.writeDoubleLE(max, 8);
         const tmp = `${cible}.${++n}.tmp`;
         await mkdir(f.dir, { recursive: true });
