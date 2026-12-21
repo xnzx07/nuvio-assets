@@ -5,6 +5,7 @@ import { creerServeur, demandeDePage } from "../serveur.js";
 test("demande_de_page_par_son_adresse", () => {
   assert.equal(demandeDePage({ referer: "https://kalyo.pages.dev/" }), true);
   assert.equal(demandeDePage({ origin: "https://exemple.test" }), true);
+  assert.equal(demandeDePage({ "sec-fetch-dest": "image", "sec-fetch-mode": "no-cors" }), true, "Kalyo, sans son adresse");
   assert.equal(demandeDePage({}), false);
   assert.equal(demandeDePage({ "user-agent": "okhttp/4" }), false);
 });

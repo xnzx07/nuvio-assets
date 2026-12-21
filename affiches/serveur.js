@@ -58,9 +58,12 @@ const TOUR_MAX_MS = 20000;
 // Affiches de Kalyo à préparer derrière les autres styles (prevoirKalyo), au plus.
 const PREVUS_MAX = 10000, PREVOIR_PAUSE_MS = 600;
 
-/** Demande venue d'une page web (Kalyo, le site) : elle porte l'adresse de sa page ; les applis natives, non. */
+/**
+ * Demande venue d'une page web (Kalyo, le site) : elle porte l'adresse de sa page, ou au moins « Sec-Fetch-Dest », que
+ * tout navigateur ajoute (Kalyo tait son adresse : Referrer-Policy no-referrer). Les applis natives n'envoient ni l'un ni l'autre.
+ */
 export function demandeDePage(headers = {}) {
-  return /^https?:\/\//i.test(headers.referer || headers.origin || "");
+  return !!headers["sec-fetch-dest"] || /^https?:\/\//i.test(headers.referer || headers.origin || "");
 }
 
 /**
