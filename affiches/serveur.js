@@ -110,7 +110,7 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
   const dossierDessins = env.DESSINS_DISQUE || (env.LISTE_DISQUE ? join(dirname(env.LISTE_DISQUE), "dessins") : null);
   const surDisque = creerReserveDisque({ dossier: dossierDessins, horloge });
   const dessinerEtGarder = async (service, chemin) => {
-    const r = await dessinerStatique(service, BASE, chemin);
+    const r = await dessinerStatique(service, BASE, chemin, fetchImpl);
     if (r.jpg) {
       surDisque.garder(chemin, r, secondesAvantBascule(horloge()));
       prevoirKalyo(chemin);

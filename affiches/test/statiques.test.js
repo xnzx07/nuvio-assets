@@ -376,3 +376,12 @@ test("liste_relue_sans_la_base", async () => {
   assert.deepEqual((await chargerListe(cf(null))).map((x) => x.chemin), ["/maison/movie/poster/tt9.jpg"]);
   assert.equal(lus.length, 1);
 });
+
+test("titre sans rien à dessiner : l'image de TMDB, pas une erreur", async () => {
+  const { dessinerStatique } = await import("../lib/statiques.js");
+  const affiche = async () => new Response(null, { status: 302, headers: { Location: "https://image.tmdb.org/t/p/w500/x.jpg", "Vercel-CDN-Cache-Control": "max-age=604800" } });
+  const r = await dessinerStatique(affiche, "http://x", "/maison/movie/poster/tt1.jpg", async (u) => new Response(`image ${u}`, { headers: { "Content-Type": "image/jpeg" } }));
+  assert.equal(r.jpg.toString(), "image https://image.tmdb.org/t/p/w500/x.jpg");
+  assert.equal(r.duree, 604800);
+  assert.equal((await dessinerStatique(affiche, "http://x", "/maison/movie/poster/tt1.jpg", async () => { throw new Error("panne"); })).statut, 503);
+});

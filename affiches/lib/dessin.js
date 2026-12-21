@@ -506,6 +506,50 @@ function opaciteVoile(fond, texte, contraste) {
 }
 
 /**
+ * Un logo noir ou très foncé (Une merveilleuse histoire du temps, 2001, L'Odyssée) disparaît dans le bas assombri de
+ * l'affiche : ses couleurs foncées passent en clair, la teinte gardée (noir : blanc ; bleu nuit : bleu pâle), et le
+ * reste ne bouge pas (le rouge du Tout Nouveau Testament). Seulement si la moitié au moins de ses lettres est très
+ * foncée, sans clair pour se détacher (un titre noir dans un cadre blanc) ni couleurs vives (un logo rouge ou jaune
+ * bordé de noir : My Hero Academia, Jumanji, Spider-Man gardent les leurs). Rend le même logo sinon.
+ */
+const FONCE = 0.11, FONCE_MAX = 130, PART_FONCEE = 0.5, CLAIR = 0.4, PART_CLAIRE = 0.15, PART_VIVE = 0.25;
+async function eclaircirLogo(logo) {
+  const { data, info } = await sharp(logo.input).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  let pleins = 0, fonces = 0, clairs = 0, vifs = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] < 128) continue;
+    const l = luminance(data[i], data[i + 1], data[i + 2]), max = Math.max(data[i], data[i + 1], data[i + 2]);
+    pleins++; if (l < FONCE && max <= FONCE_MAX) fonces++; else if (l > CLAIR) clairs++;
+    if (max > 150 && max - Math.min(data[i], data[i + 1], data[i + 2]) > 80) vifs++;
+  }
+  if (!pleins || fonces < pleins * PART_FONCEE || clairs > pleins * PART_CLAIRE || vifs > pleins * PART_VIVE) return logo;
+  for (let i = 0; i < data.length; i += 4) {
+    if (!data[i + 3]) continue;
+    // Clarté TSL retournée (l : 1 - l) : sur le noir et les couleurs foncées ; de moins en moins jusqu'à 45 %.
+    const max = Math.max(data[i], data[i + 1], data[i + 2]) / 255, min = Math.min(data[i], data[i + 1], data[i + 2]) / 255, l = (max + min) / 2;
+    if (l >= 0.45) continue;
+    const force = l <= 0.3 ? 1 : (0.45 - l) / 0.15, ajout = (1 - 2 * l) * force * 255;
+    for (let c = 0; c < 3; c++) data[i + c] = Math.min(255, Math.round(data[i + c] + ajout));
+  }
+  return { ...logo, input: await sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).png({ compressionLevel: 0 }).toBuffer() };
+}
+
+/**
+ * Le même secours en haut : « AU CINÉMA » et sa date en blanc sur un ciel blanc (Dune, troisième partie). null si rien
+ * n'est écrit en haut, ou si ça se lit déjà.
+ */
+function calqueHautLisible(fond, content, [w, hgt]) {
+  if (coinsBas(content.styles)) return null;
+  // Les badges encadrés (saga, « Incontournable », épisodes) ont déjà leur fond sombre.
+  const gauche = content.statut || content.rank, droite = content.quality || content.langue;
+  const zone = (left) => { const x = lumiere(fond, { left, top: Math.round(hgt * 0.02), width: Math.round(w * 0.5), height: Math.round(hgt * 0.13) }); return x.moyenne + x.ecart / 2; };
+  const voile = Math.min(0.5, opaciteVoile(Math.max(gauche ? zone(0) : 0, droite ? zone(Math.round(w * 0.5)) : 0), 1, CONTRASTE_TITRE));
+  if (voile < 0.04) return null;
+  const H = Math.round(hgt * 0.3);
+  return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${hgt}"><defs><linearGradient id="t" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity="${voile.toFixed(3)}"/><stop offset="0.45" stop-color="#000" stop-opacity="${voile.toFixed(3)}"/><stop offset="1" stop-color="#000" stop-opacity="0"/></linearGradient></defs><rect width="${w}" height="${H}" fill="url(#t)"/></svg>`);
+}
+
+/**
  * Affiche claire (Amour & turbulences, le 21 décembre 2026 : titre blanc sur sol blanc) : un voile sombre de plus sous
  * le titre et la ligne du bas, juste assez opaque pour les lire. null quand ils se lisent déjà : rien ne change alors.
  * fond : l'image avec son fondu, en pixels bruts ; logo : le calque du titre.
@@ -783,7 +827,7 @@ export async function draw(content, fetchImpl = fetch) {
   // et avec des badges en bas, qui se posent au-dessus du logo (il faut connaître sa place).
   const accentFixe = st.accent !== "affiche" || !!st.accentC, accentHex = st.accentC || ACCENTS[st.accent] || OR;
   const enParallele = accentFixe && !coinsBas(st);
-  const [fond, logo, images, texteFixe] = await Promise.all([
+  const [fond, logoLu, images, texteFixe] = await Promise.all([
     content.fondUni ? fondAnnonce(w, hgt) : telecharger(urlFond(content), fetchImpl),
     // Pas de repli sans logo : sur l'image sans texte, il porte le titre. Une erreur ici fait répondre
     // une erreur au service, et Nuvio montre l'affiche d'origine.
@@ -791,6 +835,7 @@ export async function draw(content, fetchImpl = fetch) {
     imagesP,
     enParallele ? imagesP.then((im) => calqueTexte(content, taille, m, accentHex, im)) : null,
   ]);
+  const logo = logoLu && content.full && st.fondu ? await eclaircirLogo(logoLu) : logoLu;
   // Badges en bas : juste au-dessus du logo (ou de la ligne du bas sans logo).
   m.basBlocs = Math.round(logo ? hgt - logo.top + m.texte * 0.35 : m.ligneBas + hauteurLigne(content, m) + m.texte * 0.65);
   // Place pour un bloc de trois badges au-dessus du titre ? (sinon les blocs du bas restent en haut)
@@ -823,6 +868,8 @@ export async function draw(content, fetchImpl = fetch) {
     const vue = await sharp(base).composite(calques).removeAlpha().raw().toBuffer({ resolveWithObject: true });
     const lisible = await calqueLisible(vue, logo, content, taille, m, hsl);
     if (lisible) calques.push({ input: lisible, left: 0, top: 0 });
+    const haut = calqueHautLisible(vue, content, taille);
+    if (haut) calques.push({ input: haut, left: 0, top: 0 });
   }
   // Habillage de la saison (film de la rangée « Spécial … ») : sur l'image, sous le logo et les textes.
   const habillage = content.saison ? calqueSaison(content.saison, taille, coinsHautLibres(content, m)) : null;

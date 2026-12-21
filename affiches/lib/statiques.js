@@ -219,7 +219,7 @@ export function creerCloudflare({ jeton, compte, base, worker = "affiches", fetc
  * Dessine une affiche statique avec le service (makeHandler), sur `base` (son adresse, pour ses relais) :
  * { jpg, retard } ou { statut } (404 : titre inconnu ; autre : à réessayer).
  */
-export async function dessinerStatique(affiche, base, chemin) {
+export async function dessinerStatique(affiche, base, chemin, fetchImpl = fetch) {
   const a = cheminValable(chemin);
   if (!a) return { statut: 404 };
   const { type, shape, id } = a;
@@ -235,6 +235,14 @@ export async function dessinerStatique(affiche, base, chemin) {
       // duree : combien de secondes ce dessin reste juste (N°, statut du jour…), pour la réserve sur le disque.
       const duree = Number((/max-age=(\d+)/.exec(r.headers.get("Vercel-CDN-Cache-Control") || "") || [])[1]) || 0;
       return { jpg: Buffer.from(await r.arrayBuffer()), retard: etat === "retard", revoir: etat === "revoir", duree };
+    }
+    // Rien à dessiner sur ce titre (ni logo, ni badge) : le service renvoie à l'image de TMDB. Servie d'ici telle quelle :
+    // sans elle, l'appli recevait une erreur et redemandait l'affiche sans fin (DAS!, Volle Kanne, le 21 décembre 2026).
+    const image = r.status === 302 ? r.headers.get("Location") || "" : "";
+    if (image.startsWith("https://image.tmdb.org/")) {
+      const t = await fetchImpl(image, { signal: AbortSignal.timeout(5000) }).catch(() => null);
+      if (!t || !t.ok || !/^image\/jpe?g/.test(t.headers.get("Content-Type") || "")) return { statut: 503 };
+      return { jpg: Buffer.from(await t.arrayBuffer()), retard: false, revoir: false, duree: Number((/max-age=(\d+)/.exec(r.headers.get("Vercel-CDN-Cache-Control") || "") || [])[1]) || 0 };
     }
     return { statut: r.status };
   }

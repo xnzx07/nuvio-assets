@@ -716,3 +716,17 @@ test("affiche claire : le bas est assez sombre pour un titre blanc, une affiche 
   assert.ok(pixel(clair, 200, 250) > 240, "le milieu de l'image reste clair");
   assert.ok(pixel(sombre, 200, 530) >= 24, "image déjà sombre : pas de voile");
 });
+
+test("logo noir : passé en clair sur une affiche à fondu, un logo à cadre blanc ne change pas", async () => {
+  const plein = async (svg) => {
+    const { data, info } = await sharp(await draw({ ...base, line: null, statut: null, rank: null, quality: null, styles: { ...STYLES } },
+      images({ "/base.jpg": { corps: uni(90, 90, 90), type: "image/jpeg" }, "/logo.png": { corps: () => sharp(Buffer.from(svg)).png().toBuffer(), type: "image/png" } }))).raw().toBuffer({ resolveWithObject: true });
+    const t = [];
+    for (let y = 440; y < 590; y++) t.push(data[(y * info.width + 200) * info.channels]);
+    return Math.max(...t);
+  };
+  const svg = (x) => `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="200">${x}</svg>`;
+  assert.ok(await plein(svg(`<rect width="600" height="200" fill="#0a0a0a"/>`)) > 220, "noir : blanc");
+  assert.ok(await plein(svg(`<rect width="600" height="200" fill="#c01020"/>`)) < 220, "rouge : gardé");
+  assert.ok(await plein(svg(`<rect width="600" height="200" fill="#fff"/><rect x="150" width="300" height="200" fill="#000"/>`)) < 140, "noir dans un cadre blanc : gardé");
+});

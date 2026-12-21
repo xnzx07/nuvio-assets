@@ -13,7 +13,7 @@ import { jourParis } from "./jour.js";
 import { policePour } from "./polices.js";
 
 // À changer quand le dessin change : l'ETag change avec, et Nuvio recharge les affiches.
-export const DESIGN = "4";
+export const DESIGN = "5";
 
 // Genres TMDB en français, en version courte pour tenir sur la ligne (repris de worker/index.js).
 export const SHORT_GENRES = {
