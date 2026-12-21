@@ -232,7 +232,9 @@ export async function dessinerStatique(affiche, base, chemin) {
     if (r.status === 308) { p = new URLSearchParams((r.headers.get("Location") || "").split("?")[1] || ""); continue; }
     if (r.status === 200 && (r.headers.get("Content-Type") || "").startsWith("image/")) {
       const etat = r.headers.get("X-Affiche-Etat");
-      return { jpg: Buffer.from(await r.arrayBuffer()), retard: etat === "retard", revoir: etat === "revoir" };
+      // duree : combien de secondes ce dessin reste juste (N°, statut du jour…), pour la réserve sur le disque.
+      const duree = Number((/max-age=(\d+)/.exec(r.headers.get("Vercel-CDN-Cache-Control") || "") || [])[1]) || 0;
+      return { jpg: Buffer.from(await r.arrayBuffer()), retard: etat === "retard", revoir: etat === "revoir", duree };
     }
     return { statut: r.status };
   }

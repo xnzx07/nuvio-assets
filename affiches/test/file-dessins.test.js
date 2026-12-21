@@ -9,7 +9,7 @@ test("demande_de_page_par_son_adresse", () => {
   assert.equal(demandeDePage({ "user-agent": "okhttp/4" }), false);
 });
 
-// Le soir, les dessins des applis attendent leur tour (6 à la fois) ; celui d'une page web part tout de suite.
+// Le soir, les dessins des applis attendent leur tour (24 à la fois) ; celui d'une page web part tout de suite.
 test("dessins_a_la_demande_une_page_passe_devant", async () => {
   const vus = new Set();
   const bloques = [];
@@ -21,20 +21,20 @@ test("dessins_a_la_demande_une_page_passe_devant", async () => {
   const s = creerServeur({ env: { TMDB_API_KEY: "x", PORT: "8796", SERVEUR_URL: "https://srv.test", AFFICHES_PAR_SERVEUR: "on", AFFICHES_STATIQUES: "https://statiques.test" }, fetchImpl });
   s.enLigne.connu = new Map();
   const req = (n, headers = {}) => ({ url: `/maison/movie/poster/tt${n}.jpg`, headers });
-  const appli = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => s.route(req(n)));
+  const appli = Array.from({ length: 26 }, (_, i) => i + 1).map((n) => s.route(req(n)));
   await new Promise((ok) => setTimeout(ok, 50));
-  assert.deepEqual([...vus].sort((a, b) => a - b), [1, 2, 3, 4, 5, 6], "6 dessins d'appli à la fois");
-  const page = s.route(req(9, { referer: "https://kalyo.pages.dev/" }));
-  // l'affiche 8, déjà dans la file, demandée aussi par une page : elle part tout de suite
-  const encore = s.route(req(8, { referer: "https://kalyo.pages.dev/" }));
+  assert.deepEqual([...vus].sort((a, b) => a - b), Array.from({ length: 24 }, (_, i) => i + 1), "24 dessins d'appli à la fois");
+  const page = s.route(req(99, { referer: "https://kalyo.pages.dev/" }));
+  // l'affiche 26, déjà dans la file, demandée aussi par une page : elle part tout de suite
+  const encore = s.route(req(26, { referer: "https://kalyo.pages.dev/" }));
   await new Promise((ok) => setTimeout(ok, 50));
-  assert.ok(vus.has(9), "la page n'attend pas");
-  assert.ok(vus.has(8), "l'affiche déjà en file part pour la page");
-  assert.ok(!vus.has(7), "l'appli suivante attend toujours");
+  assert.ok(vus.has(99), "la page n'attend pas");
+  assert.ok(vus.has(26), "l'affiche déjà en file part pour la page");
+  assert.ok(!vus.has(25), "l'appli suivante attend toujours");
   // tout se débloque : chaque réponse finit (404 ici : rien chez le faux TMDB)
   const fin = setInterval(() => { while (bloques.length) bloques.shift()(); }, 5);
   const r = await Promise.all([...appli, page, encore]);
   clearInterval(fin);
-  assert.ok(vus.has(7));
+  assert.ok(vus.has(25));
   for (const x of r) assert.equal(x.status, 404);
 });

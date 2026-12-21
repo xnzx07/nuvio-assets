@@ -15,11 +15,16 @@ export function creerVues({ chemin, horloge = Date.now, max = 200000 }) {
     depuis = lu.depuis;
   } catch { /* pas encore là, ou abîmé : on repart de zéro */ }
   return {
+    // Le style de Kalyo, toujours noté, même compteur plein : la nuit prépare ces affiches-là (serveur.js).
     noter(c) {
       const j = jour();
-      if (vues.get(c) === j || (!vues.has(c) && vues.size >= max)) return;
+      if (vues.get(c) === j || (!vues.has(c) && vues.size >= max && !c.startsWith("/signature/"))) return;
       vues.set(c, j);
       change = true;
+    },
+    /** Les chemins d'un début donné, demandés ces 30 derniers jours, les plus récents d'abord. */
+    chemins(debut) {
+      return [...vues].filter(([c]) => c.startsWith(debut)).sort((a, b) => (a[1] < b[1] ? 1 : -1)).map(([c]) => c);
     },
     /** enLigne : Map dont les clés sont les chemins en ligne. */
     bilan(enLigne) {
