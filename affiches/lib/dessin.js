@@ -503,7 +503,7 @@ async function calquesBarreVerre(flouDe, content, taille, m) {
 // Adresses des images d'une affiche : le fond (w780 suffit pour 800 px de large), le logo, la plateforme.
 // Image du film recadrée en portrait (fondLarge) : un fond 16:9 dont on ne garde qu'un tiers, demandé en w1280.
 // Une image de bande-annonce (lib/fondVideo.js) a déjà son adresse complète.
-const urlFond = (content) => /^https:\/\/i\.ytimg\.com\//.test(content.image) ? content.image : IMG + (content.fondLarge ? "w1280" : content.shape === "landscape" ? "w780" : "w500") + content.image;
+const urlFond = (content) => /^https:\/\/(?:i\.ytimg\.com|assets\.fanart\.tv)\//.test(content.image) ? content.image : IMG + (content.fondLarge ? "w1280" : content.shape === "landscape" ? "w780" : "w500") + content.image;
 const urlLogo = (content) => (content.full && content.logo ? IMG + (/\.svg$/i.test(content.logo) ? "original" : "w500") + content.logo : null);
 const cheminsPlateforme = (content) => [content.line && content.line.plateforme, content.coin].filter(Boolean);
 const urlPlateforme = (chemin) => IMG + "w92" + chemin;

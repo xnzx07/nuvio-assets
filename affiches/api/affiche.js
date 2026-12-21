@@ -29,6 +29,7 @@ import { jourParis, secondesAvantMinuitParis, secondesAvantJourParis } from "../
 import { disjoncteurDe } from "../lib/disjoncteur.js";
 import { creerBudget } from "../lib/budget.js";
 import { creerReserve } from "../lib/reserve.js";
+import { affichesFanart } from "../lib/fanart.js";
 
 // CDN : 7 jours, comme l'appli, puis redessinée en arrière-plan (limite de calcul gratuite : 4 h par mois). Une
 // affiche sans statut ni N° ne change qu'avec sa note (fichier IMDb de la semaine) ou son badge 4K : quelques jours
@@ -137,7 +138,7 @@ function fetchImages(fetchImpl) {
   const vues = new Map();
   return (url, opts) => {
     const u = String(url);
-    if (!u.startsWith("https://image.tmdb.org/")) return fetchImpl(url, opts);
+    if (!/^https:\/\/(?:image\.tmdb\.org|assets\.fanart\.tv)\//.test(u)) return fetchImpl(url, opts);
     if (!vues.has(u)) {
       vues.set(u, fetchImpl(u, { signal: AbortSignal.timeout(3000) })
         .then(async (r) => ({ status: r.status, type: r.headers.get("Content-Type"), corps: r.ok ? await r.arrayBuffer() : null })));
@@ -323,8 +324,14 @@ export function makeHandler({ fetchImpl = fetch, env = process.env } = {}) {
         const { chemin, incertain } = await chrono.mesure("sans-texte", choisirSansTexte(liste, fetchImpl));
         facts = { ...facts, [cle]: chemin };
         imageIncertaine = incertain;
-        // Aucune affiche sans texte propre : le fond sans texte recadré en portrait (lib/contenu.js), vérifié de même.
+        // Aucune affiche sans texte propre chez TMDB : celle de fanart.tv, vérifiée de même.
         if (!fond && !chemin && reglages.image.source !== "officielle") {
+          const ailleurs = await chrono.mesure("fanart", affichesFanart(env, facts, fetchImpl).then((l) => choisirSansTexte(l, fetchImpl)));
+          facts = { ...facts, textlessPoster: ailleurs.chemin };
+          imageIncertaine = imageIncertaine || ailleurs.incertain;
+        }
+        // Là non plus : le fond sans texte recadré en portrait (lib/contenu.js), vérifié de même.
+        if (!fond && !facts.textlessPoster && reglages.image.source !== "officielle") {
           const secours = await chrono.mesure("sans-texte", choisirSansTexte(facts.textlessBackdrops, fetchImpl));
           facts = { ...facts, textlessBackdrop: secours.chemin };
           imageIncertaine = imageIncertaine || secours.incertain;

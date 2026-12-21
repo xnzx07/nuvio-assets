@@ -209,6 +209,8 @@ export async function titleFacts(env, { type, id, imdb }, fetchImpl = fetch, opt
     tmdbId,
     type,
     imdbId: (d.external_ids && d.external_ids.imdb_id) || (id.startsWith("tt") ? id : null) || (/^tt\d+$/.test(imdb || "") ? imdb : null),
+    // TheTVDB : l'identifiant d'une série chez fanart.tv (lib/fanart.js).
+    tvdbId: (type === "series" && d.external_ids && d.external_ids.tvdb_id) || null,
     genreIds: (d.genres || []).map((g) => g.id),
     // Le titre (en français s'il existe), écrit à la place du logo quand TMDB n'en a aucun.
     titre: d.title || d.name || null,

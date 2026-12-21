@@ -102,7 +102,7 @@ export function resetMemo() { memo = new Map(); }
  */
 function aDuTexte(chemin, fetchImpl) {
   if (!memo.has(chemin)) {
-    const verdict = fetchImpl(IMG + chemin, { signal: AbortSignal.timeout(DELAI_MS) })
+    const verdict = fetchImpl(chemin.startsWith("https://") ? chemin : IMG + chemin, { signal: AbortSignal.timeout(DELAI_MS) })
       .then(async (r) => {
         if (!r.ok) return r.status >= 500 || r.status === 429 ? null : true;
         const image = Buffer.from(await r.arrayBuffer());
