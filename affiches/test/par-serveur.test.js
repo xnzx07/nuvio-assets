@@ -195,6 +195,32 @@ test("serveur_sert_lui_meme_une_affiche_en_ligne", async () => {
   assert.equal(inchangee.status, 304);
 });
 
+// Un titre des tendances : son N° change dans la journée, l'appareil revérifie au lieu de ressortir l'ancienne affiche
+// (Spider-Man « N°2 » à côté du grand 3 de sa rangée, le 22 décembre 2026). Les autres titres gardent leur semaine.
+test("serveur_affiche_classee_toujours_reverifiee", async () => {
+  const s = creerServeur({ env: { TMDB_API_KEY: "x", PORT: "8798", SERVEUR_URL: "https://srv.test", AFFICHES_PAR_SERVEUR: "on", AFFICHES_STATIQUES: "https://statiques.test", ADDON_URL: "https://addon.test" },
+    fetchImpl: async (u) => {
+      const a = String(u);
+      if (a === "https://addon.test/tendances/movie.json") return Response.json({ ids: [9, 0] });
+      if (a.includes("/movie/9/external_ids")) return Response.json({ imdb_id: "tt9" });
+      if (a.startsWith("https://statiques.test")) return new Response("octets", { headers: { "Content-Type": "image/jpeg" } });
+      return new Response("{}", { status: 404 });
+    } });
+  await s.lireClasses();
+  const enLigne = "/maison/movie/landscape/tt9.jpg", enAttente = "/signature/movie/landscape/tt9.jpg", autre = "/maison/movie/landscape/tt8.jpg";
+  s.enLigne.connu = new Map([enLigne, autre].map((c) => [c, { chemin: c, hash: HASH }]));
+  s.enAttente.set(enAttente, { jpg: Buffer.from("octets"), hash: HASH, retard: false });
+  const req = (url, entetes = {}) => s.route({ url, headers: entetes });
+  for (const c of [enLigne, enAttente]) {
+    const r = await req(c);
+    assert.equal(r.status, 200, c);
+    assert.equal(r.headers.get("Cache-Control"), "public, max-age=300", c);
+    assert.equal(r.headers.get("ETag"), `"${HASH}"`, c);
+    assert.equal((await req(c, { "if-none-match": `"${HASH}"` })).status, 304, c);
+  }
+  assert.match((await req(autre)).headers.get("Cache-Control"), /stale-while-revalidate/);
+});
+
 // Publication en cours : la liste annonce déjà la nouvelle, le fichier est encore l'ancien. Montré, jamais gardé.
 test("serveur_ne_garde_pas_une_affiche_d_avant_la_publication", async () => {
   const t = serveurEnLigne(() => t.image());

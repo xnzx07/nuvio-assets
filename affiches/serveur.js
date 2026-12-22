@@ -180,7 +180,19 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
   // Une affiche déjà vue s'affiche tout de suite (SWR), même passé son délai : l'appareil la redemande ensuite en fond
   // et prend la nouvelle (VF arrivée, saison) au passage suivant. Chrome, la télé et Android le font ; Safari revalide.
   const GARDE_VUE = ", stale-while-revalidate=604800";
-  const jpgDuServeur = (jpg, retard) => new Response(jpg, { headers: { ...CORS_AFFICHE, "Content-Type": "image/jpeg", "Cache-Control": retard ? "public, max-age=120" : `public, max-age=600${GARDE_VUE}` } });
+  // Pas les titres des tendances : leur N° change dans la journée, et l'appareil ressortait d'abord l'ancienne (Spider-Man
+  // « N°2 » à côté du grand 3 de sa rangée, le 22 décembre 2026). Revérifiés après 5 minutes, par leur ETag (304 si rien
+  // n'a changé). Les 60 premiers : un titre qui entre dans le top 20 en vient presque toujours.
+  const GARDE_CLASSEE = "public, max-age=300", CLASSES = 60;
+  const classes = { movie: new Set(), series: new Set() };   // tt… et tmdb:…, voir noterClasses
+  const classee = (chemin) => { const a = cheminValable(chemin); return !!a && classes[a.type].has(a.id); };
+  function jpgDuServeur(jpg, retard, chemin, connue) {
+    const tetes = { ...CORS_AFFICHE, "Content-Type": "image/jpeg", "Cache-Control": retard ? "public, max-age=120" : `public, max-age=600${GARDE_VUE}` };
+    if (retard) return new Response(jpg, { headers: tetes });
+    // L'empreinte pour toutes : sans elle, un iPhone retéléchargeait l'image entière toutes les 10 minutes.
+    const etag = `"${empreinte(jpg)}"`, entieres = { ...tetes, ...(classee(chemin) ? { "Cache-Control": GARDE_CLASSEE } : {}), ETag: etag };
+    return String(connue || "").includes(etag) ? new Response(null, { status: 304, headers: entieres }) : new Response(jpg, { headers: entieres });
+  }
   // File des dessins à la demande : les pages web passent devant (voir DESSINS_EN_MEME_TEMPS).
   const tours = { actifs: 0, file: [] };
   const libererTour = () => {
@@ -203,7 +215,7 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
     });
     return t;
   }
-  async function dessinerPourNuvio(chemin, page = false) {
+  async function dessinerPourNuvio(chemin, page = false, connue = null) {
     let p = enCours.get(chemin);
     // déjà dans la file pour une appli : une page qui le demande aussi le fait partir tout de suite, hors du compte
     if (p && page && p.tour && !p.tour.parti) { p.tour.parti = true; p.tour.page = true; p.tour.ok(true); }
@@ -225,7 +237,7 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
     }
     const r = await p;
     if (!r.jpg) return new Response(null, { status: r.statut === 404 ? 404 : 503, headers: { ...CORS_AFFICHE, "Cache-Control": "no-store" } });
-    return jpgDuServeur(r.jpg, r.retard);
+    return jpgDuServeur(r.jpg, r.retard, chemin, connue);
   }
   /** Le Worker renvoie-t-il au serveur ? true, false, ou null (pas de réponse claire). */
   // Une affiche en ligne : lue à son fichier (gratuit, sans lancer le Worker), puis servie d'ici. Renvoyer l'appli au
@@ -256,7 +268,7 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
   const renvoiAuFichier = (p) => new Response(null, { status: 302, headers: { ...CORS_AFFICHE, Location: `${statiques}${PREFIXE}${p}`, "Cache-Control": "public, max-age=300" } });
   async function servirEnLigne(p, hash, connue) {
     const etag = `"${hash}"`, tetes = { ...CORS_AFFICHE, "Content-Type": "image/jpeg" };
-    const entieres = { ...tetes, "Cache-Control": `public, max-age=3600${GARDE_VUE}`, ETag: etag };
+    const entieres = { ...tetes, "Cache-Control": classee(p.replace(/%3A/gi, ":")) ? GARDE_CLASSEE : `public, max-age=3600${GARDE_VUE}`, ETag: etag };
     if (String(connue || "").includes(etag)) return new Response(null, { status: 304, headers: entieres });
     const jpg = gardees.get(hash);
     if (jpg) {
@@ -299,7 +311,7 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
       if (!cheminValable(chemin)) return new Response("introuvable", { status: 404, headers: { ...CORS_AFFICHE, "Cache-Control": "public, max-age=3600" } });
       vues.noter(chemin);
       const att = enAttente.get(chemin);
-      if (att) return jpgDuServeur(att.jpg, att.retard);
+      if (att) return jpgDuServeur(att.jpg, att.retard, chemin, req.headers["if-none-match"]);
       if (!enLigne.connu) return renvoiAuFichier(p);   // liste pas encore lue : on ne sait pas
       const x = enLigne.connu.get(chemin);
       if (x) return servirEnLigne(p, x.hash, req.headers["if-none-match"]);
@@ -308,9 +320,9 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
         etat.relues++;
         // Encore montrable mais à revoir (la VF a pu arriver) : montrée, et redessinée derrière.
         if (!d.fraiche) dessinerPourNuvio(chemin).catch(() => {});
-        return jpgDuServeur(d.jpg, !d.fraiche);
+        return jpgDuServeur(d.jpg, !d.fraiche, chemin, req.headers["if-none-match"]);
       }
-      return dessinerPourNuvio(chemin, demandeDePage(req.headers));
+      return dessinerPourNuvio(chemin, demandeDePage(req.headers), req.headers["if-none-match"]);
     }
     const a = /^\/(movie|series)\/(poster|landscape)\/([^/]+)\.jpg$/.exec(p);
     if (a) {
@@ -486,17 +498,43 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
    */
   const dernierTop = { movie: null, series: null };
   const imdbDeTmdb = new Map();
+  async function imdbDe(type, tmdbId) {
+    const cle = `${type}:${tmdbId}`;
+    if (imdbDeTmdb.has(cle)) return imdbDeTmdb.get(cle);
+    let imdb = null;
+    try {
+      const ext = await tmdbGet(envService, type === "movie" ? `/movie/${tmdbId}/external_ids` : `/tv/${tmdbId}/external_ids`, {}, fetchImpl);
+      imdb = ext && /^tt\d{1,10}$/.test(ext.imdb_id || "") ? ext.imdb_id : null;
+    } catch { /* redemandé la prochaine fois */ }
+    if (imdb) imdbDeTmdb.set(cle, imdb);
+    return imdb;
+  }
+  async function lireClassement(type) {
+    try {
+      const r = await fetchImpl(`${env.ADDON_URL || ADDON_URL}/tendances/${type}.json`, { signal: AbortSignal.timeout(10000) });
+      return r.ok ? ((await r.json()) || {}).ids || [] : [];
+    } catch { return []; }
+  }
+  /** Les titres du classement, que l'appareil revérifie au lieu de ressortir l'ancienne affiche (voir GARDE_CLASSEE). */
+  async function noterClasses(type, ids) {
+    const vus = new Set();
+    for (const id of ids.slice(0, CLASSES)) {
+      if (!id) continue;
+      vus.add(`tmdb:${id}`);
+      const imdb = await imdbDe(type, id);
+      if (imdb) vus.add(imdb);
+    }
+    if (vus.size) classes[type] = vus;
+  }
+  /** Au démarrage, avant la première publication (plusieurs minutes). */
+  const lireClasses = () => Promise.all(["movie", "series"].map(async (type) => noterClasses(type, await lireClassement(type))));
   async function tendancesBougees({ tout = false } = {}) {
     if (!enLigne.connu) return 0;
-    const base = env.ADDON_URL || ADDON_URL;
     let n = 0;
     for (const type of ["movie", "series"]) {
-      let ids = [];
-      try {
-        const r = await fetchImpl(`${base}/tendances/${type}.json`, { signal: AbortSignal.timeout(10000) });
-        ids = r.ok ? (((await r.json()) || {}).ids || []).slice(0, 20) : [];
-      } catch { continue; }
+      const tous = await lireClassement(type), ids = tous.slice(0, 20);
       if (!ids.length) continue;
+      await noterClasses(type, tous);
       const actuel = new Map(ids.map((id, i) => [id, i + 1]));
       let bouges;
       if (!dernierTop[type]) {
@@ -512,15 +550,7 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
       if (!bouges.length) continue;
       resetTendances();
       for (const tmdbId of bouges) {
-        const cleCache = `${type}:${tmdbId}`;
-        let imdb = imdbDeTmdb.get(cleCache);
-        if (imdb === undefined) {
-          try {
-            const ext = await tmdbGet(envService, type === "movie" ? `/movie/${tmdbId}/external_ids` : `/tv/${tmdbId}/external_ids`, {}, fetchImpl);
-            imdb = ext && /^tt\d{1,10}$/.test(ext.imdb_id || "") ? ext.imdb_id : null;
-          } catch { imdb = null; }
-          if (imdb) imdbDeTmdb.set(cleCache, imdb);
-        }
+        const imdb = await imdbDe(type, tmdbId);
         await surDisque.oublier(type, `tmdb:${tmdbId}`);
         if (!imdb) continue;
         await surDisque.oublier(type, imdb);
@@ -594,7 +624,7 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
 
   const minuteries = [];
   return {
-    serveur, route, passage, etat, enAttente, enLigne, nouvellesVff, tendancesBougees, preparerKalyo, surDisque, guide: guideTv,
+    serveur, route, passage, etat, enAttente, enLigne, nouvellesVff, tendancesBougees, lireClasses, preparerKalyo, surDisque, guide: guideTv,
     demarrer() {
       serveur.listen(PORT, "127.0.0.1", () => console.log(`affiches sur ${BASE}`));
       // Redémarrage (mise à jour) : les affiches en route finissent de partir, au plus 3 s, au lieu d'être coupées au milieu.
@@ -603,6 +633,7 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
       minuteries.push(setInterval(() => notesDisque.sauver(), 5 * 60000));
       minuteries.push(setInterval(() => vues.sauver(), 5 * 60000));
       ranger();
+      lireClasses().catch((e) => console.warn(`titres classés : ${e.message}`));
       minuteries.push(setInterval(ranger, 3 * 3600000));
       setTimeout(() => preparerKalyo().catch((e) => console.warn(`Kalyo : ${e.message}`)), 3 * 60000).unref();
       if (!cf) { console.warn("pas de publication : CLOUDFLARE_API_TOKEN ou D1_AFFICHES manquant"); return; }
@@ -633,7 +664,6 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
           // Avant de tout redessiner : combien de ces affiches ont été demandées cette semaine.
           if (enLigne.connu) console.log(`vues : ${JSON.stringify(vues.bilan(enLigne.connu))}`);
           await passage({ tout: true });
-          dernierTop.movie = null; dernierTop.series = null;
           preparerKalyo().catch((e) => console.warn(`Kalyo : ${e.message}`));
         }
         // La file ne se remplit que si le serveur n'a pas répondu au Worker : un tour sur cinq suffit (15 minutes). Les
