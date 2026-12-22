@@ -361,8 +361,11 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
     let r;
     try { r = await route(req); } catch (e) { console.error(`${req.url} : ${e && e.message}`); r = new Response(null, { status: 500 }); }
     const entetes = Object.fromEntries([...r.headers].filter(([k]) => !["content-encoding", "content-length", "transfer-encoding"].includes(k)));
+    // La taille est annoncée : une image coupée en route se reconnaît (elle est redemandée au lieu de rester à moitié).
+    const corps = Buffer.from(await r.arrayBuffer());
+    if (corps.length) entetes["content-length"] = corps.length;
     res.writeHead(r.status, entetes);
-    res.end(Buffer.from(await r.arrayBuffer()));
+    res.end(corps);
   });
 
   /** Publie ce qui attend, et prend la file (tout : redessine aussi tout ce qui est en ligne). */
@@ -594,6 +597,8 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
     serveur, route, passage, etat, enAttente, enLigne, nouvellesVff, tendancesBougees, preparerKalyo, surDisque, guide: guideTv,
     demarrer() {
       serveur.listen(PORT, "127.0.0.1", () => console.log(`affiches sur ${BASE}`));
+      // Redémarrage (mise à jour) : les affiches en route finissent de partir, au plus 3 s, au lieu d'être coupées au milieu.
+      process.once("SIGTERM", () => { serveur.close(() => process.exit(0)); setTimeout(() => process.exit(0), 3000).unref(); });
       guideTv.demarrer();
       minuteries.push(setInterval(() => notesDisque.sauver(), 5 * 60000));
       minuteries.push(setInterval(() => vues.sauver(), 5 * 60000));
