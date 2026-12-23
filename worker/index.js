@@ -1613,7 +1613,7 @@ const RELECTURE_MIN_MS = 2 * 3600000, JOURS_PROCHES = 7, POIDS_PROCHE = 3;
  * films : [{ cle, jour }] (jour : la date affichée du film, AAAA-MM-JJ ou rien) ; lus : Map clé → { t }.
  */
 export function choixTournee(films, lus, max, now = Date.now()) {
-  const proche = addDays(parisToday(), JOURS_PROCHES);
+  const proche = addDays(JOUR_PARIS.format(new Date(now)), JOURS_PROCHES);
   return films
     .map((f, i) => {
       const t = (lus.get(f.cle) || {}).t;
