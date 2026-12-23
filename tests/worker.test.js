@@ -222,7 +222,7 @@ test("plus_tard_sans_github", async () => {
 
 // ---------- sécurité de l'espace hébergeur ----------
 import { hostCookie } from "../worker/hote.js";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 const loginFrom = (ip, motDePasse) => hostAt("/hote/connexion", { method: "POST", headers: { "Content-Type": "application/json", "cf-connecting-ip": ip }, body: JSON.stringify({ motDePasse }) });
 
 test("jeton_et_cookie_avec_secret_serveur", async () => {
@@ -274,7 +274,8 @@ test("etat_a_jour", async () => {
 });
 
 test("wikipedia_sans_adresse_perso", () => {
-  assert.doesNotMatch(readFileSync("worker/index.js", "utf8"), /User-Agent": "CatalogueFR[^"]*xnzxflix/);
+  const fichiers = ["worker/index.js", ...readdirSync("worker/addon").map((f) => `worker/addon/${f}`)];
+  for (const f of fichiers) assert.doesNotMatch(readFileSync(f, "utf8"), /User-Agent": "CatalogueFR[^"]*xnzxflix/, f);
 });
 
 test("route_copie", async () => {

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, readFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, delimiter } from "node:path";
+import { join, posix, delimiter } from "node:path";
 
 // Lance docker/entrypoint.sh avec un faux « wrangler » qui affiche ses arguments (un par ligne), dans un
 // dossier d'application et un volume temporaires : renvoie les arguments, le .dev.vars écrit et le volume.
@@ -103,7 +103,9 @@ test("imports_hors_worker_copies_dans_l_image", () => {
   const dockerfile = readFileSync("Dockerfile", "utf8"), workflow = readFileSync(".github/workflows/docker.yml", "utf8");
   const copied = dockerfile.match(/^COPY .*$/gm).flatMap((l) => l.split(/\s+/).slice(1, -1));
   const imports = readdirSync("worker", { recursive: true }).filter((f) => f.endsWith(".js"))
-    .flatMap((f) => [...readFileSync(join("worker", f), "utf8").matchAll(/^import .* from "\.\.\/([^"]+)";$/gm)].map((m) => m[1]));
+    .flatMap((f) => [...readFileSync(join("worker", f), "utf8").matchAll(/^import .* from "(\.\.\/[^"]+)";$/gm)]
+      .map((m) => posix.join("worker", f.replaceAll("\\", "/"), "..", m[1])))
+    .filter((f) => !f.startsWith("worker/"));   // worker/addon/… importe aussi ../search.js, déjà copié avec worker
   assert.ok(imports.includes("data/sagas.json"));
   for (const file of imports) {
     assert.ok(copied.includes(file), `${file} absent du Dockerfile`);
