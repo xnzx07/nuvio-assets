@@ -72,7 +72,7 @@ import { routeCpu } from "./cpu.js";
 import { routeReserve, nettoyerReserve } from "./reserve.js";
 import { looksDescriptive, aiTitles, aiMiss, resolveTitles, aiRecap, aiProfile, aiProfiles, aiRenewal, aiEnv, AI_WAIT_MS } from "./ai.js";
 
-const VERSION = "5.72.3";
+const VERSION = "5.72.4";
 // Format des réponses gardées dans le cache Cloudflare (pages de rangées, fiches) : à augmenter seulement quand
 // ce qu'elles contiennent change (champ ajouté, règle d'affichage…). Avec VERSION dans les clés, chaque mise à jour
 // vidait tous les caches d'un coup : pic d'appels TMDB et Gemini. Les réponses de Gemini ont leurs propres clés (ai.js).
@@ -1878,7 +1878,12 @@ function noteDeSortie(releases, langue, today, etat = {}, vod = null) {
     const doute = etat.vffLe ? `VFQ possible · VFF ${etat.vffVers ? "vers le" : "le"} ${shortDate(etat.vffLe)}` : "VFQ possible";
     // Pas encore sorti chez soi, à une date annoncée : elle reste écrite (Clayface, le 8 décembre).
     const chezSoi = dispoChezSoi(releases || [], langue, vod);
-    return chezSoi.date && !chezSoi.vers && chezSoi.date >= today ? `${doute} · Dispo le ${shortDate(chezSoi.date)}` : doute;
+    const annonce = chezSoi.date && !chezSoi.vers ? chezSoi.date : "";
+    if (annonce >= today) return `${doute} · Dispo le ${shortDate(annonce)}`;
+    // Sorti : le jour reste écrit 60 jours, sinon l'Agenda d'AppTV perdait le film le lendemain de sa sortie (Club Kid,
+    // I Play Rocky et Paper Tiger, le 23 décembre 2026). La VF vue arriver plus tard (vfDepuis) : ce jour-là.
+    const depuis = etat.vfDepuis && etat.vfDepuis <= today && etat.vfDepuis > annonce ? etat.vfDepuis : annonce;
+    return depuis && depuis >= addDays(today, -60) ? `${doute} · Dispo depuis le ${shortDate(depuis)}` : doute;
   }
   if (etat.vff && langue !== "fr" && filmRecent(releases, today)) {
     const avantLaFrance = !!vffApresVo(releases || [], today);

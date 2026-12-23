@@ -27,7 +27,11 @@ const sorties = (us4) => [
   { iso_3166_1: "FR", release_dates: [{ type: 3, release_date: jour(-40) }] },
 ];
 
-test("VFQ possible avant la sortie chez soi : la ligne garde le jour de sortie", () => {
+test("VFQ possible : la ligne garde le jour de sortie, avant comme après", () => {
   assert.equal(releaseNote(sorties(jour(4)), "en", jour(0), { vfq: true, vffLe: "2027-02-21" }), "VFQ possible · VFF le 21 févr. · Dispo le 8 déc.");
-  assert.equal(releaseNote(sorties(jour(-4)), "en", jour(0), { vfq: true, vffLe: "2027-02-21" }), "VFQ possible · VFF le 21 févr.");
+  assert.equal(releaseNote(sorties(jour(-4)), "en", jour(0), { vfq: true, vffLe: "2027-02-21" }), "VFQ possible · VFF le 21 févr. · Dispo depuis le 30 nov.");
+  assert.equal(releaseNote(sorties(jour(-1)), "en", jour(0), { vfq: true }), "VFQ possible · Dispo depuis le 3 déc.");
+  // la VF vue arriver après la sortie en VO : ce jour-là ; sorti depuis plus de 60 jours : plus de date
+  assert.equal(releaseNote(sorties(jour(-9)), "en", jour(0), { vfq: true, vfDepuis: jour(-2) }), "VFQ possible · Dispo depuis le 2 déc.");
+  assert.equal(releaseNote(sorties(jour(-61)), "en", jour(0), { vfq: true }), "VFQ possible");
 });
