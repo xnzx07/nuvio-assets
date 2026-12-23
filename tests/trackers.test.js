@@ -2,8 +2,8 @@
 // VFF depuis le 17 août 2026, était affiché « depuis le 4 déc. » (le jour où on l'avait vue).
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { premiereVff, vffFranche } from "../worker/trackers.js";
-import worker, { tourneeTrackers, oublierAvis, demanderTrackers } from "../worker/index.js";
+import { premiereVff, vffFranche, vfDesTrackers } from "../worker/trackers.js";
+import worker, { tourneeTrackers, oublierAvis, demanderTrackers, demanderSansVf } from "../worker/index.js";
 import { fakeD1 } from "./support/d1.mjs";
 
 const H = 3600000;
@@ -190,4 +190,35 @@ test("film demandé par sa fiche, hors des rangées (La Nirvana, sans VF chez To
   // une demande de plus de 60 jours : plus relue
   env.LIENS.demandes.get("movie/tt900").t = Date.now() - 61 * 86400000;
   assert.equal((await tournee(Date.now() + 48 * H)).vus, 0);
+});
+
+// « SANS VF » d'après les trackers français : tous en marche, et rien qui dise une VF.
+test("vfDesTrackers : vf, non, ou doute", async () => {
+  const avis = (...trackers) => {
+    globalThis.fetch = async () => Response.json({ trackers });
+    return vfDesTrackers({ TRACKERS_URL: "https://trackers.test" }, "s=1", { id: 900, title: "Film", release_date: "2024-01-01" });
+  };
+  const t = (...noms) => ({ ok: true, results: noms.map((n) => fichier(n, -9)) }), panne = { ok: false, results: [] };
+  assert.equal(await avis(t(), t()), "non");                                        // Take My Hand
+  assert.equal(await avis(t("Film.2017.1080p.VOSTFR.AAC"), t()), "non");            // Bad Genius
+  assert.equal(await avis(t("Film.2004.VOSTFR.1080p"), t("Film.2004.MULTI.VFF.576p")), "vf");   // Locataires
+  assert.equal(await avis(t("Film.2004.FRENCH.DVDRip"), panne), "vf");
+  assert.equal(await avis(t("Film.2004.MULTi.1080p"), t()), "doute");
+  assert.equal(await avis(t("Film.2004.VOSTFR.1080p"), panne), null);
+  assert.equal(await avis(t()), null);
+  assert.equal(await avis(), null);
+  // le fichier d'un autre film ne dit rien
+  assert.equal(await avis({ ok: true, results: [fichier("Autre.2004.FRENCH.1080p", -9, "1")] }, t()), "non");
+});
+
+test("demanderSansVf : une ligne par film, une écriture par semaine", async () => {
+  oublierAvis();
+  const env = { LIENS: fakeD1() }, now = Date.now();
+  await demanderSansVf(env, "tt1", 11, now);
+  await demanderSansVf(env, "tt1", 11, now + H);
+  await demanderSansVf(env, "pas-un-id", 12, now);
+  await demanderSansVf(env, "tt2", undefined, now);
+  assert.deepEqual([...env.LIENS.sansvf.values()], [{ imdb: "tt1", tmdb: 11, t: now }]);
+  await demanderSansVf(env, "tt1", 11, now + 8 * 24 * H);
+  assert.equal(env.LIENS.sansvf.get("tt1").t, now + 8 * 24 * H);
 });

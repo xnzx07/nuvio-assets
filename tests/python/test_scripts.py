@@ -115,13 +115,13 @@ class SansVf(unittest.TestCase):
     def test_plafond_atteint_rien_de_note(self):
         suivi = {}
         with mock.patch.object(sansvf, "avis_addon", return_value={"plafond": True}):
-            self.assertFalse(sansvf.examiner(suivi, "tt1", 1, {}, "2026-11-01"))
+            self.assertFalse(sansvf.examiner_serie(suivi, "tt1", 1, {}, "2026-11-01"))
         self.assertEqual(suivi, {})
 
     def test_reponse_inconnue_vaut_doute(self):
         suivi = {}
         with mock.patch.object(sansvf, "avis_addon", return_value={"etat": "autre"}):
-            sansvf.examiner(suivi, "tt1", 1, {}, "2026-11-01")
+            sansvf.examiner_serie(suivi, "tt1", 1, {}, "2026-11-01")
         self.assertEqual(suivi["tt1"]["e"], "doute")
 
 

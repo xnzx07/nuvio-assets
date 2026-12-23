@@ -14,7 +14,8 @@ ancienne (Les Sept Samouraïs), et aucune d'elles ne connaît tout.
    Blu-ray), avec ses pistes son (UNIMARC 101 $a ; $j : les sous-titres). Une édition au même titre, d'un des
    réalisateurs, parue l'année du film ou après, avec une piste « fre » : la VF existe. « mul » (plusieurs langues sans
    détail) ne compte pas. Les notices des séries n'ont souvent pas de réalisateur : elles ne passent pas.
-Scrapling absent ou site muet : pas de preuve, jamais d'erreur (le titre suit le chemin habituel).
+Scrapling absent ou site muet : pas de preuve, jamais d'erreur (le titre suit le chemin habituel), mais la panne est notée
+dans PANNES : « aucune preuve » n'y vaut rien (build_sans_vf.py attend alors le lendemain).
 """
 import html
 import json
@@ -22,6 +23,7 @@ import re
 import sys
 import time
 import unicodedata
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -30,6 +32,26 @@ BNF = "https://catalogue.bnf.fr/api/SRU"
 AGENT = {"User-Agent": "catalogue-fr-nuit"}
 PAUSE_S = 1.0
 _index: dict | None = None
+PANNES: list[str] = []       # les lectures ratées de ce passage
+ATTENTES_429 = (0,)          # avant chaque essai ; build_sans_vf.py, qui a le temps, en met plus
+
+
+def panne(texte: str) -> None:
+    PANNES.append(texte)
+    print(texte, file=sys.stderr)
+
+
+def _lire(url: str) -> bytes:
+    """Une page de Wikimedia ou de la BnF, réessayée si elle répond 429 ou une erreur du serveur."""
+    for n, attente in enumerate(ATTENTES_429):
+        time.sleep(PAUSE_S + attente)
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=AGENT), timeout=30) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:
+            if n == len(ATTENTES_429) - 1 or (e.code != 429 and e.code < 500):
+                raise
+    raise ValueError("aucun essai")
 
 
 def norm(s: str) -> str:
@@ -58,12 +80,14 @@ def index_rsdoublage() -> dict:
         for genre in ("films", "telefilms", "series"):
             for lettre in ["nb"] + [chr(c) for c in range(97, 123)]:
                 p = _page(f"{RSD}/{genre}-{lettre}.html")
+                if not p:
+                    panne(f"RS Doublage : page {genre}-{lettre} illisible")
                 for a in (p.css("p.liste a") if p else []):
                     href = a.attrib.get("href", "")
                     if re.match(r"(?:(?:tele)?film|serie)-\d+", href):
                         _index.setdefault(norm(a.css("span::text").get() or ""), []).append(href)
     except Exception as e:  # noqa: BLE001 — Scrapling absent, site muet : pas de preuve
-        print(f"RS Doublage illisible ({e})", file=sys.stderr)
+        panne(f"RS Doublage illisible ({e})")
         _index = {}
     return _index
 
@@ -96,8 +120,9 @@ def preuve_rsdoublage(titres: list[str], annee: int, realisateurs: set[str], ser
             try:
                 p = _page(f"{RSD}/{href}")
             except Exception:  # noqa: BLE001
-                continue
+                p = None
             if not p:
+                panne(f"RS Doublage : fiche {href} illisible")
                 continue
             f = lire_fiche(p.get_all_text(separator="\n", strip=True))
             if f["annee"] and abs(f["annee"] - annee) <= 1 and mots(f["real"]) & realisateurs and f["voix"]:
@@ -121,19 +146,17 @@ def preuve_wikipedia(wikidata_id: str) -> bool:
     if not wikidata_id:
         return False
     try:
-        time.sleep(PAUSE_S)   # Wikimedia répond 429 aux demandes trop rapprochées
         q = urllib.parse.urlencode({"action": "wbgetentities", "ids": wikidata_id, "props": "sitelinks",
                                     "sitefilter": "frwiki", "format": "json"})
-        with urllib.request.urlopen(urllib.request.Request(f"https://www.wikidata.org/w/api.php?{q}", headers=AGENT), timeout=30) as r:
-            lien = (((json.load(r).get("entities") or {}).get(wikidata_id) or {}).get("sitelinks") or {}).get("frwiki")
+        d = json.loads(_lire(f"https://www.wikidata.org/w/api.php?{q}"))
+        lien = (((d.get("entities") or {}).get(wikidata_id) or {}).get("sitelinks") or {}).get("frwiki")
         if not lien:
             return False
         q = urllib.parse.urlencode({"action": "parse", "page": lien["title"], "prop": "wikitext", "format": "json",
                                     "formatversion": 2, "redirects": 1})
-        with urllib.request.urlopen(urllib.request.Request(f"https://fr.wikipedia.org/w/api.php?{q}", headers=AGENT), timeout=30) as r:
-            return a_une_vf(json.load(r).get("parse", {}).get("wikitext", ""))
+        return a_une_vf(json.loads(_lire(f"https://fr.wikipedia.org/w/api.php?{q}")).get("parse", {}).get("wikitext", ""))
     except Exception as e:  # noqa: BLE001 — Wikipédia muet : pas de preuve
-        print(f"Wikipédia illisible pour {wikidata_id} ({e})", file=sys.stderr)
+        panne(f"Wikipédia illisible pour {wikidata_id} ({e})")
         return False
 
 
@@ -172,11 +195,9 @@ def preuve_bnf(titres: list[str], annee: int, realisateurs: set[str]) -> bool:
                                     "maximumRecords": 50,
                                     "query": f'bib.title all "{titre.replace(chr(34), " ")}" and bib.doctype any "h"'})
         try:
-            time.sleep(PAUSE_S)
-            with urllib.request.urlopen(urllib.request.Request(f"{BNF}?{q}", headers=AGENT), timeout=30) as r:
-                xml = r.read().decode("utf-8", "replace")
+            xml = _lire(f"{BNF}?{q}").decode("utf-8", "replace")
         except Exception as e:  # noqa: BLE001 — BnF muette : pas de preuve
-            print(f"BnF illisible pour {titre} ({e})", file=sys.stderr)
+            panne(f"BnF illisible pour {titre} ({e})")
             return False
         if any(edition_bnf_vf(n, titre, annee, realisateurs) for n in xml.split("<srw:record>")[1:]):
             return True

@@ -49,7 +49,7 @@ import { hallPage } from "./hall.js";
 import { routeCinemeta } from "./cinemeta.js";
 import { animesDe } from "./anilist.js";
 import { douteStudio } from "./studios-vff.js";
-import { trackersRegles, connexion, fichiersDuFilm, premiereVff, vffFranche } from "./trackers.js";
+import { trackersRegles, connexion, fichiersDuFilm, premiereVff, vffFranche, vfDesTrackers } from "./trackers.js";
 import { wikidataDe } from "./wikidata.js";
 import { videosCinemeta, videosReduites, oublierCinemeta, decoupageCinemeta, decoupageParDates, comptesDifferents, ficheRecomptee } from "./episodes.js";
 import { routeJeu } from "./jeu.js";
@@ -72,7 +72,7 @@ import { routeCpu } from "./cpu.js";
 import { routeReserve, nettoyerReserve } from "./reserve.js";
 import { looksDescriptive, aiTitles, aiMiss, resolveTitles, aiRecap, aiProfile, aiProfiles, aiRenewal, aiEnv, AI_WAIT_MS } from "./ai.js";
 
-const VERSION = "5.72.4";
+const VERSION = "5.72.5";
 // Format des réponses gardées dans le cache Cloudflare (pages de rangées, fiches) : à augmenter seulement quand
 // ce qu'elles contiennent change (champ ajouté, règle d'affichage…). Avec VERSION dans les clés, chaque mise à jour
 // vidait tous les caches d'un coup : pic d'appels TMDB et Gemini. Les réponses de Gemini ont leurs propres clés (ai.js).
@@ -1386,18 +1386,68 @@ async function avisDuJour(env, cles, origine = "affiches", opts = {}) {
  * Torrentio, MULTi.VFF chez les deux autres). « doute » sinon : une réponse qui ne dit pas ça clairement ne marque rien
  * (Locataires : « 2 sources trouvées, aucune prête chez AllDebrid » ; « Aucune source trouvée » : le site cherché était
  * peut-être en panne). { plafond: true } : son plafond du jour atteint (voir PLAFONDS), à part de celui des rangées.
+ * Films, quand les trackers français sont réglés : Torrentio puis eux (vfDesTrackers), sans débrideur ni plafond. Entre
+ * le 8 novembre et le 23 décembre 2026, Lumio et StreamFusion n'avaient plus dit un seul « non » net : la liste restait à
+ * 8 films. Il faut SANSVF_SOURCES sources : un film qui ne circule pas ne prouve rien. « panne » : une source n'a pas
+ * répondu, le film est à relire. lent : les trackers ont été lus, le script attend avant le suivant (sinon ils se ferment).
  */
+const SANSVF_SOURCES = 5;
 async function avisSansVf(env, imdb, serie = false) {
   // Série : son premier épisode (S1 É1), comme les affiches jugent une série.
   const cle = serie ? `series/${imdb}:1:1` : `movie/${imdb}`;
   const torrentio = (await lireVf(env, [cle])).get(cle);
+  const parTrackers = !serie && trackersRegles(env);
+  if (!torrentio && parTrackers) return { etat: "panne" };
   if (!torrentio || !(torrentio.sources > 0)) return { etat: "doute" };
   if (torrentio.vf) return { etat: "vf" };
+  if (parTrackers) return torrentio.sources < SANSVF_SOURCES ? { etat: "doute" } : { etat: (await avisTrackers(env, imdb)) || "panne", lent: true };
   if (!env.LIENS || !(await reserver(env, "sansvf", 1, "sansvf"))) return { plafond: true };
   const lumio = await refusLumio(env, cle);
   if (lumio !== "non") return { etat: lumio || "doute" };
   const sf = await refusStreamFusion(env, cle);
   return { etat: sf || "doute" };
+}
+
+/** « vf », « non », « doute » ou null (en panne) d'après les trackers. Une session sert 20 minutes. */
+const SESSION_TRACKERS_MS = 20 * 60000;
+let sessionTrackers = null;   // { cookie, until }
+async function avisTrackers(env, imdb) {
+  const d = await tmdb(env, `/find/${imdb}`, { external_source: "imdb_id" }).catch(() => null);
+  const film = d && (d.movie_results || [])[0];
+  if (!film) return null;
+  if (!sessionTrackers || Date.now() > sessionTrackers.until) {
+    const { cookie } = await connexion(env);
+    if (!cookie) return null;
+    sessionTrackers = { cookie, until: Date.now() + SESSION_TRACKERS_MS };
+  }
+  const avis = await vfDesTrackers(env, sessionTrackers.cookie, film);
+  if (!avis) sessionTrackers = null;   // session peut-être fermée : une neuve au prochain film
+  return avis;
+}
+
+/**
+ * Les vieux films que quelqu'un a ouverts et qui n'ont aucune plateforme en France : examinés en premier la nuit
+ * (scripts/build_sans_vf.py), qui ne lisait que les plus connus (Take My Hand, 2024, n'y serait jamais passé). Table
+ * sansvf_demandes ; chaque film est écrit une fois, renoté au plus une fois par semaine et par instance.
+ */
+let sansVfPret = null;
+const preparerSansVf = (env) => (sansVfPret = sansVfPret || env.LIENS.prepare(
+  "CREATE TABLE IF NOT EXISTS sansvf_demandes (imdb TEXT PRIMARY KEY, tmdb INTEGER NOT NULL, t INTEGER NOT NULL)").run()
+  .catch((e) => { sansVfPret = null; throw e; }));
+const sansVfNotes = new Map();
+export async function demanderSansVf(env, imdb, tmdbId, now = Date.now()) {
+  if (!env.LIENS || !/^tt\d{1,10}$/.test(imdb || "") || !(Number(tmdbId) > 0) || now - (sansVfNotes.get(imdb) || 0) < TRACKERS_RENOTE_MS) return;
+  if (sansVfNotes.size > 20000) sansVfNotes.clear();
+  sansVfNotes.set(imdb, now);
+  await preparerSansVf(env);
+  await env.LIENS.prepare("INSERT INTO sansvf_demandes (imdb, tmdb, t) VALUES (?1, ?2, ?3) ON CONFLICT(imdb) DO UPDATE SET t = ?3").bind(imdb, Number(tmdbId), now).run();
+}
+/** Les films demandés depuis 60 jours, les derniers ouverts d'abord : [{ imdb, tmdb }]. */
+async function sansVfDemandes(env, now = Date.now()) {
+  if (!env.LIENS) return [];
+  await preparerSansVf(env);
+  const { results } = await env.LIENS.prepare("SELECT imdb, tmdb FROM sansvf_demandes WHERE t >= ?1 ORDER BY t DESC LIMIT 2000").bind(now - TRACKERS_DEMANDE_JOURS * 86400000).all();
+  return results || [];
 }
 
 /** Les flux d'un addon de sources pour cette clé, ou null (panne, pas de lien). */
@@ -1815,7 +1865,7 @@ export async function tourneeTrackers(env, lire, { now = Date.now(), pause = TRA
 }
 
 /** Pour les tests : oublie les plafonds atteints et la table des avis déjà préparée. */
-export const oublierAvis = () => { plafondsAtteints.clear(); avisPret = null; budgetPret = null; joursPrets = null; nouvellesPret = null; trackersPrets = null; demandes.clear(); };
+export const oublierAvis = () => { plafondsAtteints.clear(); avisPret = null; budgetPret = null; joursPrets = null; nouvellesPret = null; trackersPrets = null; demandes.clear(); sansVfPret = null; sansVfNotes.clear(); sessionTrackers = null; };
 
 async function lireVf(env, cles) {
   try {
@@ -3468,6 +3518,11 @@ async function meta(env, kind, id, cfg, today, ctx, opts = {}) {
     const demande = demanderTrackers(env, [[imdb, date]]).catch((e) => console.warn(`demande trackers : ${e && e.message}`));
     if (ctx && ctx.waitUntil) ctx.waitUntil(demande);
   }
+  // Un vieux film sans aucune plateforme en France : examiné la nuit prochaine pour la liste « SANS VF » (demanderSansVf)
+  if (movie && imdb && !recent && date && date < addDays(today, -365) && d.original_language !== "fr" && note !== "Sans VF" && !plateformeFrance(wp)) {
+    const demande = demanderSansVf(env, imdb, tmdbId).catch((e) => console.warn(`demande sans VF : ${e && e.message}`));
+    if (ctx && ctx.waitUntil) ctx.waitUntil(demande);
+  }
   // La même date que l'affiche et les rangées : la sortie numérique américaine (dispoChezSoi), ou son estimation.
   const dispo = movie ? dispoChezSoi(releases, d.original_language, vod).date : "";
   const shownDate = dispo && dispo > today ? dispo : date;
@@ -4492,6 +4547,11 @@ const app = {
     }
     // L'avis pour la liste des films sans VF (scripts/build_sans_vf.py). Clé tirée de la clé TMDB de l'instance, comme les
     // appels internes : la machine GitHub l'a déjà, et un appel venu d'ailleurs ne peut pas dépenser le compte AllDebrid.
+    if (path === "/sans-vf/demandes" && request.method === "POST") {
+      const entete = { ...HEADERS, "Cache-Control": "no-store" };
+      if (!same(request.headers.get("x-tri") || "", await triCle(env))) return new Response(JSON.stringify({ error: "refusé" }), { status: 403, headers: entete });
+      return new Response(JSON.stringify({ films: await sansVfDemandes(env) }), { headers: entete });
+    }
     if (path === "/sans-vf/avis" && request.method === "POST") {
       const entete = { ...HEADERS, "Cache-Control": "no-store" };
       if (!same(request.headers.get("x-tri") || "", await triCle(env))) {

@@ -2,23 +2,32 @@
 
 Bad Genius (2017, thaïlandais) n'a pas de VF et n'en aura sans doute jamais, mais passait pour disponible : les sources
 ne sont lues que pour les films récents. Une seule règle, car un film marqué à tort coûte plus cher qu'un film oublié :
-un film n'entre dans la liste que si tout le dit, deux fois :
+un film n'entre dans la liste que si tout le dit, deux fois. Règle des films, d'après l'essai sur 200 films de 1920 à
+2023 (2026-12-23 : 71 avec une trace de VF, 129 sans, dont beaucoup sortis en France à leur époque) :
 
-1. Candidats : films de plus d'un an, ni français ni anglais, assez connus (VOTES_MIN), les plus populaires d'abord.
-2. Aucune plateforme en France, même en location ou à l'achat (TMDB) : sinon le film a peut-être une VF, on ne l'examine
-   pas (revu dans REVOIR_DOUTE jours).
-3. Une preuve de VF de France sans débrideur (scripts/preuve_vff.py : RS Doublage, Wikipédia, BnF) : « vf » tout de suite.
-   Sinon, l'avis de l'addon (/sans-vf/avis, worker/index.js) : Torrentio, Lumio et StreamFusion ont vu des sources et les ont
-   toutes écartées. « vf » : gardé tel quel pour toujours. « doute » : revu dans REVOIR_DOUTE jours. Ces demandes passent
-   par le compte AllDebrid de la personne : plafond à part, 15 films par nuit (SANSVF_PLAFOND).
-4. « non » deux fois, à CONFIRMER_JOURS jours d'écart au moins (un site français en panne le jour de la première lecture
-   ne suffit pas) : le film entre dans la liste. Revu tous les REVOIR_NON jours : le moindre doute, une plateforme ou
-   une VF l'en retire.
+1. Films de plus d'un an, de toutes les décennies : ceux qu'on a ouverts dans l'addon d'abord (/sans-vf/demandes), puis,
+   à tour de rôle, le plus populaire de chaque décennie (la moitié des places va aux films depuis 2010).
+2. La fiche TMDB seule écarte pour toujours (ecarter) : muet, concert, documentaire, court ; coproduction française ou
+   parlée en français ; plateforme, sortie ou titre français connus. « L'Enfant du divorce » (1956) a pu être doublé à
+   l'époque sans qu'aucune source d'aujourd'hui ne le sache.
+3. L'avis de l'addon (/sans-vf/avis, worker/index.js) : au moins 5 sources chez Torrentio, aucune en VF, et les trackers
+   français, tous en marche, n'ont rien en VF. Eux seuls ne prouvent rien : ils ne gardent presque aucun vieux film.
+4. Aucune preuve de doublage (scripts/preuve_vff.py : RS Doublage, Wikipédia, BnF), toutes en état de répondre.
+5. « non » deux fois, à CONFIRMER_JOURS jours d'écart au moins : le film entre dans la liste. Relu tous les 30 jours
+   jusqu'à ses 3 ans, puis tous les 180 : une VF ou un doute l'en retire.
+Une source en panne ne note rien : le film repassera la nuit suivante.
 
-data/sans-vf.json : { "maj", "films": [tt…] }. data/sans-vf-suivi.json : { tt…: { "id", "e", "j", "n" } } : où en est
-chaque film (e : etat, j : dernier examen, n : « non » d'affilée). Exécuté chaque nuit par GitHub Actions (secret
-TMDB_API_KEY, dont l'addon tire aussi la clé de /sans-vf/avis). Une panne ne change rien aux films déjà lus : le suivi est
-écrit avec ce qui a été lu.
+Corrections à la main (page « Titres sans VF » de l'admin de l'appli) : le secret facultatif SANSVF_CORRECTIONS_URL donne
+{ "ids": [tt…] }, des titres qui ont une VF ; ils sortent de la liste et n'y reviennent pas.
+
+Séries (règle d'avant, inchangée) : pas de plateforme en France, pas de preuve, puis Torrentio, Lumio et StreamFusion les
+écartent toutes. Ces demandes passent par le compte AllDebrid de la personne : plafond à part (SANSVF_PLAFOND).
+
+data/sans-vf.json : { "maj", "films": [tt…], "series": [tt…], "noms": { tt: « Titre (année) » } }.
+data/sans-vf-suivi.json : { tt…: { "id", "e", "j", "n" } }, une ligne par titre : où en est chacun (e : état, j : dernier
+examen, n : « non » d'affilée, s : série, a : année du film, t : son nom, p : la preuve). Exécuté chaque nuit par GitHub
+Actions (secret TMDB_API_KEY, dont l'addon tire aussi la clé de /sans-vf/avis). Une panne ne change rien aux titres déjà
+lus : le suivi est écrit avec ce qui a été lu.
 """
 import datetime as dt
 import hashlib
@@ -32,6 +41,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import preuve_vff as preuves  # noqa: E402
 from preuve_vff import preuve_vff  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -40,16 +50,28 @@ SUIVI = ROOT / "data" / "sans-vf-suivi.json"
 ADDON = "https://nuvio-assets.xnzxflix.workers.dev"
 AGENT = "catalogue-fr-nuit"
 TMDB = "https://api.themoviedb.org/3"
-# L'anglais aussi depuis le 2026-11-08 (Bad Genius, le remake de 2024) : un film anglais a presque toujours sa VF, que
-# Torrentio voit tout de suite, sans appel au débrideur ; seuls les vrais oubliés vont jusqu'à Lumio et StreamFusion.
-LANGUES = "en|ko|ja|zh|cn|th|hi|ta|te|ml|tr|es|pt|it|de|ru|fa|id|vi|tl|ar|sv|da|no|pl|nl"
-VOTES_MIN = 30
-PAGES_MAX = 15
-AVIS_MAX = 40            # appels à l'addon par nuit, Torrentio seul compris
-SERIES_MIN = 12          # dont, au moins, pour les nouvelles séries
+LANGUES = "en|ko|ja|zh|cn|th|hi|ta|te|ml|tr|es|pt|it|de|ru|fa|id|vi|tl|ar|sv|da|no|pl|nl"   # séries
+VOTES_MIN = 30           # séries
+PAGES_MAX = 15           # séries
+AVIS_MAX = 40            # séries examinées par nuit
+SERIES_MIN = 12          # dont, au moins, des nouvelles
+VOTES_FILMS = 10
+PAGES_FILMS = 100        # par décennie
+DECENNIES = range(1930, 2100, 10)   # avant : le muet
+RECENTES, PART_RECENTES = 2010, 4   # à chaque tour, 4 films de chaque décennie depuis 2010, un des autres : la moitié
+BUDGET_S = 25 * 60       # les films, par nuit
+FILMS_AVIS_MAX = 300     # avis demandés à l'addon par nuit : Torrentio est lu par le même relais que les affiches
+PAUSE_AVIS_S = 2
+PAUSE_TRACKERS_S = 6     # plus vite, un tracker sur quatre ne répond plus (essai du 2026-12-23)
+PANNES_MAX = 8           # d'affilée : la nuit s'arrête là
 CONFIRMER_JOURS = 2
 REVOIR_DOUTE = 30
 REVOIR_NON = 60
+REVOIR_JEUNE, REVOIR_VIEUX, JEUNE_ANS = 30, 180, 3
+MOTS_HORS = ("silent film", "silent movie", "concert", "live concert", "stand-up comedy")
+# Entrés avec l'ancienne règle (trois sources, deux fois) : une sortie ou un titre français ne suffit pas à les retirer
+# (Stalker, Bad Genius), une plateforme, une preuve ou une VF si.
+ANCIENS = {"tt0076749", "tt0079944", "tt1187043", "tt3303730", "tt34490115", "tt4844288", "tt6788942", "tt8378126"}
 
 
 def _json(req, essais=3):
@@ -86,24 +108,70 @@ def avis_addon(imdb, serie=False):
     return avis
 
 
-def a_revoir(suivi, jour):
-    """Les films déjà suivis dont le prochain examen est arrivé, les confirmations d'abord. Jamais un film en VF."""
+def demandes():
+    """Les vieux films ouverts dans l'addon : [{ "imdb", "tmdb" }], ou [] (addon en panne ou pas encore à jour)."""
+    req = urllib.request.Request(f"{ADDON}/sans-vf/demandes", data=b"{}", method="POST",
+                                 headers={"Content-Type": "application/json", "x-tri": cle_interne(), "User-Agent": AGENT})
+    try:
+        return _json(req, essais=1).get("films") or []
+    except (urllib.error.URLError, TimeoutError, ValueError) as e:
+        print(f"Demandes pas lues : {e}", file=sys.stderr)
+        return []
+
+
+def corrections():
+    """Les titres notés « La VF existe » à la main : un ensemble de tt…, ou None (pas réglé, ou pas lu)."""
+    url = os.environ.get("SANSVF_CORRECTIONS_URL", "").strip()
+    if not url:
+        return None
+    try:
+        ids = _json(urllib.request.Request(url, headers={"User-Agent": AGENT}), essais=2)["ids"]
+        return {t for t in ids if isinstance(t, str) and t.startswith("tt")}
+    except (urllib.error.URLError, TimeoutError, ValueError, KeyError, TypeError) as e:
+        print(f"Corrections pas lues : {type(e).__name__}", file=sys.stderr)   # sans l'adresse : journal public
+        return None
+
+
+def corriger(suivi, ids, jour):
+    """Applique les corrections ; un titre qu'on a retiré des corrections sera examiné de nouveau."""
+    if ids is None:
+        return
+    for t in [t for t, x in suivi.items() if x.get("p") == "main" and t not in ids]:
+        del suivi[t]
+    for t in ids:
+        if suivi.get(t, {}).get("p") != "main":
+            noter(suivi, t, suivi.get(t, {}).get("id", 0), "vf", jour, "main")
+
+
+def a_revoir(suivi, jour, serie=None):
+    """Les titres déjà suivis dont le prochain examen est arrivé, les confirmations d'abord. Jamais un titre en VF, ni un
+    film écarté par sa fiche. serie : les séries seulement (True), les films seulement (False)."""
     def ecart(x):
         return (dt.date.fromisoformat(jour) - dt.date.fromisoformat(x["j"])).days
 
-    confirmer = [t for t, x in suivi.items() if x["e"] == "non" and x["n"] == 1 and ecart(x) >= CONFIRMER_JOURS]
-    non = [t for t, x in suivi.items() if x["e"] == "non" and x["n"] >= 2 and ecart(x) >= REVOIR_NON]
-    doute = [t for t, x in suivi.items() if x["e"] in ("doute", "plateforme") and ecart(x) >= REVOIR_DOUTE]
+    def delai(x, defaut):
+        if not x.get("a"):
+            return defaut
+        return REVOIR_JEUNE if int(jour[:4]) - x["a"] < JEUNE_ANS else REVOIR_VIEUX
+
+    lus = [(t, x) for t, x in suivi.items() if serie is None or bool(x.get("s")) == serie]
+    confirmer = [t for t, x in lus if x["e"] == "non" and x["n"] == 1 and ecart(x) >= CONFIRMER_JOURS]
+    non = [t for t, x in lus if x["e"] == "non" and x["n"] >= 2 and ecart(x) >= delai(x, REVOIR_NON)]
+    # La plateforme d'un film dit qu'il est sorti en France : écarté pour toujours. Celle d'une série peut n'avoir que sa VO.
+    doute = [t for t, x in lus if (x["e"] == "doute" or (x["e"] == "plateforme" and x.get("s"))) and ecart(x) >= delai(x, REVOIR_DOUTE)]
     return confirmer + non + doute
 
 
-def noter(suivi, imdb, tmdb_id, etat, jour, preuve=None, serie=False):
+def noter(suivi, imdb, tmdb_id, etat, jour, preuve=None, serie=False, annee=None, nom=None):
     """L'état d'un titre après son examen. Un « non » ne compte que s'il suit un autre « non ». preuve : la source qui a
-    prouvé la VF sans débrideur (scripts/preuve_vff.py : rsdoublage, wikipedia, bnf). serie : une série (« s » dans le suivi)."""
+    prouvé la VF (preuve_vff.py : rsdoublage, wikipedia, bnf ; main : corrigé à la main). serie : une série (« s »).
+    annee, nom : gardés tant que le titre peut encore changer d'état."""
     avant = suivi.get(imdb, {})
     n = avant.get("n", 0) + 1 if etat == "non" and avant.get("e") == "non" else 1 if etat == "non" else 0
     suivi[imdb] = {"id": tmdb_id, "e": etat, "j": jour, "n": n, **({"p": preuve} if preuve else {}),
-                   **({"s": 1} if serie or avant.get("s") else {})}
+                   **({"s": 1} if serie or avant.get("s") else {}),
+                   **({"a": annee} if annee and etat in ("non", "doute") else {}),
+                   **({"t": nom} if nom and etat == "non" else {})}
 
 
 def films_de(suivi, series=False):
@@ -116,82 +184,217 @@ def plateforme_en_france(fiche):
     return any(fr.get(k) for k in ("flatrate", "free", "ads", "rent", "buy"))
 
 
-def nouveaux(suivi, jour, serie=False):
-    """Les titres pas encore suivis, du plus populaire au moins populaire (itérateur : lus au fur et à mesure)."""
-    limite = (dt.date.fromisoformat(jour) - dt.timedelta(days=365)).isoformat()
-    vus = {x["id"] for x in suivi.values() if bool(x.get("s")) == serie}
-    for page in range(1, PAGES_MAX + 1):
-        d = tmdb("/discover/tv" if serie else "/discover/movie", with_original_language=LANGUES, sort_by="popularity.desc",
-                 page=page, **{"vote_count.gte": VOTES_MIN,
-                               ("first_air_date.lte" if serie else "primary_release_date.lte"): limite})
+def _norm(x):
+    return preuves.norm(x) or (x or "").strip().lower()
+
+
+def ecarter(fiche, imdb=""):
+    """Ce que la fiche TMDB d'un film suffit à dire : « hors » (muet, concert…), « plateforme », « france » (il est sorti
+    en France, une VF a pu exister), ou None : à examiner."""
+    if plateforme_en_france(fiche):
+        return "plateforme"
+    if imdb in ANCIENS:
+        return None
+    mots = {(k.get("name") or "").lower() for k in (fiche.get("keywords") or {}).get("keywords") or []}
+    duree = fiche.get("runtime") or 0
+    if (any(g.get("id") == 99 for g in fiche.get("genres") or []) or mots & set(MOTS_HORS) or 0 < duree < 40
+            or (fiche.get("release_date") or "0")[:4] < str(DECENNIES[0])):
+        return "hors"
+    if (fiche.get("original_language") == "fr" or any(c.get("iso_3166_1") == "FR" for c in fiche.get("production_countries") or [])
+            or any(c.get("iso_639_1") == "fr" for c in fiche.get("spoken_languages") or [])):
+        return "france"
+    if any(r.get("iso_3166_1") == "FR" and r.get("release_dates") for r in (fiche.get("release_dates") or {}).get("results") or []):
+        return "france"
+    traductions = (fiche.get("translations") or {}).get("translations") or []
+    connus = {_norm(fiche.get("original_title"))} | {_norm((t.get("data") or {}).get("title")) for t in traductions if t.get("iso_639_1") == "en"}
+    francais = [(t.get("data") or {}).get("title") for t in traductions if t.get("iso_639_1") == "fr"]
+    autres = (fiche.get("alternative_titles") or {}).get("titles") or []
+    francais += [t.get("title") for t in autres if t.get("iso_3166_1") == "FR"]
+    connus |= {_norm(t.get("title")) for t in autres if t.get("iso_3166_1") in ("US", "GB")}
+    return "france" if any(t and _norm(t) not in connus for t in francais) else None
+
+
+def _decouvrir(chemin, vus, pages, garder=lambda it: True, **params):
+    for page in range(1, pages + 1):
+        d = tmdb(chemin, sort_by="popularity.desc", page=page, **params)
         for it in d.get("results", []):
-            if it["id"] not in vus:
+            if it["id"] not in vus and garder(it):
                 yield it["id"]
         if page >= d.get("total_pages", 0):
             return
 
 
-def examiner(suivi, imdb, tmdb_id, fiche, jour, serie=False):
-    """Un titre examiné. False : le plafond de la nuit est atteint, rien n'a été noté."""
+def nouveaux(suivi, jour):
+    """Les séries pas encore suivies, de la plus populaire à la moins populaire (itérateur : lues au fur et à mesure)."""
+    vus = {x["id"] for x in suivi.values() if x.get("s")}
+    return _decouvrir("/discover/tv", vus, PAGES_MAX, with_original_language=LANGUES,
+                      **{"vote_count.gte": VOTES_MIN, "first_air_date.lte": _il_y_a_un_an(jour)})
+
+
+def _il_y_a_un_an(jour):
+    return (dt.date.fromisoformat(jour) - dt.timedelta(days=365)).isoformat()
+
+
+def nouveaux_films(suivi, jour):
+    """Les films pas encore suivis, chaque décennie à tour de rôle (PART_RECENTES) ; la première change chaque nuit."""
+    limite = _il_y_a_un_an(jour)
+    vus = {x["id"] for x in suivi.values() if not x.get("s")}
+    files = [(PART_RECENTES if d >= RECENTES else 1, _decouvrir("/discover/movie", vus, PAGES_FILMS, lambda it: it.get("original_language") != "fr", without_genres=99,
+                        **{"vote_count.gte": VOTES_FILMS, "with_runtime.gte": 40, "primary_release_date.gte": f"{d}-01-01",
+                           "primary_release_date.lte": min(limite, f"{d + 9}-12-31")}))
+             for d in DECENNIES if f"{d}-01-01" <= limite]
+    debut = dt.date.fromisoformat(jour).toordinal() % len(files)
+    files = files[debut:] + files[:debut]
+    while files:
+        for file in list(files):
+            for _ in range(file[0]):
+                film = next(file[1], None)
+                if film is None:
+                    files.remove(file)
+                    break
+                yield film
+
+
+def examiner_serie(suivi, imdb, tmdb_id, fiche, jour):
+    """Une série examinée. False : le plafond de la nuit est atteint, rien n'a été noté."""
     if plateforme_en_france(fiche):
-        noter(suivi, imdb, tmdb_id, "plateforme", jour, serie=serie)
+        noter(suivi, imdb, tmdb_id, "plateforme", jour, serie=True)
         return True
     # Une VF de France prouvée ailleurs (RS Doublage, Wikipédia) : « vf » pour toujours, sans appel au débrideur.
-    preuve = preuve_vff(fiche, serie)
+    preuve = preuve_vff(fiche, True)
     if preuve:
-        noter(suivi, imdb, tmdb_id, "vf", jour, preuve, serie=serie)
+        noter(suivi, imdb, tmdb_id, "vf", jour, preuve, serie=True)
         return True
-    avis = avis_addon(imdb, serie)
+    avis = avis_addon(imdb, True)
     if avis.get("plafond"):
         return False
-    noter(suivi, imdb, tmdb_id, avis.get("etat") if avis.get("etat") in ("non", "vf") else "doute", jour, serie=serie)
+    noter(suivi, imdb, tmdb_id, avis.get("etat") if avis.get("etat") in ("non", "vf") else "doute", jour, serie=True)
     return True
 
 
+def examiner_film(suivi, imdb, tmdb_id, fiche, jour):
+    """Un film examiné : « fiche » (écarté sans rien demander), « avis » (l'addon a répondu) ou « panne » (rien de noté)."""
+    ecarte = ecarter(fiche, imdb)
+    if ecarte:
+        noter(suivi, imdb, tmdb_id, ecarte, jour)
+        return "fiche"
+    annee = int((fiche.get("release_date") or "0")[:4] or 0)
+    titre = fiche.get("title") or fiche.get("original_title") or imdb
+    try:
+        avis = avis_addon(imdb)
+    except (urllib.error.URLError, TimeoutError, ValueError) as e:
+        print(f"Avis pas lu pour {imdb} : {e}", file=sys.stderr)
+        time.sleep(PAUSE_AVIS_S)
+        return "panne"
+    time.sleep(PAUSE_TRACKERS_S if avis.get("lent") else PAUSE_AVIS_S)
+    etat, preuve = avis.get("etat"), None
+    if etat not in ("vf", "non", "doute"):   # « panne », plafond : rien de sûr
+        return "panne"
+    if etat == "non":
+        ratees = len(preuves.PANNES)
+        preuve = preuve_vff(fiche)
+        if preuve:
+            etat = "vf"
+        elif len(preuves.PANNES) > ratees:
+            return "panne"
+    noter(suivi, imdb, tmdb_id, etat, jour, preuve, annee=annee, nom=f"{titre} ({annee})" if annee else titre)
+    return "avis"
+
+
 def fiche_de(tmdb_id, serie=False):
+    """La fiche TMDB, {} si le titre n'y est plus."""
     # En français : RS Doublage range les films par leur titre français (preuve_vff).
-    return tmdb(f"/{'tv' if serie else 'movie'}/{tmdb_id}", language="fr-FR",
-                append_to_response="external_ids,watch/providers,credits")
+    plus = "" if serie else ",release_dates,translations,alternative_titles,keywords"
+    try:
+        return tmdb(f"/{'tv' if serie else 'movie'}/{tmdb_id}", language="fr-FR",
+                    append_to_response="external_ids,watch/providers,credits" + plus)
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            raise
+        return {}
 
 
-def passer(suivi, jour):
+def passer_series(suivi, jour):
     appels = 0
-    # Les titres déjà suivis d'abord : confirmer une lecture, ou retirer de la liste un titre qui a changé.
-    for imdb in a_revoir(suivi, jour):
+    for imdb in a_revoir(suivi, jour, serie=True):
+        if appels >= AVIS_MAX - SERIES_MIN:
+            break
+        appels += 1
+        fiche = fiche_de(suivi[imdb]["id"], True)
+        if not fiche:
+            noter(suivi, imdb, suivi[imdb]["id"], "doute", jour)
+        elif not examiner_serie(suivi, imdb, suivi[imdb]["id"], fiche, jour):
+            return
+    for tmdb_id in nouveaux(suivi, jour):
         if appels >= AVIS_MAX:
             return
+        fiche = fiche_de(tmdb_id, True)
+        imdb = (fiche.get("external_ids") or {}).get("imdb_id")
+        if not imdb:
+            continue
         appels += 1
-        serie = bool(suivi[imdb].get("s"))
-        if not examiner(suivi, imdb, suivi[imdb]["id"], fiche_de(suivi[imdb]["id"], serie), jour, serie):
+        if not examiner_serie(suivi, imdb, tmdb_id, fiche, jour):
             return
-    # Puis les nouveaux : des films, en laissant SERIES_MIN appels au moins aux séries.
-    for serie, plafond in ((False, AVIS_MAX - SERIES_MIN), (True, AVIS_MAX)):
-        for tmdb_id in nouveaux(suivi, jour, serie):
-            if appels >= plafond:
-                break
-            fiche = fiche_de(tmdb_id, serie)
-            imdb = (fiche.get("external_ids") or {}).get("imdb_id")
-            if not imdb:
-                continue
-            appels += 1
-            if not examiner(suivi, imdb, tmdb_id, fiche, jour, serie):
-                return
+
+
+def films_a_lire(suivi, jour):
+    """(tt… ou None, numéro TMDB) : à revoir, puis ouverts dans l'addon, puis les nouveaux."""
+    for imdb in a_revoir(suivi, jour, serie=False):
+        yield imdb, suivi[imdb]["id"]
+    for d in demandes():
+        if d.get("imdb") and d.get("tmdb") and d["imdb"] not in suivi:
+            yield d["imdb"], d["tmdb"]
+    for tmdb_id in nouveaux_films(suivi, jour):
+        yield None, tmdb_id
+
+
+def passer_films(suivi, jour):
+    """Les films de la nuit, jusqu'au bout du temps ou des avis. ValueError : trop de pannes d'affilée."""
+    fin, bilan, daffilee = time.monotonic() + BUDGET_S, {"fiche": 0, "avis": 0, "panne": 0}, 0
+    for imdb, tmdb_id in films_a_lire(suivi, jour):
+        if time.monotonic() > fin or bilan["avis"] + bilan["panne"] >= FILMS_AVIS_MAX:
+            break
+        fiche = fiche_de(tmdb_id)
+        connu, imdb = imdb, imdb or (fiche.get("external_ids") or {}).get("imdb_id")
+        if not imdb or (not connu and imdb in suivi):
+            continue
+        if not fiche:
+            noter(suivi, imdb, tmdb_id, "hors", jour)
+            continue
+        r = examiner_film(suivi, imdb, tmdb_id, fiche, jour)
+        bilan[r] += 1
+        if r != "fiche":
+            daffilee = daffilee + 1 if r == "panne" else 0
+        if daffilee >= PANNES_MAX:
+            raise ValueError(f"{daffilee} films d'affilée sans réponse des sources")
+    print(f"Films : {bilan['fiche']} écartés par leur fiche, {bilan['avis']} examinés, {bilan['panne']} en panne.")
+
+
+def ecrire_suivi(suivi):
+    """Une ligne par titre : des dizaines de milliers à terme, et une nuit ne change que les siennes."""
+    lignes = [f"{json.dumps(t)}: {json.dumps(suivi[t], ensure_ascii=False, sort_keys=True)}" for t in sorted(suivi)]
+    SUIVI.write_text("{\n" + ",\n".join(lignes) + "\n}\n", encoding="utf-8")
 
 
 def main():
     jour = dt.date.today().isoformat()
     suivi = json.loads(SUIVI.read_text(encoding="utf-8")) if SUIVI.exists() else {}
     code = 0
-    try:
-        passer(suivi, jour)
-    except (urllib.error.URLError, TimeoutError, ValueError) as e:
-        print(f"Panne, le reste attendra demain : {e}", file=sys.stderr)
-        code = 1
-    SUIVI.write_text(json.dumps(suivi, indent=0, sort_keys=True) + "\n", encoding="utf-8")
+    preuves.ATTENTES_429 = (3, 20, 60)
+    corriges = corrections()
+    corriger(suivi, corriges, jour)
+    for passer in (passer_series, passer_films):
+        try:
+            passer(suivi, jour)
+        except (urllib.error.URLError, TimeoutError, ValueError) as e:
+            print(f"Panne, le reste attendra demain : {e}", file=sys.stderr)
+            code = 1
+    ecrire_suivi(suivi)
     films, series = films_de(suivi), films_de(suivi, series=True)
+    noms = {t: suivi[t]["t"] for t in films + series if suivi[t].get("t")}
     avant = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {}
-    if films != avant.get("films") or series != avant.get("series", []):
-        OUT.write_text(json.dumps({"maj": jour, "films": films, "series": series}, indent=0) + "\n", encoding="utf-8")
+    if films != avant.get("films") or series != avant.get("series", []) or noms != avant.get("noms", {}):
+        OUT.write_text(json.dumps({"maj": jour, "films": films, "series": series, "noms": noms}, indent=0, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"{len(suivi)} titres suivis, {len(films)} films et {len(series)} séries sans VF.")
     return code
 

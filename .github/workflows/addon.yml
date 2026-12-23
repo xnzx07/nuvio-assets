@@ -30,7 +30,7 @@ jobs:
     # Pas sur les forks : ils lisent les données de ce dépôt, et un commit de leur part bloquerait « Sync fork ».
     if: github.repository == 'xnzx07/nuvio-assets'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
@@ -81,6 +81,8 @@ jobs:
         continue-on-error: true
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          # Facultatif : l'adresse des titres notés « La VF existe » à la main.
+          SANSVF_CORRECTIONS_URL: ${{ secrets.SANSVF_CORRECTIONS_URL }}
         run: python scripts/build_sans_vf.py
       - name: Séries avec VF de France prouvée (data/vf-series.json)
         id: vfseries

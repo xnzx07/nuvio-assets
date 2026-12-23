@@ -60,13 +60,39 @@ export async function connexion(env) {
   } catch (e) { return { erreur: `connexion : ${e && e.name}` }; }
 }
 
-/** Les fichiers d'un film ({ id, title, release_date } de TMDB), ou null si aucun tracker n'a répondu. */
-export async function fichiersDuFilm(env, cookie, film) {
+/** Les réponses des trackers pour un film ({ id, title, release_date } de TMDB) : [{ ok, results }], ou null (panne). */
+async function trackersDuFilm(env, cookie, film) {
   try {
     const p = new URLSearchParams({ title: film.title || film.original_title || "", year: (film.release_date || "").slice(0, 4), tmdbId: String(film.id) });
     const res = await fetch(`${base(env)}/api/streams/movie?${p}`, { signal: AbortSignal.timeout(ATTENTE_MS), headers: { Cookie: cookie } });
     if (!res.ok) return null;
-    const repondus = (((await res.json()) || {}).trackers || []).filter((t) => t.ok);
-    return repondus.length ? repondus.flatMap((t) => t.results || []) : null;
+    return ((await res.json()) || {}).trackers || [];
   } catch (e) { return null; }
+}
+
+/** Les fichiers d'un film, ou null si aucun tracker n'a répondu. */
+export async function fichiersDuFilm(env, cookie, film) {
+  const repondus = ((await trackersDuFilm(env, cookie, film)) || []).filter((t) => t.ok);
+  return repondus.length ? repondus.flatMap((t) => t.results || []) : null;
+}
+
+/** Une VF dite par le nom, de France ou du Québec. « MULTi » seul ne dit pas quelles langues : un doute. */
+const VF_DITE = /\b(TRUEFRENCH|FRENCH|VF|VFF|VFI|VF2|VFQ|VOF)\b/i;
+/** Trackers qu'il faut, tous en état de marche, pour croire qu'il n'y a rien en français. */
+const TRACKERS_MIN = 2;
+
+/**
+ * « SANS VF » d'après les trackers français, qui publient d'abord des VF : « vf » si un nom la dit (Locataires, « MULTI.VFF »),
+ * « non » si tous ont répondu et n'ont que du VOSTFR (Bad Genius, Stalker) ou rien du tout (Take My Hand), « doute » pour
+ * un « MULTi » sans précision, null si un tracker est en panne. « non » ne suffit jamais seul : ils ne gardent presque
+ * aucun vieux film (essai du 2026-12-23 : rien pour 126 films sur 129), même ceux qui ont une VF.
+ */
+export async function vfDesTrackers(env, cookie, film) {
+  const trackers = await trackersDuFilm(env, cookie, film);
+  if (!trackers) return null;
+  const noms = trackers.filter((t) => t.ok).flatMap((t) => t.results || [])
+    .filter((f) => f && f.title && (!f.tmdbId || String(f.tmdbId) === String(film.id))).map((f) => f.title);
+  if (noms.some((n) => VF_DITE.test(n) && !VOST.test(n))) return "vf";
+  if (noms.some((n) => /\bMULTI\b/i.test(n))) return "doute";
+  return trackers.length < TRACKERS_MIN || trackers.some((t) => !t.ok) ? null : "non";
 }

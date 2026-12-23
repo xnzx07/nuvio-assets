@@ -1912,6 +1912,52 @@ test("avis_sans_vf_le_doute_ne_marque_rien", async () => {
   assert.deepEqual(await avisSansVf({ torrentio: { vf: false, sources: 0 }, lumio: REFUS_LUMIO, sf: REFUS_SF }), { etat: "doute" });
   assert.deepEqual(await avisSansVf({ torrentio: TORRENTIO_NON, lumio: REFUS_LUMIO, sf: REFUS_SF }, { STREAMFUSION_URL: "" }), { etat: "doute" });
 });
+// Trackers français réglés : jamais le débrideur, une panne se dit, et un film qui circule peu ne prouve rien.
+test("avis_sans_vf_les_trackers_d_abord", async () => {
+  const juger = async (trackers, torrentio = TORRENTIO_NON) => {
+    oublierAvis();
+    const lus = [];
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      lus.push(u);
+      if (u.includes("/vf.json")) return Response.json({ "movie/tt1": torrentio });
+      if (u.includes("/find/tt1")) return Response.json({ movie_results: [{ id: 900, title: "Film", release_date: "2024-01-01" }] });
+      if (u.includes("/api/auth/login")) return new Response("{}", { headers: { "set-cookie": "s=1; Path=/" } });
+      if (u.includes("/api/streams/movie")) return Response.json({ trackers });
+      if (u.startsWith("https://lumio.test")) return Response.json({ streams: REFUS_LUMIO });
+      if (u.startsWith("https://sf.test")) return Response.json({ streams: REFUS_SF });
+      return new Response("{}");
+    };
+    const e = { ...env, LIENS: fakeD1(), LUMIO_URL: "https://lumio.test", STREAMFUSION_URL: "https://sf.test", TRACKERS_URL: "https://trackers.test", TRACKERS_PSEUDO: "a", TRACKERS_MDP: "b" };
+    const res = await worker.fetch(new Request("https://x/sans-vf/avis", { method: "POST", headers: { "x-tri": cleInterne(env.TMDB_API_KEY) }, body: JSON.stringify({ imdb: "tt1" }) }), e, ctx);
+    assert.ok(!lus.some((u) => u.startsWith("https://lumio.test") || u.startsWith("https://sf.test")));
+    const { etat, lent } = await res.json();
+    return [etat, !!lent];
+  };
+  const vide = { ok: true, results: [] };
+  assert.deepEqual(await juger([vide, vide]), ["non", true]);
+  assert.deepEqual(await juger([vide, vide], { vf: false, sources: 4 }), ["doute", false]);
+  assert.deepEqual(await juger([vide, vide], null), ["panne", false]);
+  assert.deepEqual(await juger([vide, { ok: true, results: [{ title: "Film.2024.MULTi.VFF.1080p", tmdbId: "900" }] }]), ["vf", true]);
+  assert.deepEqual(await juger([vide, { ok: false }]), ["panne", true]);
+});
+// Un vieux film ouvert, sans plateforme en France : noté pour la nuit ; pas un film français, ni disponible, ni récent.
+test("sans_vf_les_films_ouverts_sont_demandes", async () => {
+  const jour = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+  const base = { ...env, LIENS: fakeD1() };
+  oublierAvis(); oublierInfos(); store.clear();
+  const fiches = { 1: filmVod(1, "en", [["AU", 3, jour(-480)]]), 2: filmVod(2, "fr", [["FR", 3, jour(-480)]]), 3: filmVod(3, "en", [["US", 4, jour(-480)]], true), 4: filmVod(4, "en", [["US", 3, jour(-20)]]) };
+  globalThis.fetch = async (url) => {
+    const m = /\/movie\/(\d+)\?/.exec(String(url));
+    return Response.json(m ? { ...fiches[m[1]], title: "Film", release_date: jour(m[1] === "4" ? -20 : -480) } : { results: [] });
+  };
+  const attente = [], ctx2 = { waitUntil: (p) => attente.push(p) };
+  for (const n of [1, 2, 3, 4]) await worker.fetch(new Request(`https://x/meta/movie/tmdb:${n}.json`), base, ctx2);
+  await Promise.all(attente);
+  const demander = (cle) => worker.fetch(new Request("https://x/sans-vf/demandes", { method: "POST", headers: { "x-tri": cle }, body: "{}" }), base, ctx2);
+  assert.deepEqual(await (await demander(cleInterne(env.TMDB_API_KEY))).json(), { films: [{ imdb: "tt901", tmdb: 1 }] });
+  assert.equal((await demander("fausse")).status, 403);
+});
 test("avis_sans_vf_son_propre_plafond", async () => {
   assert.deepEqual(await avisSansVf({ torrentio: TORRENTIO_NON, lumio: REFUS_LUMIO, sf: REFUS_SF }, { LIENS: null }), { plafond: true });
 });

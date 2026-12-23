@@ -1,4 +1,5 @@
 """Preuve de VF de France (scripts/preuve_vff.py), sans réseau : python -m unittest discover -s tests/python"""
+import datetime as dt
 import sys
 import unittest
 from pathlib import Path
@@ -157,9 +158,9 @@ class SansVf(unittest.TestCase):
         suivi = {}
         with mock.patch.object(sansvf, "preuve_vff", return_value="rsdoublage"), \
                 mock.patch.object(sansvf, "avis_addon") as avis:
-            self.assertTrue(sansvf.examiner(suivi, "tt1", 1, {}, "2026-11-05"))
+            self.assertTrue(sansvf.examiner_serie(suivi, "tt1", 1, {}, "2026-11-05"))
         avis.assert_not_called()
-        self.assertEqual(suivi["tt1"], {"id": 1, "e": "vf", "j": "2026-11-05", "n": 0, "p": "rsdoublage"})
+        self.assertEqual(suivi["tt1"], {"id": 1, "e": "vf", "j": "2026-11-05", "n": 0, "p": "rsdoublage", "s": 1})
 
     def test_series_a_part(self):
         """Une série notée « s » ; les films et les séries sans VF sortent dans deux listes."""
@@ -184,8 +185,121 @@ class SansVf(unittest.TestCase):
         suivi = {}
         with mock.patch.object(sansvf, "preuve_vff", return_value=None), \
                 mock.patch.object(sansvf, "avis_addon", return_value={"etat": "non"}):
-            sansvf.examiner(suivi, "tt1", 1, {}, "2026-11-05")
-        self.assertEqual(suivi["tt1"], {"id": 1, "e": "non", "j": "2026-11-05", "n": 1})
+            sansvf.examiner_serie(suivi, "tt1", 1, {}, "2026-11-05")
+        self.assertEqual(suivi["tt1"], {"id": 1, "e": "non", "j": "2026-11-05", "n": 1, "s": 1})
+
+
+
+def film(**plus):
+    """Un film étranger sans rien de français : à examiner."""
+    return {"title": "Baton Baton Mein", "original_title": "बातों बातों में", "original_language": "hi", "release_date": "1979-04-13", "runtime": 142,
+            "translations": {"translations": [{"iso_639_1": "en", "data": {"title": "Baton Baton Mein"}}, {"iso_639_1": "fr", "data": {"title": ""}}]}, **plus}
+
+
+class RegleDesFilms(unittest.TestCase):
+    """La règle du 2026-12-23 : un film marqué à tort coûte plus cher qu'un film oublié."""
+
+    def setUp(self):
+        for p in (mock.patch.object(sansvf.time, "sleep"), mock.patch.object(pv, "PANNES", [])):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_la_fiche_suffit_a_ecarter(self):
+        fr = lambda t: {"translations": {"translations": [{"iso_639_1": "en", "data": {"title": "Teenage Rebel"}}, {"iso_639_1": "fr", "data": {"title": t}}]}}
+        self.assertIsNone(sansvf.ecarter(film()))
+        self.assertIsNone(sansvf.ecarter(film(**fr("Teenage rebel !"))))       # le titre anglais recopié
+        self.assertEqual(sansvf.ecarter(film(**fr("L'Enfant du divorce"))), "france")
+        self.assertEqual(sansvf.ecarter(film(alternative_titles={"titles": [{"iso_3166_1": "FR", "title": "La Femme du pionnier"}]})), "france")
+        self.assertIsNone(sansvf.ecarter(film(alternative_titles={"titles": [{"iso_3166_1": "DE", "title": "Verlobung"}]})))
+        self.assertEqual(sansvf.ecarter(film(release_dates={"results": [{"iso_3166_1": "FR", "release_dates": [{"type": 3}]}]})), "france")
+        self.assertEqual(sansvf.ecarter(film(production_countries=[{"iso_3166_1": "FR"}])), "france")
+        self.assertEqual(sansvf.ecarter(film(**{"watch/providers": {"results": {"FR": {"flatrate": [{}]}}}})), "plateforme")
+        for hors in ({"release_date": "1925-01-01"}, {"genres": [{"id": 99}]}, {"runtime": 12}, {"keywords": {"keywords": [{"name": "silent film"}]}}):
+            self.assertEqual(sansvf.ecarter(film(**hors)), "hors")
+
+    def test_les_anciens_gardent_leur_marque_malgre_une_sortie(self):
+        sortie = film(release_dates={"results": [{"iso_3166_1": "FR", "release_dates": [{"type": 3}]}]})
+        self.assertIsNone(sansvf.ecarter(sortie, "tt0079944"))
+
+    def lire(self, etat, preuve=None, ratee=False):
+        def preuves(*_):
+            if ratee:
+                pv.PANNES.append("BnF muette")
+            return preuve
+        suivi = {}
+        with mock.patch.object(sansvf, "avis_addon", return_value={"etat": etat}), mock.patch.object(sansvf, "preuve_vff", side_effect=preuves):
+            return sansvf.examiner_film(suivi, "tt1", 1, film(), "2026-12-24"), suivi.get("tt1")
+
+    def test_non_vf_ou_panne(self):
+        self.assertEqual(self.lire("non"), ("avis", {"id": 1, "e": "non", "j": "2026-12-24", "n": 1, "a": 1979, "t": "Baton Baton Mein (1979)"}))
+        self.assertEqual(self.lire("non", "bnf")[1]["e"], "vf")
+        self.assertEqual(self.lire("non", ratee=True), ("panne", None))          # « aucune preuve » n'y vaut rien
+        self.assertEqual(self.lire("non", "bnf", ratee=True)[1]["e"], "vf")
+        self.assertEqual(self.lire("panne"), ("panne", None))
+        self.assertEqual(self.lire(None), ("panne", None))
+        self.assertEqual(self.lire("doute")[1]["e"], "doute")
+
+    def test_revus_selon_leur_age(self):
+        x = lambda e, an, j, **p: {"id": 1, "e": e, "n": 2 if e == "non" else 0, "a": an, "j": j, **p}
+        suivi = {"ttjeune": x("non", 2025, "2026-11-20"), "ttvieux": x("non", 1979, "2026-11-20"), "ttvieux2": x("non", 1979, "2026-06-01"),
+                 "ttplateforme": x("plateforme", 0, "2020-01-01"), "ttserie": x("plateforme", 0, "2020-01-01", s=1), "ttfrance": x("france", 0, "2020-01-01")}
+        self.assertEqual(sansvf.a_revoir(suivi, "2026-12-24", serie=False), ["ttjeune", "ttvieux2"])
+        self.assertEqual(sansvf.a_revoir(suivi, "2026-12-24", serie=True), ["ttserie"])
+
+    def test_corrections_a_la_main(self):
+        suivi = {"tt1": {"id": 1, "e": "non", "j": "2026-12-01", "n": 2}, "tt2": {"id": 2, "e": "vf", "j": "2026-12-01", "n": 0, "p": "main"}}
+        sansvf.corriger(suivi, None, "2026-12-24")                               # pas lues : rien ne bouge
+        self.assertEqual(sansvf.films_de(suivi), ["tt1"])
+        sansvf.corriger(suivi, {"tt1", "tt3"}, "2026-12-24")
+        self.assertEqual(sansvf.films_de(suivi), [])
+        self.assertEqual({t: x["p"] for t, x in suivi.items()}, {"tt1": "main", "tt3": "main"})   # tt2, plus corrigé, sera relu
+
+    def test_une_decennie_a_la_fois(self):
+        def decouvrir(chemin, **p):
+            d = int(p["primary_release_date.gte"][:4])
+            return {"results": [{"id": d + p["page"], "original_language": "hi"}, {"id": d, "original_language": "fr"}], "total_pages": 2 if d == 1930 else 1}
+        with mock.patch.object(sansvf, "tmdb", side_effect=decouvrir):
+            lus = list(sansvf.nouveaux_films({"tt9": {"id": 1951, "e": "vf", "n": 0}}, "2026-12-24"))
+        self.assertEqual(sorted(lus), [1931, 1932, 1941, 1961, 1971, 1981, 1991, 2001, 2011, 2021])
+        self.assertEqual(lus[-1], 1932)
+
+    def test_la_moitie_des_places_aux_films_recents(self):
+        def decouvrir(chemin, **p):
+            d = int(p["primary_release_date.gte"][:4])
+            return {"results": [{"id": d * 100 + n, "original_language": "hi"} for n in range(20)], "total_pages": 1}
+        with mock.patch.object(sansvf, "tmdb", side_effect=decouvrir):
+            tour = [n for n, _ in zip(sansvf.nouveaux_films({}, "2026-12-24"), range(16))]
+        self.assertEqual(sum(n >= 201000 for n in tour), 8)
+        self.assertEqual(len({n // 100 for n in tour}), 10)
+
+    def test_trop_de_pannes_arretent_la_nuit(self):
+        with mock.patch.object(sansvf, "films_a_lire", return_value=((f"tt{n}", n) for n in range(100))), \
+                mock.patch.object(sansvf, "fiche_de", return_value=film()), mock.patch.object(sansvf, "avis_addon", return_value={"etat": "panne"}) as avis:
+            with self.assertRaises(ValueError):
+                sansvf.passer_films({}, "2026-12-24")
+        self.assertEqual(avis.call_count, sansvf.PANNES_MAX)
+
+    def test_ouverts_avant_les_nouveaux_et_jamais_deux_fois(self):
+        with mock.patch.object(sansvf, "demandes", return_value=[{"imdb": "tt1", "tmdb": 1}, {"imdb": "tt2", "tmdb": 2}]), \
+                mock.patch.object(sansvf, "nouveaux_films", return_value=iter([7])):
+            lus = list(sansvf.films_a_lire({"tt2": {"id": 2, "e": "vf", "j": "2026-12-01", "n": 0}}, "2026-12-23"))
+        self.assertEqual(lus, [("tt1", 1), (None, 7)])
+
+    def test_une_nuit_entiere_puis_deux_jours_apres(self):
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(sansvf, "OUT", Path(d) / "o.json"), mock.patch.object(sansvf, "SUIVI", Path(d) / "s.json"), \
+                mock.patch.dict("os.environ", {"SANSVF_CORRECTIONS_URL": ""}), mock.patch.object(pv, "ATTENTES_429", (0,)), \
+                mock.patch.object(sansvf, "passer_series"), mock.patch.object(sansvf, "demandes", return_value=[{"imdb": "tt1", "tmdb": 1}]), \
+                mock.patch.object(sansvf, "nouveaux_films", side_effect=lambda *_: iter([])), mock.patch.object(sansvf, "fiche_de", return_value=film()), \
+                mock.patch.object(sansvf, "avis_addon", return_value={"etat": "non", "lent": True}), mock.patch.object(sansvf, "preuve_vff", return_value=None), \
+                mock.patch.object(sansvf, "dt", mock.Mock(wraps=sansvf.dt)) as horloge:
+            for jour, films in (("2026-12-24", []), ("2026-12-25", []), ("2026-12-26", ["tt1"])):
+                horloge.date = mock.Mock(wraps=dt.date)
+                horloge.date.today.return_value = dt.date.fromisoformat(jour)
+                self.assertEqual(sansvf.main(), 0)
+                self.assertEqual(json.loads(sansvf.OUT.read_text(encoding="utf-8"))["films"] if sansvf.OUT.exists() else [], films)
+            self.assertEqual(json.loads(sansvf.OUT.read_text(encoding="utf-8"))["noms"], {"tt1": "Baton Baton Mein (1979)"})
 
 
 if __name__ == "__main__":

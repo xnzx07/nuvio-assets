@@ -1,7 +1,7 @@
 // Base D1 simulée : les plafonds (sf_budget, INSERT … ON CONFLICT … RETURNING) et la mémoire commune des avis VF
 // (avis_vf). ecritures : chaque écriture, pour vérifier qu'un plafond atteint n'en fait plus.
 export function fakeD1() {
-  const budget = new Map(), avis = new Map(), nouvelles = new Map(), jours = new Map(), trackers = new Map(), demandes = new Map(), ecritures = [];
+  const budget = new Map(), avis = new Map(), nouvelles = new Map(), jours = new Map(), trackers = new Map(), demandes = new Map(), sansvf = new Map(), ecritures = [];
   const stmt = (sql, args = []) => ({
     bind: (...a) => stmt(sql, a),
     async run() {
@@ -21,6 +21,8 @@ export function fakeD1() {
       if (sql.startsWith("INSERT INTO vff_trackers")) { const [cle, j, t] = args; trackers.set(cle, { cle, jour: j, t }); return {}; }
       // Les films montrés sans VF (vff_demandes) : renotés (t), le jour gardé si la demande n'en a pas.
       if (sql.startsWith("INSERT INTO vff_demandes")) { const [cle, j, t] = args; const a = demandes.get(cle); demandes.set(cle, { cle, jour: j || (a && a.jour) || "", t }); return {}; }
+      // Les vieux films ouverts, à examiner pour « SANS VF » (sansvf_demandes).
+      if (sql.startsWith("INSERT INTO sansvf_demandes")) { const [imdb, tmdb, t] = args; sansvf.set(imdb, { imdb, tmdb, t }); return {}; }
       throw new Error("requête inattendue : " + sql);
     },
     async first() {
@@ -34,6 +36,7 @@ export function fakeD1() {
       return { n: avant + n };
     },
     async all() {
+      if (sql.startsWith("SELECT imdb, tmdb FROM sansvf_demandes")) return { results: [...sansvf.values()].filter((d) => d.t >= args[0]).sort((a, b) => b.t - a.t).map(({ imdb, tmdb }) => ({ imdb, tmdb })) };
       if (sql.startsWith("SELECT cle, jour FROM vff_demandes")) return { results: [...demandes.values()].filter((d) => d.t >= args[0]) };
       if (sql.startsWith("SELECT cle, jour, t FROM vff_trackers")) return { results: args.filter((c) => trackers.has(c)).map((c) => trackers.get(c)) };
       if (sql.startsWith("SELECT cle, vu, depuis FROM vff_jours")) return { results: args.filter((c) => jours.has(c)).map((c) => jours.get(c)) };
@@ -47,5 +50,5 @@ export function fakeD1() {
       return { results: args.filter((c) => avis.has(c)).map((c) => avis.get(c)) };
     },
   });
-  return { budget, avis, nouvelles, jours, trackers, demandes, ecritures, prepare: (sql) => stmt(sql), batch: async (liste) => Promise.all(liste.map((s) => s.run())) };
+  return { budget, avis, nouvelles, jours, trackers, demandes, sansvf, ecritures, prepare: (sql) => stmt(sql), batch: async (liste) => Promise.all(liste.map((s) => s.run())) };
 }
