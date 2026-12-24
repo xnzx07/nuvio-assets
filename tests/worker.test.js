@@ -1601,6 +1601,46 @@ test("fiche_sans_logo_quebecois_marque_france", async () => {
   assert.match(m.logo || "", /\/en\.png$/);
 });
 
+// Ni logo français ni anglais (« Affreux Anniversaire », logo « Felicidades » seulement en espagnol) : celui de la langue
+// d'origine, comme sur l'affiche, sur la fiche et dans les rangées ; un titre en hindi garde son nom français en lettres.
+test("logo_de_la_langue_d_origine", async () => {
+  const film = { id: 1619544, title: "Affreux Anniversaire", original_title: "Felicidades", original_language: "es", release_date: "2026-12-18", images: { logos: [] } };
+  const hindi = { id: 77, title: "De haut vol 2", original_title: "ऊँची उड़ान", original_language: "hi", release_date: "2026-12-18", images: { logos: [] } };
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    calls.push(u);
+    if (/\/movie\/(1619544|77)\/images/.test(u)) return new Response(JSON.stringify({ logos: [
+      { iso_639_1: "de", file_path: "/de.png" }, { iso_639_1: "es", iso_3166_1: "ES", file_path: "/felicidades.svg" }, { iso_639_1: "es", iso_3166_1: "MX", file_path: "/mx.png" }, { iso_639_1: "hi", file_path: "/hi.png" }] }));
+    if (/\/movie\/1619544\?/.test(u)) return new Response(JSON.stringify(film));
+    if (/\/movie\/77\?/.test(u)) return new Response(JSON.stringify(hindi));
+    return new Response("{}");
+  };
+  const fiche = async (id) => (await (await get(`/meta/movie/tmdb:${id}.json`)).json()).meta;
+  assert.match((await fiche(1619544)).logo || "", /w500\/felicidades\.png$/);
+  assert.equal((await fiche(77)).logo, undefined);
+  assert.ok(!calls.some((u) => /\/movie\/77\/images/.test(u)));
+});
+
+test("logo_d_origine_dans_les_rangees_trois_au_plus", async () => {
+  const { toMetas } = await import("../worker/addon/cartes.js");
+  const { oublierInfos } = await import("../worker/addon/infos.js");
+  oublierInfos();
+  const films = [1, 2, 3, 4, 5].map((n) => ({ id: 9000 + n, title: `Film ${n}`, original_title: `Pelicula ${n}`, original_language: "es", release_date: "2020-01-01" }));
+  let demandes = 0;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (/\/movie\/\d+\/images/.test(u)) { demandes++; return new Response(JSON.stringify({ logos: [{ iso_639_1: "es", file_path: "/es.png" }] })); }
+    const m = /\/movie\/(\d+)\?/.exec(u);
+    return new Response(JSON.stringify((m && { ...films.find((f) => f.id === +m[1]), images: { logos: [] } }) || {}));
+  };
+  const page = async (opts = {}) => (await toMetas({ TMDB_API_KEY: "x" }, null, films, "movie", opts, "2026-12-24")).filter((x) => /\/es\.png$/.test(x.logo || "")).length;
+  assert.equal(await page({ search: true }), 0);
+  assert.equal(demandes, 0);
+  assert.equal(await page(), 3);
+  assert.equal(await page(), 5);      // la page suivante complète, sans redemander les trois premiers
+  assert.equal(demandes, 5);
+});
+
 // « Dispo depuis peu » cherche aussi parmi les sorties en salle, comme « Bientôt dispo » : la recherche de TMDB ignore
 // une sortie numérique ajoutée le jour même (Verity, en VF le 27 octobre, absente de la rangée). La date de la fiche
 // décide ensuite, et l'avis VF du jour.

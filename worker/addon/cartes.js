@@ -10,7 +10,7 @@ import { sourcesVf } from "./avis.js";
 import { filmRecent, releaseNote, cinemaNote, avecDispoChezSoi, cinemaHere } from "./notes-films.js";
 import { donneesDuDepot } from "./depot.js";
 import { CINEMETA_PAR_PAGE } from "./rangees.js";
-import { readEditsIndex, readVfIndex, catalogTrailers } from "./images-videos.js";
+import { readEditsIndex, readVfIndex, catalogTrailers, logoOrigine } from "./images-videos.js";
 import { prefetchProfiles } from "./fiche-textes.js";
 
 
@@ -23,6 +23,8 @@ export const GENRE_NAMES = {
   10764: "Téléréalité", 10765: "SF & Fantastique", 10766: "Feuilleton", 10767: "Talk-show",
   10768: "Guerre & Politique",
 };
+
+const LOGOS_PAR_PAGE = 3;
 
 /**
  * Une fiche par résultat, sans en retirer aucun : la pagination reste exacte
@@ -39,6 +41,10 @@ export async function toMetas(env, ctx, results, kind, opts, today) {
   const infos = await Promise.all(results.map((it) => (opts.infos && opts.infos.get(it.id)) || extraInfo(env, kind, it.id, budget)));
   if (opts.bilan) { opts.bilan.vus += infos.length; opts.bilan.rates += infos.filter((x) => x.rate).length; }
   const ids = infos.map((x) => x.imdb);
+  // Logo de la langue d'origine (logoOrigine) : 3 demandes au plus par page, aucune pendant la recherche ; le reste vient
+  // de la mémoire, ou d'une prochaine page.
+  const budgetLogos = { logos: opts.search ? 0 : LOGOS_PAR_PAGE };
+  const logosVo = await Promise.all(infos.map((x, i) => (x.langueLogo ? logoOrigine(env, kind, results[i].id, x.langueLogo, budgetLogos) : undefined)));
   // VF déjà trouvée par une fiche (Allociné + YouTube) : un seul appel pour toute la page, pas pendant
   // la recherche (son budget d'appels est compté au plus juste).
   const vfIndex = opts.search ? {} : await (opts.vfIndex = opts.vfIndex || readVfIndex());
@@ -88,7 +94,7 @@ export async function toMetas(env, ctx, results, kind, opts, today) {
       // Fond en Full HD (w1920) : aussi net que l'original sur une TV 1080p, mais 2 à 5 fois plus léger
       // (l'original est souvent en 4K, plusieurs Mo par image). Le w1280 paraît flou en plein écran.
       background: infos[i].backdrop || it.backdrop_path ? `${IMG}w1920${infos[i].backdrop || it.backdrop_path}` : undefined,
-      logo: infos[i].logo,
+      logo: infos[i].logo || logosVo[i],
       description: [note ? `${kind === "movie" ? "📅" : "📺"} ${note}${note.endsWith(".") ? "" : "."}` : "", it.overview || ""].filter(Boolean).join("\n") || undefined,
       // Séries : l'épisode de la semaine seulement dans le résumé (le hero affiche aussi cette ligne :
       // il apparaissait deux fois, et coupé ici). Films : l'année seule aussi (« 2003 · Déjà dispo » sous les cartes,

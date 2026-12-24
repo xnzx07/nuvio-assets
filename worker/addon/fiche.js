@@ -20,7 +20,7 @@ import { demanderTrackers } from "./tournees.js";
 import { releaseNote } from "./notes-films.js";
 import { GENRE_NAMES, SCENES } from "./cartes.js";
 import {
-  bestImage, afficheDeFrance, isVf, trailersDispo, vfTrailer, editDe, withEdit, withFileTrailer, premiereOfficielle,
+  bestImage, langueLogoOrigine, logoOrigine, afficheDeFrance, isVf, trailersDispo, vfTrailer, editDe, withEdit, withFileTrailer, premiereOfficielle,
   person,
 } from "./images-videos.js";
 import {
@@ -165,6 +165,8 @@ export async function meta(env, kind, id, cfg, today, ctx, opts = {}) {
   const directors = movie ? crew.filter((c) => c.job === "Director") : (d.created_by || []);
   const writers = crew.filter((c, i, all) => c.department === "Writing" && all.findIndex((o) => o.id === c.id && o.department === "Writing") === i).slice(0, 4);
   const logo = bestImage(d.images && d.images.logos, short);
+  const langueLogo = langueLogoOrigine(d, logo);
+  const logoVo = langueLogo ? await logoOrigine(env, kind, tmdbId, langueLogo) : undefined;
   const backdrop = bestImage((d.images && d.images.backdrops || []).filter((b) => !b.iso_639_1), short);
   const runtime = movie ? d.runtime : (d.episode_run_time || [])[0];
   // Affiche du Québec remplacée en français de France (afficheDeFrance) ; la région Québec garde la sienne
@@ -178,7 +180,7 @@ export async function meta(env, kind, id, cfg, today, ctx, opts = {}) {
     name: (d.title || d.name || "").trim(),
     poster: affiche ? `${IMG}w500${affiche}` : undefined,
     background: backdrop ? `${IMG}w1920${backdrop.file_path}` : d.backdrop_path ? `${IMG}w1920${d.backdrop_path}` : undefined,
-    logo: logo ? `${IMG}w500${logo.file_path.replace(/\.svg$/, ".png")}` : undefined,
+    logo: logo ? `${IMG}w500${logo.file_path.replace(/\.svg$/, ".png")}` : logoVo,
     description: [note ? `${movie ? "📅" : "📺"} ${dot(note)}` : "", d.overview || ""].filter(Boolean).join("\n") || undefined,
     // Films : l'année seule, comme les cartes (la dispo est dans le résumé).
     releaseInfo: movie ? date.slice(0, 4) || undefined

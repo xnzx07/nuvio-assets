@@ -18,6 +18,40 @@ export function bestImage(list, lang) {
 }
 
 /**
+ * Ni logo français, ni anglais, ni sans langue (« Felicidades », en France « Affreux Anniversaire » : seulement en
+ * espagnol) : celui de la langue d'origine, comme sur l'affiche (affiches/lib/tmdb.js). Rend la langue à demander, ou
+ * "" s'il n'y a rien à demander : un titre écrit dans un autre alphabet (hindi, chinois) garde son nom français en
+ * lettres, qu'on peut lire.
+ */
+export function langueLogoOrigine(d, logo) {
+  const langue = (d && d.original_language) || "";
+  if (logo || !langue || langue === "fr" || langue === "en") return "";
+  const lisible = (x) => /[a-z]/i.test(x || "");
+  return lisible(d.original_title || d.original_name) || !lisible(d.title || d.name) ? langue : "";
+}
+
+const LOGOS_ORIGINE = new Map();
+const LOGOS_MAX = 1000, LOGOS_MS = 24 * 3600e3;
+export const oublierLogosOrigine = () => LOGOS_ORIGINE.clear();
+/**
+ * L'adresse du premier logo dans cette langue (le même que l'affiche), ou undefined : un appel TMDB de plus, pour ces
+ * titres seulement, gardé un jour en mémoire. budget.logos : les appels encore permis pour la page (sans budget : une fiche).
+ */
+export async function logoOrigine(env, kind, tmdbId, langue, budget) {
+  const cle = `${kind}:${tmdbId}`, deja = LOGOS_ORIGINE.get(cle);
+  if (deja && Date.now() - deja.at < LOGOS_MS) return deja.logo;
+  if (budget && !(budget.logos-- > 0)) return undefined;
+  const j = await tmdb(env, `/${kind === "series" ? "tv" : "movie"}/${tmdbId}/images`, { include_image_language: langue });
+  if (!Array.isArray(j.logos)) return undefined;   // TMDB muet : redemandé la prochaine fois
+  const x = j.logos.find((l) => l.iso_639_1 === langue && l.file_path);
+  const logo = x ? `${IMG}w500${x.file_path.replace(/\.svg$/, ".png")}` : undefined;
+  LOGOS_ORIGINE.delete(cle);
+  LOGOS_ORIGINE.set(cle, { at: Date.now(), logo });
+  if (LOGOS_ORIGINE.size > LOGOS_MAX) LOGOS_ORIGINE.delete(LOGOS_ORIGINE.keys().next().value);   // le plus ancien
+  return logo;
+}
+
+/**
  * L'affiche en français de TMDB (poster_path en fr-FR) est parfois celle du Québec : sans affiche de France, TMDB prend
  * celle du Canada (Runner devenu « Le Transport », You Can See Everything « Vous pouvez tout voir », novembre 2026).
  * Alors la règle des logos (bestImage) : de France ou sans pays, sinon en anglais, sinon sans texte ; le Québec en dernier.

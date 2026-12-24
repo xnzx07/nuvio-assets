@@ -8,7 +8,7 @@ import { estimationsVod, estimationDe, besoinEstimation, oublierEstimations, oub
 import { plateformeFrance, vfSurPlateforme, abonnementVf } from "./sorties.js";
 import { avisLu } from "./avis.js";
 import { ageDuTitre } from "./cartes.js";
-import { bestImage, afficheDeFrance, trailersOf } from "./images-videos.js";
+import { bestImage, afficheDeFrance, trailersOf, langueLogoOrigine, oublierLogosOrigine } from "./images-videos.js";
 
 
 /**
@@ -23,7 +23,7 @@ import { bestImage, afficheDeFrance, trailersOf } from "./images-videos.js";
 const INFOS = new Map();
 const INFOS_MAX = 3000, INFOS_MS = 3 * 3600e3;
 /** Pour les tests : oublie les résumés gardés en mémoire, et la table des estimations. */
-export const oublierInfos = () => { INFOS.clear(); avisLu.clear(); oublierSansVf(); oublierEstimations(); oublierCinemeta(); };
+export const oublierInfos = () => { INFOS.clear(); avisLu.clear(); oublierSansVf(); oublierEstimations(); oublierCinemeta(); oublierLogosOrigine(); };
 
 export async function extraInfo(env, kind, tmdbId, budget) {
   const k = `${kind}:${tmdbId}`, memo = INFOS.get(k);
@@ -111,6 +111,8 @@ async function lireInfo(env, kind, tmdbId, budget) {
       plateformeFr: vfSurPlateforme(j["watch/providers"], j.original_language) },
     episode: movie ? null : { next: slimEpisode(j.next_episode_to_air), last: slimEpisode(j.last_episode_to_air), counts: seasonCounts(j.seasons), status: j.status },
     logo: logo ? `${IMG}w500${logo.file_path.replace(/\.svg$/, ".png")}` : undefined,
+    // Pas de logo lisible en France : la langue d'origine où le chercher, demandé par la page (toMetas)
+    langueLogo: langueLogoOrigine(j, logo),
     backdrop: backdrop ? backdrop.file_path : null,
     // Affiche du Québec remplacée (afficheDeFrance), pour les rangées en français de France (pas la région Québec)
     posterFr: afficheDeFrance(j.images && j.images.posters, j.poster_path),
