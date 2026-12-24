@@ -31,6 +31,22 @@ export const PROVIDERS = [
   { id: "415", name: "ADN", folder: "adn" },
 ];
 
+/**
+ * Les plateformes sans aucun titre dans un pays (comptées chez TMDB le 24 décembre 2026, films et séries) : leur tuile y
+ * serait vide. Au Québec, les titres de HBO Max sont chez Crave (230) : signalé par un utilisateur, issue 9.
+ */
+const FRANCAISES = ["1754", "2535", "147", "415"];
+const ABSENTES = {
+  BE: ["531", "381", ...FRANCAISES], LU: ["531", "381", ...FRANCAISES], CH: FRANCAISES, CA: ["381", ...FRANCAISES],
+};
+const REMPLACEES = { CA: { 1899: "230" } };
+export const plateformeAbsente = (id, region) => (ABSENTES[region] || []).includes(String(id));
+/** Les fournisseurs d'une demande TMDB (« 8|1899 ») tels qu'ils existent dans ce pays. */
+export const fournisseursIci = (liste, region) => {
+  const r = REMPLACEES[region];
+  return r && liste ? String(liste).replace(/\d+/g, (id) => r[id] || id) : liste;
+};
+
 /** Collections du fichier collections.json (dans l'ordre du fichier). */
 export const COLLECTIONS = [
   { id: "plateformes-streaming", name: "Plateformes de streaming" },

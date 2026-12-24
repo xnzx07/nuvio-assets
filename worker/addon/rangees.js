@@ -1,6 +1,6 @@
 /** Lire une page de rangée : filtres, tendances, films vraiment regardables. */
 import { lireListe, ErreurMdblist } from "../mdblist.js";
-import { GENRES, classifsFamille } from "../config.js";
+import { GENRES, classifsFamille, fournisseursIci } from "../config.js";
 import { relaisUrl } from "../reglages.js";
 import { lireReglages, ecrireReglages, dossierDe, MEMOIRES, MEMOIRES_PAYSAGE } from "../lien-affiches.js";
 import { PAGE, NOISE_TV } from "./constantes.js";
@@ -37,6 +37,7 @@ export function discoverParams(def, kind, today, opts) {
   }
   if (excluded.size) p.without_genres = [...excluded].join("|");
   if (p.watch_region) p.watch_region = opts.region;
+  if (p.with_watch_providers) p.with_watch_providers = fournisseursIci(p.with_watch_providers, opts.region);
   if (p.region) p.region = opts.region;
   if (def.availableHere && !cfg.u) {
     // Seulement ce qu'on peut déjà regarder dans le pays choisi (abonnement, location ou achat) :

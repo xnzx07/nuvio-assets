@@ -1,6 +1,6 @@
 /** Les collections Nuvio et l'ordre de l'accueil. */
 import { lireListe, ErreurMdblist } from "../mdblist.js";
-import { PROVIDERS, GENRES, langOf, hasGlobalFilters } from "../config.js";
+import { PROVIDERS, GENRES, langOf, hasGlobalFilters, plateformeAbsente, fournisseursIci } from "../config.js";
 import { addonId } from "../hote.js";
 import { TOPS } from "../top-plateformes.js";
 import { ASSETS } from "./constantes.js";
@@ -24,6 +24,7 @@ function filterSource(src, cfg) {
   if (cfg.f) (col === 2 ? ["80", "10768"] : ["27", "53"]).forEach((g) => excluded.add(g));
   if (excluded.size) f.withoutGenres = [...excluded].join("|");
   if (f.watchRegion) f.watchRegion = cfg.g;
+  if (f.withWatchProviders) f.withWatchProviders = fournisseursIci(f.withWatchProviders, cfg.g);
   if (cfg.m) f.voteAverageGte = Math.max(Number(f.voteAverageGte) || 0, cfg.m);
   if (cfg.a) f.releaseDateGte = maxDate(f.releaseDateGte, `${cfg.a}-01-01`);
   return { ...src, filters: f };
@@ -117,7 +118,7 @@ export async function couvertureDeListe(env, cfg, i, portrait) {
 export async function collections(cfg, url) {
   const all = await loadCollections();
   const listes = dossierDefs(cfg);
-  const chosenFolders = new Set(PROVIDERS.filter((p) => cfg.p.includes(p.id)).map((p) => p.folder));
+  const chosenFolders = new Set(PROVIDERS.filter((p) => cfg.p.includes(p.id) && !plateformeAbsente(p.id, cfg.g)).map((p) => p.folder));
   const platformFolders = new Set(PROVIDERS.map((p) => p.folder).filter(Boolean));
   const filtered = hasGlobalFilters(cfg) || cfg.g !== "FR";
   return all

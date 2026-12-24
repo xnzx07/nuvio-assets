@@ -95,3 +95,31 @@ test("tuiles_des_plateformes_dans_l_ordre_choisi", async () => {
     assert.deepEqual(await tuiles([i("Netflix"), i("Prime Video")]), ["netflix", "prime-video", "autre"]);
   } finally { COLLS[0].folders = avant; }
 });
+
+// Une plateforme absente du pays choisi donnait une tuile vide (HBO Max et Canal+ au Québec, issue 9).
+test("tuiles_des_plateformes_presentes_dans_le_pays", async () => {
+  const { PROVIDERS } = await import("../worker/config.js");
+  const avant = COLLS[0].folders;
+  COLLS[0].folders = PROVIDERS.map((p) => ({ ...tuile, id: p.folder, sources: [
+    { provider: "tmdb", tmdbSourceType: "DISCOVER", mediaType: "MOVIE", filters: { withWatchProviders: p.id, watchRegion: "FR" } }] }));
+  try {
+    const p = PROVIDERS.map((_, i) => i);
+    const tuiles = async (g) => (await get(`/${seg({ c: 0b11111, p, g })}/collections.json`)).find((c) => c.id === "plateformes-streaming").folders;
+    const noms = async (g) => (await tuiles(g)).map((f) => f.id);
+    assert.equal((await noms("FR")).length, PROVIDERS.length);
+    assert.deepEqual(await noms("CA"), ["netflix", "prime-video", "disney-plus", "paramount-plus", "hbo-max", "apple-tv-plus", "crunchyroll"]);
+    assert.deepEqual(await noms("BE"), ["netflix", "prime-video", "disney-plus", "hbo-max", "apple-tv-plus", "crunchyroll"]);
+    assert.deepEqual(await noms("CH"), ["netflix", "prime-video", "disney-plus", "paramount-plus", "hbo-max", "apple-tv-plus", "canal-plus", "crunchyroll"]);
+    // Au Québec, HBO Max lit Crave ; ailleurs, HBO Max.
+    const hbo = async (g) => (await tuiles(g)).find((f) => f.id === "hbo-max").sources[0].filters;
+    assert.deepEqual(await hbo("CA"), { withWatchProviders: "230", watchRegion: "CA" });
+    assert.deepEqual(await hbo("BE"), { withWatchProviders: "1899", watchRegion: "BE" });
+  } finally { COLLS[0].folders = avant; }
+});
+
+test("fournisseurs_d_une_rangee_dans_le_pays", async () => {
+  const { fournisseursIci } = await import("../worker/config.js");
+  assert.equal(fournisseursIci("8|119|1899|350", "CA"), "8|119|230|350");
+  assert.equal(fournisseursIci("8|1899", "FR"), "8|1899");
+  assert.equal(fournisseursIci(undefined, "CA"), undefined);
+});
