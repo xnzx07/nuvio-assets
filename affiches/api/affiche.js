@@ -300,7 +300,7 @@ export function makeHandler({ fetchImpl = fetch, env = process.env } = {}) {
             : base;
         }
         if (vieilleSerie && q && q.vf) return null;
-        return avisDuJour(env.ADDON_URL || ADDON_URL, videoAvis, env.RELAIS_KEY, fetchImpl);
+        return avisDuJour(env.ADDON_URL || ADDON_URL, videoAvis, env.RELAIS_KEY, fetchImpl, false, vieilleSerie);
       })) : null;
       const lectures = Promise.all([
         noteImdb && facts.imdbId ? chrono.mesure("imdb", lireNoteImdb(facts.imdbId, fetchImpl, ATTENTE_NOTES_MS)) : { note: undefined, manque: false },

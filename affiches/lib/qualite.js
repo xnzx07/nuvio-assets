@@ -356,10 +356,15 @@ let avisMemo = new Map();
 // Pas d'avis du tout (plafond du jour, addon muet) : redemandé une demi-heure plus tard, pas trois heures (Raison et
 // Sentiments, le 27 novembre 2026 : avis de Lumio arrivé par les rangées, affiche restée « Au cinéma »).
 const AVIS_MEMO_MS = 3 * 3600000, AVIS_MEMO_NON_MS = 3600000, AVIS_MEMO_RIEN_MS = 1800000;
+// Une vieille série (plus d'un an) : son avis ne change presque jamais, et chaque nouveau dessin le redemandait (1 312 des
+// 2 087 requêtes de l'addon en 70 min, le 24 décembre 2026, pour 100 000 permises par jour chez Cloudflare). Un jour ;
+// « pas de VF » 12 heures ; sans avis, 6 heures.
+const AVIS_MEMO_VIEUX_MS = 24 * 3600000, AVIS_MEMO_VIEUX_NON_MS = 12 * 3600000, AVIS_MEMO_VIEUX_RIEN_MS = 6 * 3600000;
 /** Oublie l'avis gardé d'un titre (« movie/tt… ») : redemandé à l'addon au prochain dessin (une VFF trouvée en journée). */
 export const oublierAvisDuJour = (video) => { avisMemo.delete(video); avisMemo.delete(`${video}#g`); };
 
-export function avisDuJour(addon, video, cle, fetchImpl = fetch, garde = false) {
+/** garde : l'avis déjà en base seulement ; vieux : une vieille série, gardée plus longtemps. */
+export function avisDuJour(addon, video, cle, fetchImpl = fetch, garde = false, vieux = false) {
   const memoCle = garde ? `${video}#g` : video;
   const hit = avisMemo.get(memoCle);
   if (hit && Date.now() < hit.until) return hit.promesse;
@@ -371,10 +376,10 @@ export function avisDuJour(addon, video, cle, fetchImpl = fetch, garde = false) 
       return d && typeof d.vf === "boolean" ? d : null;
     } catch { return null; }
   })();
-  const memo = { promesse, until: Date.now() + AVIS_MEMO_MS };
+  const memo = { promesse, until: Date.now() + (vieux ? AVIS_MEMO_VIEUX_MS : AVIS_MEMO_MS) };
   promesse.then((d) => {
-    if (!d) memo.until = Math.min(memo.until, Date.now() + AVIS_MEMO_RIEN_MS);
-    else if (d.vf === false) memo.until = Math.min(memo.until, Date.now() + AVIS_MEMO_NON_MS);
+    if (!d) memo.until = Math.min(memo.until, Date.now() + (vieux ? AVIS_MEMO_VIEUX_RIEN_MS : AVIS_MEMO_RIEN_MS));
+    else if (d.vf === false) memo.until = Math.min(memo.until, Date.now() + (vieux ? AVIS_MEMO_VIEUX_NON_MS : AVIS_MEMO_NON_MS));
   });
   avisMemo.delete(memoCle);
   avisMemo.set(memoCle, memo);

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { creerCache, avecCacheCf } from "../worker/oracle/cache.mjs";
 import { creerD1 } from "../worker/oracle/d1.mjs";
+import { creerAvis } from "../worker/oracle/avis.mjs";
 import { creerService, enteteVersRequete, ADRESSES_ADDON } from "../worker/oracle/addon.mjs";
 import { redirige, regles, SERVEUR_ADDON } from "../worker/construire/redirections.mjs";
 import { creerOuvertes, cleDeFiche } from "../worker/oracle/ouvertes.mjs";
@@ -139,16 +140,50 @@ test("appels_a_soi_meme_et_avis_par_le_worker", async () => {
   assert.equal(await (await s.env.SELF.fetch("https://self/interne")).text(), "interne");
   assert.equal(journal.at(-1), `${O}/interne`);
   // L'avis du jour reste au Worker : c'est lui qui a les liens Lumio et StreamFusion.
-  const lot = await s.env.SELF.fetch("https://self/avis/lot", { method: "POST", headers: { "x-tri": "t" }, body: "{}" });
-  assert.deepEqual(await lot.json(), { avis: { "movie/tt1": { vf: true } } });
+  const demander = async (...cles) => (await (await s.env.SELF.fetch("https://self/avis/lot", { method: "POST", headers: { "x-tri": "t" }, body: JSON.stringify({ cles }) })).json()).avis;
+  assert.deepEqual(await demander("movie/tt1"), { "movie/tt1": { vf: true } });
   assert.equal(sortants[0][0], `${O}/avis/lot`);
+  assert.equal(sortants[0][1].method, "POST");
   assert.equal(sortants[0][1].headers["x-tri"], "t");
+  assert.deepEqual(JSON.parse(sortants[0][1].body), { cles: ["movie/tt1"] });
   assert.ok(s.env.LUMIO_URL, "les rangées demandent l'avis");
+  // Gardé : la même fiche ne rappelle pas le Worker.
+  assert.deepEqual(await demander("movie/tt1"), { "movie/tt1": { vf: true } });
+  assert.equal(sortants.length, 1);
   // Worker injoignable ou coupé : pas d'avis, et surtout pas d'essai ici, sans les liens.
   reponse = () => new Response("", { status: 503 });
-  assert.deepEqual(await (await s.env.SELF.fetch("https://self/avis/lot", { method: "POST", headers: {}, body: "{}" })).json(), { avis: {} });
+  assert.deepEqual(await demander("movie/tt2"), {});
   reponse = () => { throw new Error("réseau"); };
-  assert.deepEqual(await (await s.env.SELF.fetch("https://self/avis/lot", { method: "POST", headers: {}, body: "{}" })).json(), { avis: {} });
+  assert.deepEqual(await demander("movie/tt2"), {});
+  // Un échec n'est pas gardé : l'avis est pris dès que le Worker répond.
+  reponse = () => Response.json({ avis: { "movie/tt2": { vf: false } } });
+  assert.deepEqual(await demander("movie/tt2"), { "movie/tt2": { vf: false } });
+});
+
+test("avis_gardes_attendus_et_regroupes", async () => {
+  let t = 0;
+  const lots = [];
+  const lire = creerAvis({ maintenant: () => t, regroupe: 5, envoyer: async (cles) => {
+    lots.push(cles);
+    return Object.fromEntries(cles.filter((c) => c !== "movie/tt404").map((c) => [c, { vf: true, n: lots.length }]));
+  } });
+  // Trois fois la même rangée et une fiche au même moment : un seul départ, sans doublon.
+  const rangee = ["movie/tt1", "movie/tt2", "movie/tt404"];
+  const [a, b, c, d] = await Promise.all([lire(rangee), lire(rangee), lire(rangee), lire(["series/tt3:1:1"])]);
+  assert.deepEqual(lots, [["movie/tt1", "movie/tt2", "movie/tt404", "series/tt3:1:1"]]);
+  assert.deepEqual(Object.keys(a), ["movie/tt1", "movie/tt2"]);
+  assert.deepEqual(b, a); assert.deepEqual(c, a);
+  assert.deepEqual(Object.keys(d), ["series/tt3:1:1"]);
+  // Un titre sans avis est redemandé plus tôt qu'un titre jugé.
+  t = 6 * 60e3;
+  await lire(rangee);
+  assert.deepEqual(lots[1], ["movie/tt404"]);
+  t = 16 * 60e3;
+  assert.equal((await lire(["movie/tt1"]))["movie/tt1"].n, 3);
+  // Jamais plus de titres par lot que ce que le Worker lit.
+  lots.length = 0;
+  await lire(Array.from({ length: 40 }, (_, i) => `movie/tt9${i}`));
+  assert.deepEqual(lots.map((l) => l.length), [18, 18, 4]);
 });
 
 test("entetes_sans_ceux_du_transport", () => {
