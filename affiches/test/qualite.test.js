@@ -427,3 +427,25 @@ test("avis_du_jour_garde_recupere_franche_et_vffDepuis", async () => {
   await avisDuJour("https://addon.test", "movie/tt31495504", "cle", faux, true);
   assert.equal(vus.length, 2);
 });
+
+// Une vieille série est redemandée bien moins souvent à l'addon (quota Cloudflare du 23 décembre 2026) ; un titre récent
+// garde ses durées : une VF qui arrive doit vite se voir sur son affiche.
+test("avis_du_jour_garde_plus_longtemps_pour_une_vieille_serie", async (t) => {
+  const { avisDuJour, resetMemo } = await import("../lib/qualite.js");
+  resetMemo();
+  t.mock.timers.enable({ apis: ["Date"], now: 1e12 });
+  const reponses = { "tt1:1:1": { vf: true }, "tt2:1:1": { vf: false }, "tt3:1:1": { erreur: true } };
+  let vus = [];
+  const faux = async (url) => { const id = /series\/(.+)\.json/.exec(url)[1]; vus.push(id); return new Response(JSON.stringify(reponses[id])); };
+  const tous = async (vieux) => { vus = []; for (const id of Object.keys(reponses)) await avisDuJour("https://addon.test", `series/${id}`, "cle", faux, false, vieux); return vus; };
+  const heures = (h) => t.mock.timers.tick(h * 3600000);
+  assert.equal((await tous(true)).length, 3);
+  heures(5); assert.deepEqual(await tous(true), []);
+  heures(2); assert.deepEqual(await tous(true), ["tt3:1:1"]);          // 7 h : sans avis
+  heures(5.5); assert.deepEqual(await tous(true), ["tt2:1:1"]);        // 12 h 30 : « pas de VF »
+  heures(12); assert.ok((await tous(true)).includes("tt1:1:1"));       // 25 h : « VF »
+  resetMemo();
+  await tous(false);
+  heures(0.6); assert.deepEqual(await tous(false), ["tt3:1:1"]);
+  heures(0.45); assert.deepEqual(await tous(false), ["tt2:1:1"]);
+});

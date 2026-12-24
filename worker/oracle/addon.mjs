@@ -4,6 +4,7 @@
  * Les réponses sont fabriquées sous l'adresse de l'addon (origine) : leurs liens sont les mêmes que sur le Worker.
  */
 import { ADRESSE_OUVERTES, cleDeFiche } from "./ouvertes.mjs";
+import { creerAvis } from "./avis.mjs";
 
 export const ADRESSES_ADDON = /^\/(?:[^/]+\/)?(?:catalog|meta)\//;
 const SANS = new Set(["host", "connection", "keep-alive", "transfer-encoding", "upgrade", "content-length"]);
@@ -22,6 +23,13 @@ export function creerService({ worker, env, origine, fetchImpl = fetch, ouvertes
     waitUntil: (p) => { Promise.resolve(p).catch((e) => console.warn(`après la réponse : ${e && e.message}`)); },
     passThroughOnException() {},
   });
+  // L'avis du jour, demandé au Worker et gardé ici (avis.mjs). Les en-têtes (la clé x-tri) sont ceux du dernier appel :
+  // tous les appels d'ici ont les mêmes.
+  let entetesAvis = {};
+  const lireAvis = creerAvis({ envoyer: async (cles) => {
+    const r = await fetchImpl(`${origine}/avis/lot`, { method: "POST", headers: entetesAvis, body: JSON.stringify({ cles }) });
+    return r && r.ok ? ((await r.json()).avis || {}) : null;
+  } });
   const service = {
     ...env,
     // Sans lien ici : les rangées demandent l'avis du jour (avecAvisDuJour), et SELF le passe au Worker, qui a les liens.
@@ -31,8 +39,10 @@ export function creerService({ worker, env, origine, fetchImpl = fetch, ouvertes
         const u = new URL(cible.url || cible);
         if (u.pathname === "/avis/lot") {
           // Jamais d'essai ici (avisEnLots le ferait après un échec) : sans les liens, il userait les plafonds pour rien.
-          const r = await fetchImpl(`${origine}/avis/lot`, init).catch(() => null);
-          return r && r.ok ? r : Response.json({ avis: {} });
+          let cles = [];
+          try { cles = JSON.parse(init.body).cles || []; } catch (e) { /* rien à demander */ }
+          entetesAvis = init.headers || {};
+          return Response.json({ avis: await lireAvis(cles) });
         }
         return worker.fetch(new Request(origine + u.pathname + u.search, cible.url ? cible : init), service, contexte());
       },
