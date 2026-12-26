@@ -83,6 +83,52 @@ test("streamfusion_un_nom_japonais_n_est_pas_une_vf", async () => {
   for (const id of ["tt815", "tt816", "tt817", "tt818"]) assert.equal((await (await sf(`movie/${id}`, "cle-relais", e)).json()).vf, true, id);
 });
 
+// Un seul fichier, ni 1080p ni 4K, pour un film sorti depuis moins d'un an : il ne prouve rien (Godzilla Minus Zero, 26 déc.
+// 2026 : un « 720p » seul). Pas d'avis : Torrentio et les dates décident (Onslaught : un seul fichier ici, 30 en français chez
+// Torrentio). Relu comme un « pas de VF ». Un vieux film, un film français, une série, une VFF dans le nom : rien ne change.
+test("un_seul_fichier_sans_1080p_ne_prouve_pas_la_vf", async () => {
+  const jour = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+  const films = {
+    tt8201: { release_date: jour(-60), original_language: "ja" }, tt8202: { release_date: jour(-60), original_language: "en" },
+    tt8203: { release_date: jour(-60), original_language: "en" }, tt8204: { release_date: jour(-60), original_language: "en" },
+    tt8205: { release_date: "2004-05-01", original_language: "en" }, tt8206: { release_date: jour(-60), original_language: "fr" },
+  };
+  const petit = "Film.FRENCH.720p.WEB-DL.x264-ABC\n🔊 🇫🇷", grand = "Film.FRENCH.1080p.WEB-DL.x264-ABC\n🔊 🇫🇷";
+  const noms = { tt8202: [grand], tt8203: [petit, "Film.FRENCH.720p.WEB-DL.x264-DEF\n🔊 🇫🇷"], tt8204: ["Film.MULTi.VFF.720p.WEB-DL.x264-ABC\n🔊 🇫🇷"] };
+  let plein = false;
+  globalThis.fetch = async (url) => {
+    const u = String(url), id = (/tt\d+/.exec(u) || [])[0];
+    if (u.includes("api.themoviedb.org/3/find/")) return Response.json({ movie_results: films[id] ? [{ id: 1, ...films[id] }] : [] });
+    if (!u.startsWith("https://sf.test/c/stream/")) return new Response("{}");
+    appels.push(u);
+    return Response.json({ streams: (plein ? [grand, petit] : noms[id] || [petit]).map((description) => ({ name: "⚡instant\nAllDebrid", description, url: "https://sf.test/play" })) });
+  };
+  const e = { ...env, SF_PLAFOND: "50" };
+  const lire = async (cle) => (await sf(cle, "cle-relais", e)).json();
+  assert.deepEqual(await lire("movie/tt8201"), { erreur: true }, "un seul 720p, film récent : pas d'avis");
+  assert.deepEqual(await lire("movie/tt8201"), { erreur: true });
+  assert.equal(appels.length, 1, "gardé : pas redemandé");
+  for (const cle of ["movie/tt8202", "movie/tt8203", "movie/tt8204", "movie/tt8205", "movie/tt8206", "movie/tt8207", "series/tt8208:1:1"]) assert.equal((await lire(cle)).vf, true, cle);
+  // Une rangée : Torrentio garde la main, qu'il ait vu du français ou non.
+  const f = { ...e, LUMIO_URL: "https://lumio.muet/p/manifest.json", LUMIO_PLAFOND: "0" };
+  for (const vf of [true, false]) {
+    const rangee = new Map([["tt8201", { vf, sources: 22 }]]);
+    await avecAvisDuJour(f, rangee, [["tt8201", "movie/tt8201"]]);
+    assert.deepEqual(rangee.get("tt8201"), { vf, sources: 22 });
+  }
+  // La vraie VF arrive : vue quatre heures plus tard, avec son jour d'arrivée.
+  plein = true;
+  await plusTard(4, async () => { const a = await lire("movie/tt8201"); assert.equal(a.vf, true); assert.ok(a.vfDepuis); });
+  // Relue plus tard, avec un seul petit fichier encore là : une VF déjà vue ne disparaît pas.
+  plein = false;
+  await plusTard(24 * 8, async () => {
+    const avant = appels.length, a = await lire("movie/tt8201");
+    assert.equal(appels.length, avant + 1, "relue");
+    assert.equal(a.vf, true);
+    assert.equal(a.sources, 2);
+  });
+});
+
 // « Aucun résultat » sans source écartée (film sorti en numérique la veille, pas encore de fichier : 空枪) : pas de VF,
 // compté comme une source en VO, pour que la date ne décide pas seule. Et le compte par origine.
 test("streamfusion_aucun_resultat_veut_dire_sans_vf", async () => {

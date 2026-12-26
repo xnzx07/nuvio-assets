@@ -541,7 +541,7 @@ export async function corrigerTendances(env, kind, photo) {
   const now = Date.now();
   const retires = new Set(examines.filter((id, i) => {
     const d = cles[i] && gardes.get(cles[i]);
-    return d && avisFrais(d, now) && d.avis.vf === false && !(infos[i] && infos[i].abonnementVf);
+    return d && avisFrais(d, now) && d.avis.vf === false && !d.avis.mince && !(infos[i] && infos[i].abonnementVf);
   }));
   if (!classes.some((id) => retires.has(id))) return photo;
   // Les places libérées vont à la réserve (films triés le matin : sortis, en VF), jamais à la suite sans N° : elle n'a
