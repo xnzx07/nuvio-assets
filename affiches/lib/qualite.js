@@ -233,6 +233,18 @@ export function avecAvisDoute(q) {
   const { vfqPossible, ...reste } = q;
   return reste.vf ? { ...reste, vfqPossible: true } : reste;
 }
+/**
+ * Le doute d'après les dates seules (faits de lib/tmdb.js), pour un film en VF sans preuve : la même règle qu'avecDatesVff,
+ * mais sans Torrentio. En panne, il laissait l'avis de Lumio seul, qui prend la VFQ pour de la VF (Primetime, le 27
+ * décembre 2026 : en couleur, sans « VFQ possible »).
+ */
+export function douteDesDates(q, faits, today) {
+  if (!q || !q.vf || q.vff || q.vfqPossible || faits.type === "series" || faits.originalLanguage === "fr" || faits.abonnementVf) return q;
+  const dates = faits.releases || [];
+  if (!dates.length || !filmRecent(dates, today) || sortieMondiale(dates) || vffPossible(dates, faits.originalLanguage, today)) return q;
+  const le = prochaineVff(dates, today), estimee = le ? null : vffEstimee(dates, today);
+  return { ...q, vfqPossible: true, ...(le ? { vffLe: le } : estimee ? { vffLe: estimee, vffVers: true } : {}) };
+}
 const LANGUES = ["multi", "vf", "vostfr", "vo"];
 
 /** Qualité lue directement chez Torrentio pour une vidéo (« movie/tt… », « series/tt…:3:1 ») ; null si échec. */

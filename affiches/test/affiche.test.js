@@ -968,6 +968,27 @@ test("vfq_possible_moitie_noir_et_blanc", async () => {
   assert.equal(non.vf, "false", "Lumio dit non : pas de VF");
 });
 
+// Primetime, le 27 décembre 2026 : Torrentio en panne pendant le dessin, seul l'avis de Lumio (« en VF », sans distinguer
+// la VFQ) : l'affiche sortait en couleur, sans « VFQ possible », et restait ainsi jusqu'à la nuit. Les dates disent le
+// doute sans Torrentio, et l'affiche est redessinée dans l'heure.
+test("torrentio_en_panne_garde_vfq_possible_et_se_redessine", async () => {
+  const lancer = async (torrentio, avis) => {
+    r4();
+    const base = internet({ detail: json({ ...film, original_language: "en", release_dates: { results: [{ iso_3166_1: "US", release_dates: [{ type: 4, release_date: jour(-20) }] }] } }) });
+    const relais = () => (torrentio ? json({ uhd: true, extra: "HDR", fhd: true, hdr10p: false, atmos: false, vf: true, sources: 8, langue: "vf", vffImpossible: true, vfqPossible: true }) : json({ erreur: true }));
+    const f = async (url, opts = {}) => (String(url).startsWith("https://relais.test/qualite/") ? relais() : String(url) === "https://addon.test/sf/movie/tt15239678.json" ? json(avis) : base(url, opts));
+    const res = await makeHandler({ fetchImpl: f, env: { ...env, RESERVE: "off", STREAMFUSION: "off", RELAIS_KEY: "cle", ADDON_URL: "https://addon.test", AVIS_DU_JOUR: "on", QUALITE_RELAIS: "https://relais.test" } })(req("type=movie&shape=poster&id=tt15239678"));
+    assert.equal(res.status, 200);
+    return { etat: res.headers.get("X-Affiche-Etat"), image: createHash("sha1").update(Buffer.from(await res.arrayBuffer())).digest("hex") };
+  };
+  const avis = { vf: true, sources: 3, qualite: { u: 1, x: "HDR", p: 0, f: 1, a: 0 } };
+  const normale = await lancer(true, avis), panne = await lancer(false, avis);
+  assert.equal(normale.etat, "complete");
+  assert.deepEqual(panne, { etat: "revoir", image: normale.image }, "la même affiche qu'avec Torrentio, coupée en deux");
+  // une VFF prouvée par les noms : rien à revoir
+  assert.equal((await lancer(false, { ...avis, vff: true, franche: true })).etat, "complete");
+});
+
 // Signal (coréenne de 2016, jamais doublée) : sa saison 1 n'a aucune VF → pas sortie, comme un film sans VF (2026-12-15).
 // Torrentio seul ne prouve pas l'absence de VF d'une vieille série (peu de fichiers français pour les séries, 15 décembre 2026) :
 // sans « non » de l'avis de l'addon, elle reste en couleur ; avec ce « non » (vieille_serie_avis_de_l_addon_et_doute), grise.

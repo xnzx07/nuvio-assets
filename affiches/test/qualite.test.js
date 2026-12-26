@@ -449,3 +449,16 @@ test("avis_du_jour_garde_plus_longtemps_pour_une_vieille_serie", async (t) => {
   heures(0.6); assert.deepEqual(await tous(false), ["tt3:1:1"]);
   heures(0.45); assert.deepEqual(await tous(false), ["tt2:1:1"]);
 });
+
+// Primetime : en salle en France le 23 septembre, en numérique aux États-Unis le 3 novembre 2026.
+test("doute_des_dates_sans_torrentio", async () => {
+  const { douteDesDates } = await import("../lib/qualite.js");
+  const r = (pays, type, d) => ({ iso_3166_1: pays, release_dates: [{ type, release_date: `${d}T00:00:00.000Z` }] });
+  const primetime = { type: "movie", originalLanguage: "en", releases: [r("FR", 3, "2026-09-23"), r("US", 4, "2026-11-03")] };
+  const q = { vf: true, uhd: true }, le = (f, x = q) => douteDesDates(x, f, "2026-12-27");
+  assert.deepEqual(le(primetime), { ...q, vfqPossible: true, vffLe: "2027-01-23", vffVers: true });
+  for (const x of [{ vf: false }, { ...q, vff: true }, null]) assert.equal(le(primetime, x), x);
+  assert.equal(le({ ...primetime, originalLanguage: "fr" }), q);
+  assert.equal(le({ ...primetime, abonnementVf: true }), q);
+  assert.equal(le({ ...primetime, releases: [r("US", 4, "2026-11-03"), r("FR", 4, "2026-12-20")] }), q, "sortie en numérique en France : la VFF est là");
+});
