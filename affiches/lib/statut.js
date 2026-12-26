@@ -159,7 +159,10 @@ function sortieFilm(facts, today, sources) {
   // ni sorti, ni « Bientôt » (elle n'arrivera sans doute jamais).
   // La liste SANS VF a jusqu'à 60 jours de retard : un fichier VFF explicite (sources.vff) passe avant elle.
   if (estVieux(facts, today)) return facts.sansVf && !(sources && sources.vff) ? { sorti: false, statut: "sansvf" } : { sorti: true, statut: null };
-  const s = lues(sources);
+  // Sans numéro IMDb, sur aucune plateforme en France : aucun addon ne peut le trouver, comme des sources vides (la
+  // soirée « Avengers: Doomsday World Premiere », dite sortie d'après sa seule date). Même règle que l'addon (sansNumeroImdb).
+  const introuvable = facts.imdbId === null && !facts.plateformeFrance && !facts.abonnementVf;
+  const s = introuvable ? { vf: false, sources: 0 } : lues(sources);
   const { date: dispo, vers } = dispoChezSoi(facts.releases, facts.originalLanguage, facts.vod);
   const arrive = !!dispo && dispo <= today;
   // Sources lues, aucune en VF : en VO seulement, ou rien de publié du tout (空枪, film chinois sorti en numérique

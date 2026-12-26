@@ -5,7 +5,7 @@ import { IMG } from "./constantes.js";
 import { extraInfo } from "./infos.js";
 import { episodeNote } from "./notes-series.js";
 import { sansVfListe } from "./vod.js";
-import { dispoChezSoi, vffApresVo, seulementAuCinema, avecAbonnement, sansVf, enVfChezSoi } from "./sorties.js";
+import { dispoChezSoi, vffApresVo, seulementAuCinema, avecAbonnement, sansVf, sansNumeroImdb, enVfChezSoi } from "./sorties.js";
 import { sourcesVf } from "./avis.js";
 import { filmRecent, releaseNote, cinemaNote, avecDispoChezSoi, cinemaHere } from "./notes-films.js";
 import { donneesDuDepot } from "./depot.js";
@@ -56,9 +56,10 @@ export async function toMetas(env, ctx, results, kind, opts, today) {
   const cnc = kind === "movie" && opts.cfg && opts.cfg.f ? await agesCnc() : null;
   return results.map((it, i) => {
     const recent = kind === "movie" && filmRecent(infos[i].releases, today);
-    const lu = recent ? douteStudio(avecAbonnement(sources.get(ids[i]), infos[i].abonnementVf, it.original_language,
+    const introuvable = recent && infos[i].lu ? sansNumeroImdb(ids[i], infos[i].plateformeFr || infos[i].abonnementVf) : null;
+    const lu = introuvable || (recent ? douteStudio(avecAbonnement(sources.get(ids[i]), infos[i].abonnementVf, it.original_language,
       kind === "movie" && seulementAuCinema(infos[i].releases, it.original_language, today, infos[i].plateformeFr)), vffApresVo(infos[i].releases || [], today),
-      { langue: it.original_language, abonnement: infos[i].abonnementVf, societes: infos[i].societes }) : null;
+      { langue: it.original_language, abonnement: infos[i].abonnementVf, societes: infos[i].societes }) : null);
     // En VF chez soi aujourd'hui : la date américaine passée, ou les sources (voir enVfChezSoi), comme les affiches.
     const chezSoi = kind === "movie" ? dispoChezSoi(infos[i].releases, it.original_language, infos[i].vod, infos[i].abonnementVf) : { date: "", vers: false };
     const vf = kind === "movie" && enVfChezSoi(infos[i].releases, it.original_language, today, lu, infos[i].plateformeFr, infos[i].vod);

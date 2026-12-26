@@ -156,6 +156,14 @@ function vfDuFrancais(lu) {
 export const sansVf = (lu) => !!lu && !lu.vf;
 
 /**
+ * Titre récent sans numéro IMDb, sur aucune plateforme en France qui l'a en VF : les addons de sources cherchent par
+ * ce numéro, il n'y a donc rien à lancer. Compté comme des sources lues et vides ; avant, la date de TMDB décidait seule (la soirée
+ * « Avengers: Doomsday World Premiere », le 26 décembre 2026 : « Dispo depuis le 14 déc. », aucune source). Même règle
+ * que les affiches (affiches/lib/statut.js) et que les Tendances (sansImdb).
+ */
+export const sansNumeroImdb = (imdb, plateforme) => (imdb || plateforme ? null : { vf: false, sources: 0 });
+
+/**
  * Regardable chez soi en VF aujourd'hui (la règle des affiches, affiches/lib/statut.js) : des sources VF (même avant la
  * date), sinon la date de dispoChezSoi passée — le fichier américain est sorti —, sauf si ses sources n'ont pas la VF
  * ou s'il n'en a aucune (rien de publié : pas de VF non plus) ; sans sources lues (vieux film, service muet), la date

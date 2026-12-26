@@ -167,7 +167,7 @@ test("rangee_triee_apres_coup_page_suivante", async () => {
       return new Response(JSON.stringify({ results: [1, 2, 3].map((i) => ({ id: p * 10 + i, title: `F${p}-${i}`, original_language: "fr", release_date: jour(-60), popularity: 10 - i })), page: p, total_pages: 3 }));
     }
     const m = /\/movie\/(\d+)\?/.exec(u);
-    if (m) return new Response(JSON.stringify({ id: Number(m[1]), original_language: "fr", release_dates: { results: [{ iso_3166_1: "FR", release_dates: [{ type: 4, release_date: jour(-3) + "T00:00:00.000Z" }] }] } }));
+    if (m) return new Response(JSON.stringify({ id: Number(m[1]), imdb_id: "tt" + m[1], original_language: "fr", release_dates: { results: [{ iso_3166_1: "FR", release_dates: [{ type: 4, release_date: jour(-3) + "T00:00:00.000Z" }] }] } }));
     return new Response(JSON.stringify({ results: [] }));
   };
   const noms = async (path) => (await (await get(path)).json()).metas.map((m) => m.name);

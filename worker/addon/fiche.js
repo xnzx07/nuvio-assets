@@ -13,11 +13,11 @@ import { episodeOf, noteSerie, betweenSeasons } from "./notes-series.js";
 import { sansVfListe, estimationsVod, estimationDe, besoinEstimation } from "./vod.js";
 import {
   releaseDates, dispoChezSoi, vffApresVo, plateformeFrance, vfSurPlateforme, abonnementVf, seulementAuCinema,
-  avecAbonnement, sansVf,
+  avecAbonnement, sansVf, sansNumeroImdb,
 } from "./sorties.js";
 import { sourcesVf, avisDuJour, demanderSansVf } from "./avis.js";
 import { demanderTrackers } from "./tournees.js";
-import { releaseNote } from "./notes-films.js";
+import { releaseNote, filmRecent } from "./notes-films.js";
 import { GENRE_NAMES, SCENES } from "./cartes.js";
 import {
   bestImage, langueLogoOrigine, logoOrigine, afficheDeFrance, isVf, trailersDispo, vfTrailer, editDe, withEdit, withFileTrailer, premiereOfficielle,
@@ -143,7 +143,8 @@ export async function meta(env, kind, id, cfg, today, ctx, opts = {}) {
     movie && besoinEstimation(releases) ? estimationsVod().then((table) => estimationDe(table, imdb)) : null,
   ]);
   // En VO seulement (comme pas sorti : seule la VF compte) : d'après les sources seulement (voir releaseNote).
-  const etat = lu ? { vf: lu.vf, vo: sansVf(lu), vfq: !!lu.vfqPossible, vffLe: lu.vffLe, vffVers: !!lu.vffVers, vff: !!(lu.vf && lu.vff && !abonnementVf(wp, d.original_language, d.keywords)), vffDepuis: lu.vffDepuis, vfDepuis: lu.vfDepuis, torDepuis: lu.torDepuis, vffVu: lu.vffVu, incruste: !!(lu.vf && lu.incruste) } : { vf: movie && vfSurPlateforme(wp, d.original_language, d.keywords), surPlateforme: plateformeFrance(wp) };
+  const introuvable = movie && filmRecent(releases, today) && !!sansNumeroImdb(metaId.startsWith("tt"), vfSurPlateforme(wp, d.original_language, d.keywords) || abonnementVf(wp, d.original_language, d.keywords));
+  const etat = introuvable ? { vf: false, vo: true } : lu ? { vf: lu.vf, vo: sansVf(lu), vfq: !!lu.vfqPossible, vffLe: lu.vffLe, vffVers: !!lu.vffVers, vff: !!(lu.vf && lu.vff && !abonnementVf(wp, d.original_language, d.keywords)), vffDepuis: lu.vffDepuis, vfDepuis: lu.vfDepuis, torDepuis: lu.torDepuis, vffVu: lu.vffVu, incruste: !!(lu.vf && lu.incruste) } : { vf: movie && vfSurPlateforme(wp, d.original_language, d.keywords), surPlateforme: plateformeFrance(wp) };
   const note = (await sansVfListe()).has(imdb) ? "Sans VF"
     : movie ? releaseNote(releases, d.original_language, today, etat, vod) : await noteSerie(env, d, imdb, wp, today);
   // sans VF d'après les sources : relu sur les trackers à la prochaine tournée (demanderTrackers)
