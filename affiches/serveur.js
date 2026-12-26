@@ -32,7 +32,7 @@ import { makeNote } from "./api/note.js";
 import { creerNotesDisque } from "./lib/notes-disque.js";
 import { creerVues } from "./lib/vues.js";
 import { creerConnus } from "./lib/connus.js";
-import { creerReserveDisque } from "./lib/reserve-disque.js";
+import { creerReserveDisque, estCalme } from "./lib/reserve-disque.js";
 import { oublierAvisDuJour } from "./lib/qualite.js";
 import { ADDON_URL, resetMemo as resetTendances } from "./lib/tendances.js";
 import { tmdbGet } from "./lib/tmdb.js";
@@ -117,6 +117,7 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
   const dessinerEtGarder = async (service, chemin) => {
     const r = await dessinerStatique(service, BASE, chemin, fetchImpl);
     if (r.jpg) {
+      calmes.set(chemin, estCalme(r));
       surDisque.garder(chemin, r, secondesAvantBascule(horloge()));
       prevoirKalyo(chemin);
     }
@@ -182,6 +183,15 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
   // Une affiche déjà vue s'affiche tout de suite (SWR), même passé son délai : l'appareil la redemande ensuite en fond
   // et prend la nouvelle (VF arrivée, saison) au passage suivant. Chrome, la télé et Android le font ; Safari revalide.
   const GARDE_VUE = ", stale-while-revalidate=604800";
+  // Seulement si rien dessus ne suit le jour : « DÈS LE 23 DÉC. », en gris, ressortait le 27 alors que le film était là
+  // (Cliff Booth, Ghost Soldier, 2026). Une affiche avec une date, un statut ou une VF attendue est revérifiée (304 si
+  // elle n'a pas changé), comme une affiche dont on ne sait rien.
+  const calmes = new Map();   // chemin → rien dessus ne suit le jour
+  async function estCalmeIci(chemin) {
+    if (!calmes.has(chemin)) calmes.set(chemin, !!(await surDisque.lire(chemin))?.calme);
+    return calmes.get(chemin);
+  }
+  const gardeDe = (chemin, secondes, calme) => (classee(chemin) || !calme ? GARDE_CLASSEE : `public, max-age=${secondes}${GARDE_VUE}`);
   // Pas les titres des tendances : leur N° change dans la journée, et l'appareil ressortait d'abord l'ancienne (Spider-Man
   // « N°2 » à côté du grand 3 de sa rangée, le 22 décembre 2026). Revérifiés après 5 minutes, par leur ETag (304 si rien
   // n'a changé). Les 60 premiers : un titre qui entre dans le top 20 en vient presque toujours.
@@ -189,10 +199,10 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
   const classes = { movie: new Set(), series: new Set() };   // tt… et tmdb:…, voir noterClasses
   const classee = (chemin) => { const a = cheminValable(chemin); return !!a && classes[a.type].has(a.id); };
   function jpgDuServeur(jpg, retard, chemin, connue) {
-    const tetes = { ...CORS_AFFICHE, "Content-Type": "image/jpeg", "Cache-Control": retard ? "public, max-age=120" : `public, max-age=600${GARDE_VUE}` };
+    const tetes = { ...CORS_AFFICHE, "Content-Type": "image/jpeg", "Cache-Control": retard ? "public, max-age=120" : gardeDe(chemin, 600, calmes.get(chemin)) };
     if (retard) return new Response(jpg, { headers: tetes });
     // L'empreinte pour toutes : sans elle, un iPhone retéléchargeait l'image entière toutes les 10 minutes.
-    const etag = `"${empreinte(jpg)}"`, entieres = { ...tetes, ...(classee(chemin) ? { "Cache-Control": GARDE_CLASSEE } : {}), ETag: etag };
+    const etag = `"${empreinte(jpg)}"`, entieres = { ...tetes, ETag: etag };
     return String(connue || "").includes(etag) ? new Response(null, { status: 304, headers: entieres }) : new Response(jpg, { headers: entieres });
   }
   // File des dessins à la demande : les pages web passent devant (voir DESSINS_EN_MEME_TEMPS).
@@ -268,9 +278,9 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
     } catch { return null; }
   }
   const renvoiAuFichier = (p) => new Response(null, { status: 302, headers: { ...CORS_AFFICHE, Location: `${statiques}${PREFIXE}${p}`, "Cache-Control": "public, max-age=300" } });
-  async function servirEnLigne(p, hash, connue) {
+  async function servirEnLigne(p, chemin, hash, connue) {
     const etag = `"${hash}"`, tetes = { ...CORS_AFFICHE, "Content-Type": "image/jpeg" };
-    const entieres = { ...tetes, "Cache-Control": classee(p.replace(/%3A/gi, ":")) ? GARDE_CLASSEE : `public, max-age=3600${GARDE_VUE}`, ETag: etag };
+    const entieres = { ...tetes, "Cache-Control": gardeDe(chemin, 3600, await estCalmeIci(chemin)), ETag: etag };
     if (String(connue || "").includes(etag)) return new Response(null, { status: 304, headers: entieres });
     const jpg = gardees.get(hash);
     if (jpg) {
@@ -316,10 +326,11 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
       if (att) return jpgDuServeur(att.jpg, att.retard, chemin, req.headers["if-none-match"]);
       if (!enLigne.connu) return renvoiAuFichier(p);   // liste pas encore lue : on ne sait pas
       const x = enLigne.connu.get(chemin);
-      if (x) return servirEnLigne(p, x.hash, req.headers["if-none-match"]);
+      if (x) return servirEnLigne(p, chemin, x.hash, req.headers["if-none-match"]);
       const d = await surDisque.lire(chemin);
       if (d) {
         etat.relues++;
+        calmes.set(chemin, d.calme);
         // Encore montrable mais à revoir (la VF a pu arriver) : montrée, et redessinée derrière.
         if (!d.fraiche) dessinerPourNuvio(chemin).catch(() => {});
         return jpgDuServeur(d.jpg, !d.fraiche, chemin, req.headers["if-none-match"]);

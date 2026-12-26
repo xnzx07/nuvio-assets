@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { empreinte } from "../lib/statiques.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -122,4 +123,26 @@ test("serveur_prepare_les_affiches_de_kalyo_derriere_les_autres", async (t) => {
   for (let i = 0; i < 150 && s.etat.prevues < 2; i++) await new Promise((ok) => setTimeout(ok, 100));
   assert.equal(s.etat.prevues, 2);
   assert.equal(fiches.length, 1, "la fiche de TMDB relue en mémoire");
+});
+
+// Cliff Booth, « DÈS LE 23 DÉC. » en gris, ressorti par l'appareil le 27 décembre 2026 alors que le film était là.
+test("une_affiche_datee_n_est_jamais_ressortie_perimee_par_l_appareil", async (t) => {
+  const { dossier, r, h } = essai(t);
+  const films = { calme: "tt1", datee: "tt2", aRevoir: "tt3" };
+  const lien = (id, style = "signature") => `/${style}/movie/landscape/${id}.jpg`;
+  for (const style of ["signature", "maison"]) {
+    await r.garder(lien(films.calme, style), { jpg, duree: 604800 });
+    await r.garder(lien(films.datee, style), { jpg, duree: 7200 });
+    await r.garder(lien(films.aRevoir, style), { jpg, revoir: true, duree: 3600 }, 8 * 3600);
+  }
+  const s = creerServeur({ horloge: () => h.now, env: { TMDB_API_KEY: "x", PORT: "8798", SERVEUR_URL: "https://srv.test", AFFICHES_PAR_SERVEUR: "on", AFFICHES_STATIQUES: "https://statiques.test", DESSINS_DISQUE: dossier, LISTE_DISQUE: join(dossier, "..", "x-liste.json") },
+    fetchImpl: async () => new Response("image", { headers: { "Content-Type": "image/jpeg" } }) });
+  // « maison » : en ligne ; « signature » : seulement sur le disque
+  s.enLigne.connu = new Map(Object.values(films).map((id) => [lien(id, "maison"), { chemin: lien(id, "maison"), hash: empreinte(jpg) }]));
+  for (const style of ["signature", "maison"]) {
+    const garde = async (id) => (await s.route({ url: lien(id, style), headers: {} })).headers.get("Cache-Control");
+    assert.match(await garde(films.calme), /stale-while-revalidate=604800$/, style);
+    assert.equal(await garde(films.datee), "public, max-age=300", style);
+    assert.equal(await garde(films.aRevoir), "public, max-age=300", style);
+  }
 });
