@@ -63,6 +63,26 @@ test("streamfusion_sans_les_flux_filmes_en_salle", async () => {
   assert.deepEqual(await (await sf("movie/tt812", "cle-relais", e)).json(), { vf: true, sources: 1, qualite: { u: 0, x: null, p: 0, f: 1, a: 0 }, vff: true });
 });
 
+// Un fichier japonais marqué 🇫🇷 par StreamFusion (Godzilla Minus Zero, 26 déc. 2026) : une source, pas une VF. Le français
+// lu dans le fichier (« ✓ »), ou dit par le nom, reste une VF ; un mot du titre n'est pas une langue.
+test("streamfusion_un_nom_japonais_n_est_pas_une_vf", async () => {
+  const noms = {
+    tt814: "Godzilla.Minus.Zero.2026.JAPANESE.WEBDL-720p.8bit.x264.AAC.2.0-rothebehap\n🔊 🇫🇷  ☠️ rothebehap\n🔍 V3X - Cache 💾 1.04GB",
+    tt815: "Film.2026.JAPANESE.1080p.WEB-DL.x264-ABC\n🔊 🇫🇷 • 🇯🇵   ✓  ☠️ ABC",
+    tt816: "Film.2026.KOREAN.MULTi.1080p.WEB-DL.x264-ABC\n🔊 🇫🇷",
+    tt817: "The.German.Doctor.2026.FRENCH.1080p.WEB-DL.x264-ABC\n🔊 🇫🇷",
+    tt818: "The.German.Doctor.2026.1080p.WEB-DL.x264-ABC\n🔊 🇫🇷",
+  };
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (!u.startsWith("https://sf.test/c/stream/")) return new Response("{}");
+    return Response.json({ streams: [{ name: "⚡instant\nAllDebrid\n(720p)", description: noms[(/tt\d+/.exec(u) || [])[0]], url: "https://sf.test/play" }] });
+  };
+  const e = { ...env, SF_PLAFOND: "10" };
+  assert.deepEqual(await (await sf("movie/tt814", "cle-relais", e)).json(), { vf: false, sources: 1 });
+  for (const id of ["tt815", "tt816", "tt817", "tt818"]) assert.equal((await (await sf(`movie/${id}`, "cle-relais", e)).json()).vf, true, id);
+});
+
 // « Aucun résultat » sans source écartée (film sorti en numérique la veille, pas encore de fichier : 空枪) : pas de VF,
 // compté comme une source en VO, pour que la date ne décide pas seule. Et le compte par origine.
 test("streamfusion_aucun_resultat_veut_dire_sans_vf", async () => {

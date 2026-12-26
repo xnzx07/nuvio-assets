@@ -180,6 +180,14 @@ const SALLE_NOM = /\b(CAM|TeleSync|TeleCine)\b/i;
 const SALLE_FICHIER = /\b(19|20)\d{2}\b.*\b(HD-?CAM|CAM-?RIP|CAM|HD-?TS|TELESYNC|TS|HD-?TC|TELECINE|TC)\b/i;
 const filmeEnSalle = (s) => SALLE_NOM.test(s.name || "") || SALLE_FICHIER.test(`${s.title || ""} ${s.description || ""}`);
 /**
+ * Un fichier dont le nom ne donne qu'une langue étrangère, après l'année ou l'épisode : pas une VF, même avec un 🇫🇷 posé
+ * par StreamFusion, sauf des pistes lues (« ✓ »). « Godzilla.Minus.Zero.2026.JAPANESE.WEBDL-720p…-rothebehap », seul
+ * fichier, disait le film « Déjà dispo » (26 décembre 2026). La même règle que Kalyo (web/src/addons/streamInfo.ts).
+ */
+const NOM_ETRANGER = /(?:(?:19|20)\d{2}|S\d{1,2}(?:E\d{1,4})?)[^\n|]*?[ ._[(-](?:JAPANESE|JAP|KOREAN|CHINESE|MANDARIN|CANTONESE|HINDI|TAMIL|TELUGU|THAI|GERMAN|SPANISH|CASTELLANO|LATINO|ITALIAN|RUSSIAN|PORTUGUESE|TURKISH|POLISH|SWEDISH|DANISH|NORWEGIAN|DUTCH)(?=$|[ ._\])|-])/im;
+const NOM_FRANCAIS = /(?:^|[ ._[(+-])(?:MULTI\w*|TRUEFRENCH|FRENCH|VF[FQI2]?|VOF|FR|FRE|FRA)(?=$|[ ._\])+|-])/im;
+const autreLangue = (t) => NOM_ETRANGER.test(t) && !NOM_FRANCAIS.test(t) && !t.includes("✓");
+/**
  * La VF d'après Lumio (secret LUMIO_URL : un lien de profil Lumio réglé sur le français, sans VFQ, langues vérifiées :
  * il lit la langue dans le fichier, pas dans son nom). Des sources = de la VF ; un message « ⚙️ » qui dit qu'aucune ne
  * passe les filtres = pas de VF (By Any Means, en VFQ seulement, que Torrentio et le nom « FRENCH » donnaient en VF).
@@ -283,7 +291,7 @@ async function lireVfLumio(env, cles) {
       // Mongoose, le 4 novembre 2026 : un seul fichier, MULTI, « 🌍 🇬🇧 »). « 💬 » : des sous-titres, pas le son (Scene, film
       // tamoul, le 8 décembre 2026). Ni drapeau ni « 💬 » : on le croit.
       const sansFrancais = (s) => /🌍|💬|[\u{1F1E6}-\u{1F1FF}]{2}/u.test(texte(s)) && !texte(s).includes("🇫🇷");
-      const vraies = fichiers.filter((s) => !sansFrancais(s));
+      const vraies = fichiers.filter((s) => !sansFrancais(s) && !autreLangue(texte(s)));
       if (vraies.length) return [cle, avisDesFichiers(vraies, texte)];
       if (fichiers.length) return [cle, { vf: false, sources: fichiers.length }];
       // « 68 sources, mais aucune ne passe vos filtres », « Aucune source trouvée » : il a cherché, rien en VF.
@@ -635,7 +643,7 @@ async function refusStreamFusion(env, cle) {
   if (!streams) return null;
   const vide = streams.find((s) => /aucun r[ée]sultat/i.test(texteFlux(s)));
   if (vide) return /[1-9]\d*\s+exclus\b/i.test(texteFlux(vide)) && /langu/i.test(texteFlux(vide)) ? "non" : null;
-  return streams.length ? "vf" : null;
+  return streams.some((s) => !autreLangue(texteFlux(s))) ? "vf" : null;
 }
 
 async function lireVfStreamFusion(env, cles) {
@@ -659,7 +667,9 @@ async function lireVfStreamFusion(env, cles) {
       // Des sources VF (celles qu'on peut lire, en cache chez le débrideur) : leur qualité aussi (« 4K DV » en VF).
       // Sans celles filmées dans une salle de cinéma (CAM, TS, TC) : pas une sortie (voir filmeEnSalle).
       const vraies = await duBonFilm(env, cle, streams.filter((s) => !filmeEnSalle(s)), texte);
-      return [cle, vraies.length ? avisDesFichiers(vraies, texte, true) : { vf: false, sources: 0 }];
+      // Un nom qui dit une autre langue (autreLangue) : une source, pas une VF.
+      const fr = vraies.filter((s) => !autreLangue(texte(s)));
+      return [cle, fr.length ? avisDesFichiers(fr, texte, true) : { vf: false, sources: vraies.length }];
     } catch (e) { return null; }
   }));
   return new Map(lus.filter(Boolean));
