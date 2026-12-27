@@ -26,7 +26,7 @@ let memo = new Map();
 // la base) : video → qualité ou null. Posé par serveur.js ; sans lui, rien.
 let secours = null;
 export const definirSecours = (f) => { secours = f; };   // "movie/tt…" ou "series/tt…:saison:1" → { promesse, until }
-export function resetMemo() { memo = new Map(); avisMemo = new Map(); }
+export function resetMemo() { memo = new Map(); avisMemo = new Map(); refusJusqua = 0; }
 export const tailleMemo = () => memo.size;
 
 const UHD = /\b(2160p|4k|uhd)\b/i;
@@ -253,11 +253,17 @@ export function douteDesDates(q, faits, today) {
 }
 const LANGUES = ["multi", "vf", "vostfr", "vo"];
 
+/** Torrentio refuse (403, 429) : dix minutes sans rien lui demander, il bloquerait l'adresse du serveur pour de bon. */
+const PAUSE_REFUS_MS = 600 * 1000;
+let refusJusqua = 0;
+
 /** Qualité lue directement chez Torrentio pour une vidéo (« movie/tt… », « series/tt…:3:1 ») ; null si échec. */
 export async function lireTorrentio(video, fetchImpl = fetch) {
+  if (Date.now() < refusJusqua) return null;
   try {
     // Les flux en français d'abord : sinon, pour un titre très partagé, ils passent après ceux que Torrentio renvoie.
     const res = await fetchImpl(`${TORRENTIO}/language=french/stream/${video}.json`, { signal: AbortSignal.timeout(DELAI_MS) });
+    if (res.status === 403 || res.status === 429) refusJusqua = Date.now() + PAUSE_REFUS_MS;
     if (!res.ok) { console.warn(`Torrentio ${res.status} pour ${video}`); return null; }
     const d = await res.json();
     return parseQuality(d && d.streams);

@@ -950,11 +950,11 @@ test("vfq_possible_moitie_noir_et_blanc", async () => {
     const base = internet({ detail: avecSorties([4, jour(-20)]) });
     const relais = async (u) => Response.json({ uhd: false, extra: null, fhd: true, hdr10p: false, atmos: false, vf: true, sources: 8, langue: "vf", vffImpossible: true, vfqPossible: true });
     const f = async (url, opts = {}) => {
-      if (String(url).startsWith("https://relais.test/qualite/")) return relais(url);
+      if (new URL(String(url)).pathname.startsWith("/qualite/")) return relais(url);
       if (String(url) === "https://addon.test/sf/movie/tt15239678.json") return json(avis);
       return base(url, opts);
     };
-    const res = await makeHandler({ fetchImpl: f, env: { ...env, RESERVE: "off", STREAMFUSION: "off", RELAIS_KEY: "cle", ADDON_URL: "https://addon.test", AVIS_DU_JOUR: "on", QUALITE_RELAIS: "https://relais.test" } })(req("type=movie&shape=poster&id=tt15239678"));
+    const res = await makeHandler({ fetchImpl: f, env: { ...env, RESERVE: "off", STREAMFUSION: "off", RELAIS_KEY: "cle", ADDON_URL: "https://addon.test", AVIS_DU_JOUR: "on" } })(req("type=movie&shape=poster&id=tt15239678"));
     assert.equal(res.status, 200);
     return { vf: /vf=(\w+)/.exec(res.headers.get("X-Affiche-Sortie"))[1], jpg: Buffer.from(await res.arrayBuffer()) };
   };
@@ -976,8 +976,8 @@ test("torrentio_en_panne_garde_vfq_possible_et_se_redessine", async () => {
     r4();
     const base = internet({ detail: json({ ...film, original_language: "en", release_dates: { results: [{ iso_3166_1: "US", release_dates: [{ type: 4, release_date: jour(-20) }] }] } }) });
     const relais = () => (torrentio ? json({ uhd: true, extra: "HDR", fhd: true, hdr10p: false, atmos: false, vf: true, sources: 8, langue: "vf", vffImpossible: true, vfqPossible: true }) : json({ erreur: true }));
-    const f = async (url, opts = {}) => (String(url).startsWith("https://relais.test/qualite/") ? relais() : String(url) === "https://addon.test/sf/movie/tt15239678.json" ? json(avis) : base(url, opts));
-    const res = await makeHandler({ fetchImpl: f, env: { ...env, RESERVE: "off", STREAMFUSION: "off", RELAIS_KEY: "cle", ADDON_URL: "https://addon.test", AVIS_DU_JOUR: "on", QUALITE_RELAIS: "https://relais.test" } })(req("type=movie&shape=poster&id=tt15239678"));
+    const f = async (url, opts = {}) => (new URL(String(url)).pathname.startsWith("/qualite/") ? relais() : String(url) === "https://addon.test/sf/movie/tt15239678.json" ? json(avis) : base(url, opts));
+    const res = await makeHandler({ fetchImpl: f, env: { ...env, RESERVE: "off", STREAMFUSION: "off", RELAIS_KEY: "cle", ADDON_URL: "https://addon.test", AVIS_DU_JOUR: "on" } })(req("type=movie&shape=poster&id=tt15239678"));
     assert.equal(res.status, 200);
     return { etat: res.headers.get("X-Affiche-Etat"), image: createHash("sha1").update(Buffer.from(await res.arrayBuffer())).digest("hex") };
   };

@@ -91,8 +91,11 @@ test("statique_adresses_refusees", async () => {
 // style tout prêt vers son dossier, un réglage perso vers /perso/<code>[-<code du paysage>]/, rien vers « maison ».
 test("vercel_renvoie_chaque_style_vers_les_fichiers", () => {
   const v = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8"));
-  assert.ok(!v.rewrites.some((r) => r.destination.startsWith("/api/affiche")), "plus de dessin chez Vercel");
-  const r = v.redirects;
+  // Aucune adresse ne lance de calcul chez Vercel (compte coupé 30 jours le 27 décembre 2026) : tout part ailleurs.
+  assert.equal(v.rewrites, undefined, "rien n'est calculé chez Vercel");
+  assert.ok(v.redirects.every((x) => /^https:\/\//.test(x.destination)));
+  for (const p of ["/qualite/:type/:video.json", "/tendances/:type.json", "/notes/:imdb.json", "/vf.json", "/anilist.json", "/api/:chemin*"]) assert.ok(v.redirects.some((x) => x.source === p), p);
+  const r = v.redirects.filter((x) => x.source.endsWith(".jpg"));
   for (const nom of Object.keys(STYLES)) {
     const s = parametresDuStyle(nom).get("s");
     if (!s) continue;
@@ -178,19 +181,31 @@ test("statique_meme_affiche_absente_une_seule_ecriture", async () => {
   assert.ok(ecrits.every((e) => !/COUNT/i.test(e.sql)));
 });
 
-// Le serveur des affiches (Oracle, Paris) : Torrentio le refuse, la VF et la qualité passent par le relais /qualite de
-// Vercel aux États-Unis (QUALITE_RELAIS), avec la clé, et jamais avec StreamFusion (pas de &sf=1).
-test("serveur_lit_la_qualite_chez_le_relais_americain", async () => {
+// Le serveur des affiches lit la VF et la qualité par son propre relais /qualite, avec la clé, jamais avec StreamFusion (pas de
+// &sf=1), et jamais chez Vercel, même si son réglage le dit encore.
+test("serveur_lit_la_qualite_chez_lui_jamais_chez_vercel", async () => {
   const { creerServeur } = await import("../serveur.js");
   const appels = [];
   const fetchImpl = async (url, init) => {
     appels.push([String(url), new Headers((init && init.headers) || {}).get("X-Relais-Cle")]);
     return Response.json({ uhd: false, extra: null, vf: true, sources: 3, langue: "multi" });
   };
-  const s = creerServeur({ env: { RELAIS_KEY: "k", TMDB_API_KEY: "x", PORT: "8798", QUALITE_RELAIS: "https://relais.test" }, fetchImpl });
+  const s = creerServeur({ env: { RELAIS_KEY: "k", TMDB_API_KEY: "x", PORT: "8798", QUALITE_RELAIS: "https://ancien.vercel.app" }, fetchImpl });
   const r = await s.route({ url: "/vf.json?v=movie/tt7777777", headers: { "x-relais-cle": "k" } });
   assert.deepEqual(await r.json(), { "movie/tt7777777": { vf: true, sources: 3, langue: "multi" } });
-  assert.deepEqual(appels, [["https://relais.test/qualite/movie/tt7777777.json?v=3", "k"]]);
+  assert.deepEqual(appels, [["http://127.0.0.1:8798/qualite/movie/tt7777777.json?v=3", "k"]]);
+});
+
+// Torrentio refuse l'adresse du serveur (429) : plus aucune demande pendant dix minutes.
+test("torrentio_refuse_pause_de_dix_minutes", async () => {
+  const { lireTorrentio, resetMemo } = await import("../lib/qualite.js");
+  resetMemo();
+  let n = 0;
+  const f = async () => { n++; return new Response("", { status: 429 }); };
+  assert.equal(await lireTorrentio("movie/tt1", f), null);
+  assert.equal(await lireTorrentio("movie/tt2", f), null);
+  assert.equal(n, 1);
+  resetMemo();
 });
 
 // La file se lit par l'index sur apres, sans OR (qui relisait toute la table à chaque passage, 26 octobre 2026) ; une

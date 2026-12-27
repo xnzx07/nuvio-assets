@@ -230,7 +230,7 @@ export function makeHandler({ fetchImpl = fetch, env = process.env } = {}) {
       if (type === "movie") lireEstimations(fetchImpl, 0).catch(() => {});
       const relais = new URL(request.url).origin;
       if (tendance) lireRang(env, type, 0, fetchImpl, relais).catch(() => {});
-      if (type === "movie" && id.startsWith("tt") && qualite) preparerQualite(id, fetchImpl, env.QUALITE_RELAIS || relais, env.RELAIS_KEY);
+      if (type === "movie" && id.startsWith("tt") && qualite) preparerQualite(id, fetchImpl, relais, env.RELAIS_KEY);
       let facts = await chrono.mesure("tmdb", titleFacts(env, { type, id, imdb }, fetchImpl, { plateforme: reglages.plateforme.on, vo: reglages.titre.on && reglages.titre.langue === "vo", credits: reglages.titre.on && reglages.infos.ligne2 === "realisateur" }));
       if (!facts) return absent();
       // Film en salle aux États-Unis sans date numérique : son estimation d'après son distributeur américain, la même
@@ -282,7 +282,7 @@ export function makeHandler({ fetchImpl = fetch, env = process.env } = {}) {
       // possible avant de les attendre (affiche absente) : leur échec ne doit pas rester sans suite.
       // La photo du jour sert aussi sans le réglage Tendance, dès que la VF compte : elle porte l'avis VF de l'addon
       // (StreamFusion).
-      const qualiteLue = lireSources ? chrono.mesure("qualite", qualiteATemps(type, facts, fetchImpl, env.QUALITE_RELAIS || relais, env.RELAIS_KEY, request.headers.get("X-Apercu") === "1" ? ATTENTE_APERCU_MS : ATTENTE_QUALITE_MS, env.STREAMFUSION !== "off")) : { enRetard: false, quality: null };
+      const qualiteLue = lireSources ? chrono.mesure("qualite", qualiteATemps(type, facts, fetchImpl, relais, env.RELAIS_KEY, request.headers.get("X-Apercu") === "1" ? ATTENTE_APERCU_MS : ATTENTE_QUALITE_MS, env.STREAMFUSION !== "off")) : { enRetard: false, quality: null };
       // L'avis du jour seulement si Torrentio n'est pas sûr de la VF (vff : un fichier TRUEFRENCH, VFF…) : chaque avis
       // de l'addon peut être une demande au compte AllDebrid de la personne (Lumio, StreamFusion). S'il ne voit que de
       // la VFQ (quebec), l'avis ne compte que s'il prouve la VFF par ses noms (vff) : sinon Lumio et StreamFusion prennent

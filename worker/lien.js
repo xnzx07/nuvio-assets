@@ -5,7 +5,7 @@
  * On choisit : copier le lien, ou copier le contenu du fichier (une configuration JSON, par exemple).
  * Un lien d'affiches (QR code de la régie) : seulement « Copier le lien », avec l'endroit où le coller dans Nuvio.
  */
-import { AFFICHES_URL, LOGO_V } from "./reglages.js";
+import { ANCIENNES_AFFICHES, LOGO_V } from "./reglages.js";
 import { feuilles } from "./statique.js";
 
 export function lienPage({ origin }) {
@@ -81,7 +81,7 @@ summary.aide { padding: 10px 0; cursor: pointer; }
   // Seuls les addons du guide (ce site, Torrentio, OpenSubtitles) ont le bouton d'installation directe.
   let site = "";
   try { site = new URL(valeur).hostname; } catch (e) {}
-  const AFFICHES = ${JSON.stringify(new URL(AFFICHES_URL).hostname)};
+  const AFFICHES = ${JSON.stringify(ANCIENNES_AFFICHES)};
   const connu = [location.hostname, AFFICHES, "torrentio.strem.fun", "opensubtitles-v3.strem.io"].includes(site);
   $("site").textContent = "Lien vers " + (site || "?") + (connu ? "" : " : un site qui n'est pas dans le guide, vérifie que tu l'attendais.");
   $("site").hidden = false;

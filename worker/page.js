@@ -431,7 +431,7 @@ ${copy ? HOTE_HTML : ""}
         <div class="regie-import" id="regie-import" role="region" aria-label="Importer un lien d'affiches" hidden>
           <label for="regie-import-lien">Colle un lien d'affiches (le tien, ou celui de quelqu'un) pour reprendre ses réglages :</label>
           <div class="regie-import-ligne">
-            <input type="text" id="regie-import-lien" spellcheck="false" autocomplete="off" placeholder="https://affiches-catalogue-fr.vercel.app/{type}/{shape}/{id}.jpg?…">
+            <input type="text" id="regie-import-lien" spellcheck="false" autocomplete="off" placeholder="https://affichesfr.pages.dev/{type}/{shape}/{id}.jpg?…">
             <button type="button" class="btn solid" id="regie-import-ok">Importer</button>
           </div>
           <p class="regie-import-msg" id="regie-import-msg" aria-live="polite"></p>

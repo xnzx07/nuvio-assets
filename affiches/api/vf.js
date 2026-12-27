@@ -23,9 +23,9 @@ export function makeVf({ fetchImpl = fetch, env = process.env } = {}) {
       return new Response(null, { status: 404, headers: { "Cache-Control": "public, max-age=3600", "Vercel-CDN-Cache-Control": "max-age=3600" } });
     }
     const sansCle = relaisRefuse(request, env);
-    // QUALITE_RELAIS : un relais /qualite que Torrentio accepte (Vercel aux États-Unis), pour un service hébergé là où il
-    // refuse (le serveur des affiches, chez Oracle à Paris).
-    const relais = env.QUALITE_RELAIS || url.origin;
+    // Le relais /qualite de ce service, jamais celui de Vercel : le serveur des affiches y passait (QUALITE_RELAIS), et ses
+    // lectures ont dépensé tout le temps de calcul du compte Vercel, coupé 30 jours le 27 décembre 2026.
+    const relais = url.origin;
     const lus = await Promise.all(ids.map(async (id) => {
       const [type, video] = id.split("/");
       const [imdb, saison] = video.split(":");

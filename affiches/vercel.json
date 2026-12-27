@@ -13,14 +13,13 @@
     { "source": "/:type(movie|series)/:shape(poster|landscape)/:id.jpg", "has": [{ "type": "query", "key": "s", "value": "1\\.(?<s>[0-9A-Za-z]{2,600})" }, { "type": "query", "key": "sp", "value": "1\\.(?<sp>[0-9A-Za-z]{2,600})" }], "destination": "https://affiches.xnzxflix.workers.dev/perso/:s-:sp/:type/:shape/:id.jpg", "permanent": false },
     { "source": "/:type(movie|series)/:shape(poster|landscape)/:id.jpg", "has": [{ "type": "query", "key": "sp", "value": "1\\.(?<sp>[0-9A-Za-z]{2,600})" }], "destination": "https://affiches.xnzxflix.workers.dev/perso/0-:sp/:type/:shape/:id.jpg", "permanent": false },
     { "source": "/:type(movie|series)/:shape(poster|landscape)/:id.jpg", "has": [{ "type": "query", "key": "s", "value": "1\\.(?<s>[0-9A-Za-z]{2,600})" }], "destination": "https://affiches.xnzxflix.workers.dev/perso/:s/:type/:shape/:id.jpg", "permanent": false },
-    { "source": "/:type(movie|series)/:shape(poster|landscape)/:id.jpg", "destination": "https://affiches.xnzxflix.workers.dev/maison/:type/:shape/:id.jpg", "permanent": false }
-  ],
-  "rewrites": [
-    { "source": "/qualite/:type/:video.json", "destination": "/api/qualite?type=:type&video=:video" },
-    { "source": "/tendances/:type.json", "destination": "/api/tendances?type=:type" },
-    { "source": "/notes/:imdb.json", "destination": "/api/notes?imdb=:imdb" },
-    { "source": "/vf.json", "destination": "/api/vf" },
-    { "source": "/anilist.json", "destination": "/api/anilist" }
+    { "source": "/:type(movie|series)/:shape(poster|landscape)/:id.jpg", "destination": "https://affiches.xnzxflix.workers.dev/maison/:type/:shape/:id.jpg", "permanent": false },
+    { "source": "/qualite/:type/:video.json", "destination": "https://141-145-210-31.sslip.io/qualite/:type/:video.json", "permanent": false },
+    { "source": "/tendances/:type.json", "destination": "https://141-145-210-31.sslip.io/tendances/:type.json", "permanent": false },
+    { "source": "/notes/:imdb.json", "destination": "https://141-145-210-31.sslip.io/notes/:imdb.json", "permanent": false },
+    { "source": "/vf.json", "destination": "https://141-145-210-31.sslip.io/vf.json", "permanent": false },
+    { "source": "/anilist.json", "destination": "https://141-145-210-31.sslip.io/anilist.json", "permanent": false },
+    { "source": "/api/:chemin*", "destination": "https://141-145-210-31.sslip.io/", "permanent": false }
   ],
   "functions": {
     "api/affiche.js": { "includeFiles": "{fonts/**,node_modules/harfbuzzjs/hb.wasm,node_modules/satori/yoga.wasm,lib/dessin.js,lib/habillage.js,lib/polices.js,package.json}" },

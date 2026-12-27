@@ -108,12 +108,14 @@ const pageHTML = ({ id, chap, side, title, sub, body, parent }) =>
   <div class="nv-vp"><div class="nv-ct">${body}<i class="nv-ring" aria-hidden="true"></i></div></div>
 </div>`;
 
-// Le service d'affiches de Vercel (dossier affiches/) : ses relais servent encore à l'addon tant que le serveur des
-// affiches n'est pas là (relaisUrl) ; ses anciennes adresses d'affiches renvoient vers les fichiers statiques.
-export const AFFICHES_URL = "https://affiches-catalogue-fr.vercel.app";
+// Le serveur des affiches (affiches/serveur.js) : ses relais servent aussi aux copies de l'addon sans RELAIS_URL. Jamais
+// Vercel : ses 4 h de calcul par mois y passaient, et tout le compte a été coupé 30 jours le 27 décembre 2026.
+export const AFFICHES_URL = "https://141-145-210-31.sslip.io";
+/** L'ancienne adresse des affiches, chez Vercel : seulement pour reconnaître les liens déjà collés dans Nuvio. */
+export const ANCIENNES_AFFICHES = "affiches-catalogue-fr.vercel.app";
 /**
  * Les relais du service d'affiches (VF des sources, photo des tendances, AniList, aperçus de la régie) : le serveur des
- * affiches (secret RELAIS_URL, son adresse https) quand il est là, sinon le service de Vercel.
+ * affiches (secret RELAIS_URL, son adresse https) quand il est là, sinon son adresse connue.
  */
 export const relaisUrl = (env) => env.RELAIS_URL || env.AFFICHES_URL || AFFICHES_URL;
 /**
