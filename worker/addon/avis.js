@@ -368,15 +368,28 @@ let avisPret = null;
 export const preparerAvis = (env) => (avisPret = avisPret || env.LIENS.prepare("CREATE TABLE IF NOT EXISTS avis_vf (cle TEXT PRIMARY KEY, avis TEXT NOT NULL, t INTEGER NOT NULL, depuis INTEGER)").run()
   .catch((e) => { avisPret = null; throw e; }));
 
+/**
+ * Les lignes d'une table pour des clés, par paquets de 100 : D1 refuse plus de 100 paramètres par requête, et la tournée des
+ * trackers, avec 2 438 films d'un coup, n'a plus rien lu du 20 au 27 décembre 2026. debut : « SELECT … FROM table ».
+ */
+const PARAMETRES_MAX = 100;
+export async function lignesParCle(env, debut, cles) {
+  const lignes = [];
+  for (let i = 0; i < cles.length; i += PARAMETRES_MAX) {
+    const lot = cles.slice(i, i + PARAMETRES_MAX);
+    const { results } = await env.LIENS.prepare(`${debut} WHERE cle IN (${lot.map((_, j) => `?${j + 1}`).join(", ")})`).bind(...lot).all();
+    lignes.push(...(results || []));
+  }
+  return lignes;
+}
+
 /** Les avis de la mémoire commune pour ces clés (lus par la clé, jamais toute la table) : Map clé → { avis, t, depuis }. */
 export async function lireAvisGardes(env, cles) {
   const lus = new Map();
   if (!env.LIENS || !cles.length) return lus;
   try {
     await preparerAvis(env);
-    const { results } = await env.LIENS.prepare(`SELECT cle, avis, t, depuis FROM avis_vf WHERE cle IN (${cles.map((_, i) => `?${i + 1}`).join(", ")})`)
-      .bind(...cles).all();
-    for (const r of results || []) {
+    for (const r of await lignesParCle(env, "SELECT cle, avis, t, depuis FROM avis_vf", cles)) {
       try { lus.set(r.cle, { avis: JSON.parse(r.avis), t: r.t, depuis: r.depuis || null }); } catch (e) { /* ligne illisible : redemandée */ }
     }
   } catch (e) { console.warn(`avis gardés : ${e && e.message}`); }
@@ -398,10 +411,8 @@ export async function joursVffCommuns(env, avisVff) {
   if (!env.LIENS || !avisVff.length) return changes;
   try {
     await preparerJours(env);
-    const cles = avisVff.map(([cle]) => cle);
-    const { results } = await env.LIENS.prepare(`SELECT cle, vu, depuis FROM vff_jours WHERE cle IN (${cles.map((_, i) => `?${i + 1}`).join(", ")})`)
-      .bind(...cles).all();
-    const base = new Map((results || []).map((r) => [r.cle, r]));
+    const lignes = await lignesParCle(env, "SELECT cle, vu, depuis FROM vff_jours", avisVff.map(([cle]) => cle));
+    const base = new Map(lignes.map((r) => [r.cle, r]));
     const ecrire = [];
     for (const [cle, a] of avisVff) {
       const r = base.get(cle) || {};

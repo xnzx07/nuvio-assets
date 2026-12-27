@@ -12,6 +12,12 @@ export const TORRENTIO = "https://torrentio.strem.fun";
 const DELAI_MS = 2500;
 // Un jour : la VF lue dans les sources (statut des affiches) arrive vite après la sortie.
 const GARDE_MS = 86400 * 1000, GARDE_ECHEC_MS = 3600 * 1000;
+/**
+ * Un film récent qui attend sa VFF (vffImpossible, ou une VFQ en vue : avecDatesVff) : sa réponse ne vaut que 3 heures, ici
+ * comme au CDN. Un jour entier, la VFF de Scrooge, sortie le 27 décembre 2026, n'aurait été vue que le lendemain.
+ */
+export const GARDE_ATTENTE_S = 3 * 3600;
+export const attendSaVff = (q) => !!q && !q.vff && !!(q.vffImpossible || q.quebec);
 // assez grande pour tout le stock (~10 000 titres) : rien n'est recalculé chaque nuit faute de place
 export const MAX_MEMO = Number(process.env.MEMO_MAX) || 60000;
 
@@ -295,7 +301,7 @@ export async function qualityOf(type, imdbId, lastSeason, fetchImpl = fetch, rel
   memo.set(memoCle, entry);
   // Mémoire plafonnée : les entrées les plus anciennes sortent (une Map garde l'ordre d'arrivée).
   while (memo.size > MAX_MEMO) memo.delete(memo.keys().next().value);
-  entry.promesse.then((q) => { if (!q) entry.until = Date.now() + GARDE_ECHEC_MS; });
+  entry.promesse.then((q) => { if (!q) entry.until = Date.now() + GARDE_ECHEC_MS; else if (attendSaVff(q)) entry.until = Date.now() + GARDE_ATTENTE_S * 1000; });
   return entry.promesse;
 }
 

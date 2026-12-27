@@ -222,3 +222,23 @@ test("demanderSansVf : une ligne par film, une écriture par semaine", async () 
   await demanderSansVf(env, "tt1", 11, now + 8 * 24 * H);
   assert.equal(env.LIENS.sansvf.get("tt1").t, now + 8 * 24 * H);
 });
+
+// Depuis le 20 décembre 2026, 2 438 films demandés : la requête dépassait les 100 paramètres de D1, et plus aucun film
+// n'était lu. Scrooge, en VFF sur les trackers, restait « Dispo le 29 déc. ».
+test("des milliers de films demandés : la tournée marche encore, les films des rangées d'abord", async () => {
+  await demanderTrackers(env, Array.from({ length: 2500 }, (_, i) => [`tt${10000 + i}`, ""]));
+  rangees.semaine = [{ id: "tt901", released: `${jour(-30)}T00:00:00.000Z` }];
+  const r = await tournee();
+  assert.equal(r.relus, 10);
+  assert.equal(avis().vff, true);
+  const lus = appels.filter((u) => u.includes("/api/streams/")).map((u) => new URL(u).searchParams.get("tmdbId"));
+  assert.deepEqual(lus.slice(0, 2), ["900", "901"]);
+  // au passage suivant, d'autres films
+  await tournee(Date.now() + 5 * 60000);
+  assert.equal(new Set(appels.filter((u) => u.includes("/api/streams/"))).size, 20);
+});
+test("la liste des films demandés illisible : ceux des rangées sont lus quand même", async () => {
+  const prepare = env.LIENS.prepare;
+  env.LIENS.prepare = (sql) => { if (sql.includes("FROM vff_demandes d")) throw new Error("D1_ERROR"); return prepare(sql); };
+  assert.deepEqual((await tournee()).vff, ["movie/tt900"]);
+});

@@ -49,6 +49,12 @@ export async function candidatsVf(env, def, kind, today, opts) {
   base["primary_release_date.gte"] = maxDate(base["primary_release_date.gte"], addDays(today, -365));
   const [court, long] = bornesVod(await estimationsVod());
   const numeriques = [], autres = [];
+  // Les sorties numériques en France à part, examinées d'abord : mêlées à celles du monde entier (les VF_PAGES_TMDB pages
+  // les plus populaires), un film français n'était jamais lu (L'Inconnue, sortie le 24 décembre 2026, 5e page). Peu de votes
+  // chez TMDB les premiers jours : le minimum de « Bientôt dispo » (10) pour les deux rangées.
+  const enFrance = def.vostfr ? null : tmdb(env, "/discover/movie", { ...base, page: 1, region: "FR", with_release_type: "4",
+    "vote_count.gte": Math.min(Number(base["vote_count.gte"]) || 0, VOTES_FRANCE),
+    "release_date.gte": addDays(today, future ? 0 : def.digital[0]), "release_date.lte": addDays(today, def.digital[1]) }, opts.lang);
   for (let page = 1; page <= VF_PAGES_TMDB; page++) {
     const parPage = { ...base, page };
     const reqs = [tmdb(env, "/discover/movie", { ...parPage, with_release_type: "4",
@@ -91,11 +97,12 @@ export async function candidatsVf(env, def, kind, today, opts) {
   }
   // Dans les deux rangées, les dates numériques d'abord : mêlés par popularité, les films en salle chassaient de
   // « Bientôt dispo » ceux dont la date est annoncée (Klara et le Soleil, NAZA). « Bientôt » : un lot de plus.
-  [...parPopularite(numeriques), ...parPopularite(autres)]
+  [...parPopularite(enFrance ? [await enFrance] : []), ...parPopularite(numeriques), ...parPopularite(autres)]
     .forEach((it) => { if (!seen.has(it.id)) { seen.add(it.id); merged.push(it); } });
   return merged.slice(0, MAX_VF * (future ? VF_LOTS + 1 : VF_LOTS));
 }
 
+const VOTES_FRANCE = 10;   // votes TMDB au moins, pour une sortie numérique en France (candidatsVf)
 // Fiches retrouvées au plus par leur identifiant IMDb : un appel chacune, dans les 50 d'une requête.
 const VFF_RECENTES_MAX = 25;
 

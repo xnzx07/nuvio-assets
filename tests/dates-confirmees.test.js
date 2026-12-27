@@ -35,3 +35,21 @@ test("VFQ possible : la ligne garde le jour de sortie, avant comme après", () =
   assert.equal(releaseNote(sorties(jour(-9)), "en", jour(0), { vfq: true, vfDepuis: jour(-2) }), "VFQ possible · Dispo depuis le 2 déc.");
   assert.equal(releaseNote(sorties(jour(-61)), "en", jour(0), { vfq: true }), "VFQ possible");
 });
+
+// L'Inconnue, film français en numérique le 24 décembre 2026 : 81e au moins des sorties numériques du monde entier par popularité,
+// jamais examiné (trois pages), donc absent de « Dispo depuis peu » et de l'Agenda.
+test("Dispo depuis peu : les sorties numériques françaises examinées à part, d'abord", async () => {
+  globalThis.caches = { default: { match: async () => undefined, put: async () => {} } };
+  const vus = [];
+  globalThis.fetch = async (url) => {
+    const u = new URL(String(url)), p = u.searchParams, page = Number(p.get("page") || 1);
+    if (!u.pathname.endsWith("/discover/movie")) return Response.json({ results: [] });
+    if (p.get("region") === "FR") { vus.push(p); return Response.json({ total_pages: 1, results: [{ id: 7, popularity: 9 }] }); }
+    return Response.json({ total_pages: 9, results: Array.from({ length: 20 }, (_, i) => ({ id: page * 1000 + i + (p.get("with_release_type") === "4" ? 0 : 500), popularity: 50 })) });
+  };
+  const def = { id: "accueil-vod-semaine", digital: [-30, 0], discover: { sort_by: "popularity.desc", "vote_count.gte": 20 } };
+  const films = await candidatsVf({ TMDB_API_KEY: "x" }, def, "movie", "2026-12-27", { cfg: { e: [] }, lang: "fr-FR", region: "FR" });
+  assert.equal(films[0].id, 7);
+  assert.equal(vus.length, 1);
+  assert.deepEqual(["with_release_type", "vote_count.gte", "release_date.gte", "release_date.lte"].map((k) => vus[0].get(k)), ["4", "10", "2026-11-27", "2026-12-27"]);
+});

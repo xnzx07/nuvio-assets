@@ -162,6 +162,8 @@ test("rangee_triee_apres_coup_page_suivante", async () => {
     const u = String(url);
     calls.push(u);
     if (u.includes("/discover/movie")) {
+      // la recherche des sorties numériques françaises, à part (candidatsVf) : rien de plus ici
+      if (new URL(u).searchParams.get("region") === "FR") return new Response(JSON.stringify({ results: [] }));
       const p = Number(new URL(u).searchParams.get("page"));
       pages.push(p);
       return new Response(JSON.stringify({ results: [1, 2, 3].map((i) => ({ id: p * 10 + i, title: `F${p}-${i}`, original_language: "fr", release_date: jour(-60), popularity: 10 - i })), page: p, total_pages: 3 }));

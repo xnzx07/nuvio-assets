@@ -4,7 +4,7 @@
  * une seule lecture sert à toutes les instances du service. Avec RELAIS_KEY, seul le service fait lire une adresse
  * pas encore au CDN (lib/relais.js).
  */
-import { lireTorrentio, avecStreamFusion, avecDatesVff, SF_ATTENTE_MS } from "../lib/qualite.js";
+import { lireTorrentio, avecStreamFusion, avecDatesVff, attendSaVff, GARDE_ATTENTE_S, SF_ATTENTE_MS } from "../lib/qualite.js";
 import { ADDON_URL } from "../lib/tendances.js";
 import { relaisRefuse, refusRelais } from "../lib/relais.js";
 
@@ -48,8 +48,8 @@ export function makeQualite({ fetchImpl = fetch, env = process.env } = {}) {
       });
     }
     // StreamFusion demandé mais sans réponse : Torrentio seul, gardé une heure (on le redemandera) ; plafond du jour
-    // atteint : six heures ; sinon un jour.
-    const s = !sf || (avis && !avis.plafond) ? 86400 : avis && avis.plafond ? 21600 : 3600;
+    // atteint : six heures ; sinon un jour. Un film qui attend sa VFF : trois heures au plus.
+    const s = Math.min(attendSaVff(qualite) ? GARDE_ATTENTE_S : 86400, !sf || (avis && !avis.plafond) ? 86400 : avis && avis.plafond ? 21600 : 3600);
     return new Response(JSON.stringify(qualite), {
       headers: { "Content-Type": "application/json", "Cache-Control": `public, max-age=${s}`, "Vercel-CDN-Cache-Control": `max-age=${s}, stale-if-error=86400` },
     });

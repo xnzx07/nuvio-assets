@@ -1,9 +1,12 @@
 // Base D1 simulée : les plafonds (sf_budget, INSERT … ON CONFLICT … RETURNING) et la mémoire commune des avis VF
-// (avis_vf). ecritures : chaque écriture, pour vérifier qu'un plafond atteint n'en fait plus.
+// (avis_vf). ecritures : chaque écriture, pour vérifier qu'un plafond atteint n'en fait plus. Comme la vraie base, refuse
+// plus de 100 paramètres par requête : la tournée des trackers en envoyait 2 438, et ne marchait plus depuis le 20
+// décembre 2026 sans qu'aucun essai le voie.
+const PARAMETRES_MAX = 100;
 export function fakeD1() {
   const budget = new Map(), avis = new Map(), nouvelles = new Map(), jours = new Map(), trackers = new Map(), demandes = new Map(), sansvf = new Map(), ecritures = [];
   const stmt = (sql, args = []) => ({
-    bind: (...a) => stmt(sql, a),
+    bind: (...a) => { if (a.length > PARAMETRES_MAX) throw new Error("D1_ERROR: too many SQL variables"); return stmt(sql, a); },
     async run() {
       if (sql.startsWith("CREATE")) return {};
       ecritures.push(sql);
@@ -37,7 +40,12 @@ export function fakeD1() {
     },
     async all() {
       if (sql.startsWith("SELECT imdb, tmdb FROM sansvf_demandes")) return { results: [...sansvf.values()].filter((d) => d.t >= args[0]).sort((a, b) => b.t - a.t).map(({ imdb, tmdb }) => ({ imdb, tmdb })) };
-      if (sql.startsWith("SELECT cle, jour FROM vff_demandes")) return { results: [...demandes.values()].filter((d) => d.t >= args[0]) };
+      // Les films demandés à lire sur les trackers : sans les VFF franches, les attendus puis les moins récemment lus d'abord.
+      if (sql.startsWith("SELECT d.cle, d.jour FROM vff_demandes d")) {
+        const [depuis, luAvant, de, a, max] = args, lu = (d) => (trackers.get(d.cle) || {}).t || 0, attendu = (d) => (d.jour >= de && d.jour <= a ? 1 : 0);
+        return { results: [...demandes.values()].filter((d) => d.t >= depuis && lu(d) <= luAvant && !JSON.parse((avis.get(d.cle) || { avis: "{}" }).avis).franche)
+          .sort((x, y) => attendu(y) - attendu(x) || lu(x) - lu(y)).slice(0, max).map(({ cle, jour }) => ({ cle, jour })) };
+      }
       if (sql.startsWith("SELECT cle, jour, t FROM vff_trackers")) return { results: args.filter((c) => trackers.has(c)).map((c) => trackers.get(c)) };
       if (sql.startsWith("SELECT cle, vu, depuis FROM vff_jours")) return { results: args.filter((c) => jours.has(c)).map((c) => jours.get(c)) };
       if (sql.startsWith("SELECT cle, t FROM vff_nouvelles")) return { results: [...nouvelles].filter(([, t]) => t >= args[0]).map(([cle, t]) => ({ cle, t })) };

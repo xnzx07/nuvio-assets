@@ -103,3 +103,17 @@ test("relais_vfq_tranchee_par_les_dates", async () => {
   const avant = await lire([{ iso_3166_1: "FR", release_dates: [{ release_date: "2026-08-26", type: 3 }] }, { iso_3166_1: "US", release_dates: [{ release_date: "2026-10-27", type: 4 }] }]);
   assert.deepEqual([avant.vf, avant.quebec, avant.vfqPossible, avant.vfqDoute], [true, true, true, undefined]);
 });
+
+// Un film récent sans VFF possible d'après ses dates attend sa VF : un fichier VFF sorti dans la journée (Scrooge, le 27
+// décembre 2026) ne doit pas attendre un jour entier dans le cache.
+test("film récent qui attend sa VFF : gardé 3 heures, pas un jour", async () => {
+  const jour = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+  const lire = async (title) => {
+    const fetchImpl = async (u) => (String(u).includes("themoviedb")
+      ? Response.json({ original_language: "en", release_dates: { results: [{ iso_3166_1: "US", release_dates: [{ type: 3, release_date: jour(-40) }, { type: 4, release_date: jour(2) }] }] } })
+      : Response.json({ streams: [{ name: "1080p", title }] }));
+    return (await makeQualite({ fetchImpl, env: { TMDB_API_KEY: "x" } })(req("type=movie&video=tt38773219"))).headers.get("Vercel-CDN-Cache-Control");
+  };
+  assert.equal(await lire("Film.2026.1080p.WEB"), "max-age=10800, stale-if-error=86400");
+  assert.equal(await lire("Film.2026.MULTi.VF2.1080p.WEB"), "max-age=86400, stale-if-error=86400");
+});

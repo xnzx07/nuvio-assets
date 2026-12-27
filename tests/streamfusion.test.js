@@ -1,5 +1,6 @@
 import { test, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
+import { shortDate } from "../worker/addon/notes-series.js";
 import worker, { oublierAvis, lireVfPhoto, avecAvisDuJour, tourneeVfq, tourneeVeille, joursVffCommuns, arriveesVff } from "../worker/index.js";
 import { fakeD1 } from "./support/d1.mjs";
 
@@ -818,4 +819,17 @@ test("tournee_vfq_choix_ancien_et_date_proche", async () => {
   assert.deepEqual(choixTournee(films, lus, 10, maintenant), ["movie/e", "movie/b", "movie/a", "movie/d"],
     "jamais lu d'abord ; b (5 h × 3 = 15) avant a (10 h) ; c lu il y a 1 h : écarté");
   assert.deepEqual(choixTournee(films, lus, 2, maintenant), ["movie/e", "movie/b"]);
+});
+
+// Scrooge, le 27 décembre 2026 : en VFF chez Lumio, « Dispo le 29 déc. » ; la tournée ne relisait que la veille.
+test("tournee_veille_relit_les_films_des_trois_prochains_jours", async () => {
+  globalThis.fetch = async (url) => (String(url).startsWith("https://lumio.test/p/stream/")
+    ? Response.json({ streams: [{ name: "[AD⚡️] Lumio", description: "4K • WEB-DL | 🇫🇷 ✓ | 🔎 C411 | 🗂️ Film.2026.MULTi.VFF.2160p.WEB.mkv", url: "https://lumio.test/play/x" }] })
+    : new Response("{}"));
+  const dans = (n) => new Date(Date.now() + n * 86400000);
+  const iso = (n) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(dans(n));
+  const film = (id, n) => ({ id, released: `${iso(n)}T00:00:00.000Z`, description: `📅 Dispo le ${shortDate(iso(n))}.\nRésumé` });
+  const e = { ...env, VEILLE_PLAFOND: "800", LUMIO_URL: "https://lumio.test/p/manifest.json" };
+  const r = await tourneeVeille(e, async () => ({ metas: [film("tt971", 1), film("tt972", 2), film("tt973", 3), film("tt974", 4)] }));
+  assert.deepEqual([...r.vff].sort(), ["movie/tt971", "movie/tt972", "movie/tt973"]);
 });

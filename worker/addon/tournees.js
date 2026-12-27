@@ -4,7 +4,7 @@ import { sha256 } from "../outils-serveur.js";
 import { JOUR_PARIS, HEURE_PARIS, parisToday, addDays } from "./saisons.js";
 import { tmdb } from "./tmdb.js";
 import { shortDate } from "./notes-series.js";
-import { avisUtile, douteux, SF_MAX, AVIS_FORMAT, lireAvisGardes, garderAvis, avisDuJour, lireVf } from "./avis.js";
+import { avisUtile, douteux, SF_MAX, AVIS_FORMAT, lignesParCle, preparerAvis, lireAvisGardes, garderAvis, avisDuJour, lireVf } from "./avis.js";
 import { PLAFONDS } from "./plafonds.js";
 import { HEADERS } from "./reponses.js";
 
@@ -109,21 +109,24 @@ export function choixTournee(films, lus, max, now = Date.now()) {
     .map((f) => f.cle);
 }
 /**
- * Les films de « Bientôt dispo » qui sortent demain en France (« 📅 Dispo le 1 déc. ») : relus toutes les heures, même
+ * Les films de « Bientôt dispo » qui sortent dans les VEILLE_JOURS jours (« 📅 Dispo le 1 déc. ») : relus dans la journée, même
  * avec un « pas de VF » encore frais. La VFF arrive souvent la veille : Englouti, VFF sortie le 30 novembre 2026,
  * la veille de sa date française, restait « Dispo le 1 déc. » au lieu de « en avance ». Plafond à part (veille).
  * Aussi ceux sortis aujourd'hui ou hier encore « Aucune date » : L'Homme à la Hotte, le 2 décembre 2026, vu sans VF à
  * 5 h, plafonds des rangées pris à midi, jamais relu alors que la VFF était là.
+ * Trois jours et pas la veille seulement : Scrooge, en VFF dès le 27 décembre 2026 pour une date au 29, attendait encore,
+ * alors que cette tournée n'avait pris que 7 de ses 80 lectures du jour.
  */
+const VEILLE_JOURS = 3;
 export async function tourneeVeille(env, lire) {
-  const demain = `📅 Dispo le ${shortDate(addDays(parisToday(), 1))}`;
+  const proches = Array.from({ length: VEILLE_JOURS }, (_, i) => `📅 Dispo le ${shortDate(addDays(parisToday(), i + 1))}`);
   const aujourdhui = parisToday(), hier = addDays(aujourdhui, -1);
   const sortiSansVf = (m) => /^📅 Aucune date/u.test(m.description || "") && [aujourdhui, hier].includes(String(m.released || "").slice(0, 10));
   // Le jour même, sources sans VF (« Dispo le 15 déc. · VF pas encore confirmée ») : relus toutes les heures aussi, la VFF
   // arrive dans la journée (The Last Pickpocket in New York, le 15 décembre 2026 : VFF chez Lumio, StreamFusion et View,
   // fiche encore « VF pas encore confirmée » faute de relecture).
   const jourJ = (m) => (m.description || "").startsWith(`📅 Dispo le ${shortDate(aujourdhui)} · VF pas encore confirmée`);
-  return tourneeBientot(env, lire, (m) => (m.description || "").startsWith(demain) || sortiSansVf(m) || jourJ(m), { budget: "veille", forcer: true, etaler: true });
+  return tourneeBientot(env, lire, (m) => proches.some((p) => (m.description || "").startsWith(p)) || sortiSansVf(m) || jourJ(m), { budget: "veille", forcer: true, etaler: true });
 }
 async function tourneeBientot(env, lire, garder, opts) {
   const films = [];
@@ -217,6 +220,25 @@ export async function demanderTrackers(env, films, now = Date.now()) {
   const sql = "INSERT INTO vff_demandes (cle, jour, t) VALUES (?1, ?2, ?3) ON CONFLICT(cle) DO UPDATE SET t = ?3, jour = CASE WHEN ?2 = '' THEN vff_demandes.jour ELSE ?2 END";
   await env.LIENS.batch(neufs.map(([imdb, jour]) => env.LIENS.prepare(sql).bind(`movie/${imdb}`, String(jour || "").slice(0, 10), now)));
 }
+/**
+ * Les films demandés à lire dans l'heure qui vient : [{ cle, jour }], DEMANDES_MAX au plus (12 passages de TRACKERS_MAX,
+ * avec de la marge). Les attendus d'abord, puis les moins récemment lus ; pas ceux déjà en VFF franche. Gardés une heure :
+ * parcourir toute la table à chaque passage de 5 minutes prendrait la moitié des lectures permises par jour à D1.
+ */
+const DEMANDES_MAX = 150, DEMANDES_ICI_S = 3300;
+const DEMANDES_CLE = "https://avis.cache/trackers/demandes";
+async function filmsDemandes(env, now, avant, apres) {
+  const hit = await caches.default.match(new Request(DEMANDES_CLE)).catch(() => null);
+  const gardes = hit ? await hit.json().catch(() => null) : null;
+  if (Array.isArray(gardes)) return gardes;
+  const { results } = await env.LIENS.prepare(`SELECT d.cle, d.jour FROM vff_demandes d LEFT JOIN vff_trackers v ON v.cle = d.cle
+    WHERE d.t >= ?1 AND COALESCE(v.t, 0) <= ?2
+      AND NOT EXISTS (SELECT 1 FROM avis_vf a WHERE a.cle = d.cle AND json_extract(a.avis, '$.franche'))
+    ORDER BY (d.jour BETWEEN ?3 AND ?4) DESC, COALESCE(v.t, 0) LIMIT ?5`)
+    .bind(now - TRACKERS_DEMANDE_JOURS * 86400000, now - TRACKERS_PROCHE_MS, avant, apres, DEMANDES_MAX).all();
+  await caches.default.put(new Request(DEMANDES_CLE), new Response(JSON.stringify(results || []), { headers: { "Cache-Control": `public, max-age=${DEMANDES_ICI_S}` } })).catch(() => {});
+  return results || [];
+}
 export async function tourneeTrackers(env, lire, { now = Date.now(), pause = TRACKERS_PAUSE_MS } = {}) {
   const rien = { vus: 0, relus: 0, vff: [] };
   if (!env.LIENS || !trackersRegles(env)) return rien;
@@ -226,23 +248,23 @@ export async function tourneeTrackers(env, lire, { now = Date.now(), pause = TRA
       let metas = [];
       try { metas = ((await lire(`/catalog/movie/${rangee}${skip ? `/skip=${skip}` : ""}.json`)) || {}).metas || []; } catch (e) { break; }
       for (const m of metas) {
-        if (/^tt\d{1,10}$/.test(m.id || "")) films.set(`movie/${m.id}`, { cle: `movie/${m.id}`, imdb: m.id, jour: String(m.released || "").slice(0, 10) });
+        if (/^tt\d{1,10}$/.test(m.id || "")) films.set(`movie/${m.id}`, { cle: `movie/${m.id}`, imdb: m.id, jour: String(m.released || "").slice(0, 10), rangee: true });
       }
       if (metas.length < 20) break;
     }
   }
   await preparerTrackers(env);
-  // les films demandés par les fiches (demanderTrackers), même absents des rangées
-  const { results: demandés } = await env.LIENS.prepare("SELECT cle, jour FROM vff_demandes WHERE t >= ?1")
-    .bind(now - TRACKERS_DEMANDE_JOURS * 86400000).all();
-  for (const r of demandés || []) {
+  const avant = addDays(parisToday(), -TRACKERS_APRES), apres = addDays(parisToday(), TRACKERS_AVANT);
+  // les films demandés par les fiches (demanderTrackers), même absents des rangées. Illisibles : les rangées seules.
+  const demandés = await preparerAvis(env).then(() => filmsDemandes(env, now, avant, apres))
+    .catch((e) => { console.warn(`films demandés aux trackers : ${e && e.message}`); return []; });
+  for (const r of demandés) {
     const imdb = String(r.cle || "").slice(6);
     if (/^tt\d{1,10}$/.test(imdb) && !films.has(r.cle)) films.set(r.cle, { cle: r.cle, imdb, jour: r.jour || "" });
   }
   if (!films.size) return rien;
   const cles = [...films.keys()];
-  const { results } = await env.LIENS.prepare(`SELECT cle, jour, t FROM vff_trackers WHERE cle IN (${cles.map((_, i) => `?${i + 1}`).join(", ")})`).bind(...cles).all();
-  const notes = new Map((results || []).map((r) => [r.cle, r]));
+  const notes = new Map((await lignesParCle(env, "SELECT cle, jour, t FROM vff_trackers", cles)).map((r) => [r.cle, r]));
 
   // Les VFF déjà trouvées qu'un autre avis a effacées (Lumio relu sans elle) : remises, sans rien redemander.
   const trouvees = cles.filter((c) => notes.get(c) && notes.get(c).jour);
@@ -252,13 +274,13 @@ export async function tourneeTrackers(env, lire, { now = Date.now(), pause = TRA
     return !(a && a.vff && a.vffDepuis && a.vffDepuis <= notes.get(c).jour);
   }).map((c) => [c, notes.get(c).jour]));
 
-  const avant = addDays(parisToday(), -TRACKERS_APRES), apres = addDays(parisToday(), TRACKERS_AVANT);
   const franches = new Set(trouvees.filter((c) => ((gardes.get(c) || {}).avis || {}).franche));
   const choisis = [...films.values()]
     .filter((f) => !((notes.get(f.cle) || {}).jour && franches.has(f.cle)))
     .map((f) => ({ ...f, proche: f.jour >= avant && f.jour <= apres, t: (notes.get(f.cle) || {}).t || 0 }))
     .filter((f) => now - f.t >= (f.proche ? TRACKERS_PROCHE_MS : TRACKERS_LOIN_MS))
-    .sort((a, b) => b.proche - a.proche || a.t - b.t)
+    // Les attendus, puis les films des rangées, puis les films demandés.
+    .sort((a, b) => b.proche - a.proche || !!b.rangee - !!a.rangee || a.t - b.t)
     .slice(0, TRACKERS_MAX);
 
   const lus = [];
