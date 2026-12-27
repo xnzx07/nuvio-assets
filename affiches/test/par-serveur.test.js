@@ -186,7 +186,8 @@ test("serveur_sert_lui_meme_une_affiche_en_ligne", async () => {
     assert.equal(r.status, 200);
     assert.equal(await r.text(), "octets");
     assert.equal(r.headers.get("ETag"), `"${HASH}"`);
-    assert.equal(r.headers.get("Cache-Control"), "public, max-age=3600, stale-while-revalidate=604800");
+    // on ne sait rien d'elle (pas dans la réserve) : revérifiée
+    assert.equal(r.headers.get("Cache-Control"), "public, max-age=300");
     assert.equal(r.headers.get("Access-Control-Allow-Origin"), "*");
     assert.equal(r.headers.get("Content-Type"), "image/jpeg");
   }
@@ -196,7 +197,7 @@ test("serveur_sert_lui_meme_une_affiche_en_ligne", async () => {
 });
 
 // Un titre des tendances : son N° change dans la journée, l'appareil revérifie au lieu de ressortir l'ancienne affiche
-// (Spider-Man « N°2 » à côté du grand 3 de sa rangée, le 22 décembre 2026). Les autres titres gardent leur semaine.
+// (Spider-Man « N°2 » à côté du grand 3 de sa rangée, le 22 décembre 2026).
 test("serveur_affiche_classee_toujours_reverifiee", async () => {
   const s = creerServeur({ env: { TMDB_API_KEY: "x", PORT: "8798", SERVEUR_URL: "https://srv.test", AFFICHES_PAR_SERVEUR: "on", AFFICHES_STATIQUES: "https://statiques.test", ADDON_URL: "https://addon.test" },
     fetchImpl: async (u) => {
@@ -218,7 +219,6 @@ test("serveur_affiche_classee_toujours_reverifiee", async () => {
     assert.equal(r.headers.get("ETag"), `"${HASH}"`, c);
     assert.equal((await req(c, { "if-none-match": `"${HASH}"` })).status, 304, c);
   }
-  assert.match((await req(autre)).headers.get("Cache-Control"), /stale-while-revalidate/);
 });
 
 // Publication en cours : la liste annonce déjà la nouvelle, le fichier est encore l'ancien. Montré, jamais gardé.

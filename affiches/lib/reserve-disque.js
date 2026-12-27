@@ -20,6 +20,9 @@ export const EMPREINTE_CODE = (() => {
   return h.digest("hex").slice(0, 16);
 })();
 
+/** Un dessin sans rien qui suive le jour : ni date, ni statut, ni N° de tendances, ni VF attendue (une semaine de garde). */
+export const estCalme = ({ jpg, retard, revoir, duree }) => !!jpg && !retard && !revoir && duree >= STABLE_S;
+
 /** dossier null : pas de réserve, tout se dessine comme avant. Aucune de ces fonctions ne rejette. */
 export function creerReserveDisque({ dossier, horloge = Date.now, octetsMax = 20e9 }) {
   const racine = dossier && join(dossier, EMPREINTE_CODE);
@@ -31,14 +34,15 @@ export function creerReserveDisque({ dossier, horloge = Date.now, octetsMax = 20
   let n = 0;
   return {
     actif: !!racine,
-    /** { jpg, fraiche } ou null. */
+    /** { jpg, fraiche, calme (rien dessus ne suit le jour : voir estCalme) } ou null. */
     async lire(chemin) {
       const f = racine && fichier(chemin);
       if (!f) return null;
       try {
         const b = await readFile(join(f.dir, f.nom)), now = horloge();
         if (b.length <= TETE || b.readDoubleLE(8) <= now) return null;
-        return { jpg: b.subarray(TETE), fraiche: b.readDoubleLE(0) > now };
+        // Un dessin calme se montre bien plus longtemps qu'il n'est frais (voir garder) ; les autres, 3 jours de plus au mieux.
+        return { jpg: b.subarray(TETE), fraiche: b.readDoubleLE(0) > now, calme: b.readDoubleLE(8) - b.readDoubleLE(0) > 3.5 * JOUR_MS };
       } catch { return null; }
     },
     /**
@@ -53,7 +57,7 @@ export function creerReserveDisque({ dossier, horloge = Date.now, octetsMax = 20
       const cible = join(f.dir, f.nom), now = horloge();
       try {
         if (retard || !(duree >= TROP_COURT_S)) { await rm(cible, { force: true }); return; }
-        const stable = !revoir && duree >= STABLE_S;
+        const stable = estCalme({ jpg, retard, revoir, duree });
         const max = now + (revoir ? Math.max(duree, bascule) * 1000 : stable ? (chemin.startsWith("/signature/") ? 30 : 7) * JOUR_MS : duree * 1000);
         const tete = Buffer.alloc(TETE);
         tete.writeDoubleLE(Math.min(max, now + (revoir ? REVOIR_MS : JOURS_MAX_MS)), 0);
