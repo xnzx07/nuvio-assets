@@ -1,7 +1,7 @@
 //   node --test serveur/relais/sous-titres.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { autreEpisode, creerSousTitres, decoder, enSrt, ligne, repliques, titreDe, vraiForce } from './sous-titres.mjs';
+import { nettoyer, autreEpisode, creerSousTitres, decoder, enSrt, ligne, repliques, titreDe, vraiForce } from './sous-titres.mjs';
 
 const srt = (n) => Array.from({ length: n }, (_, i) => `${i + 1}\n00:00:${String(i % 60).padStart(2, '0')},000 --> 00:00:${String(i % 60).padStart(2, '0')},900\nRéplique ${i}\n`).join('\n');
 const BASE = 'http://127.0.0.1:9';
@@ -87,4 +87,20 @@ test('la liste ne montre aucune adresse, est gardée, comptée par compte, et le
 test('sans SubSense installé : aucune liste, aucun appel', async () => {
   const s = creerSousTitres({ base: '', demander: () => assert.fail('appel') });
   assert.deepEqual(await s.liste(titreDe('movie', 'tt1375666'), '1'), []);
+});
+
+test('publicités et codes de mise en forme retirés, une adresse dite au milieu du film gardée', () => {
+  const bloc = (n, h, t) => `${n}\n00:${h}:00,000 --> 00:${h}:02,000\n${t}\n`;
+  const srt = [
+    bloc(1, '00', 'Watch Online Movies and Series for FREE\nwww.osdb.link/lm'), bloc(2, '01', '<i>{\\pos(97,275)}Puisse la Toute-Mère</i>'),
+    bloc(3, '02', '{\\an8}En haut'), bloc(4, '03', 'Va sur\n\nmonsite.com !'), bloc(5, '04', 'a'), bloc(6, '05', 'b'), bloc(7, '06', 'Sous-titres : www.exemple.fr'),
+  ].join('\n');
+  const propre = nettoyer(srt);
+  assert.equal((propre.match(/-->/g) ?? []).length, 5);
+  assert.match(propre, /^1\n00:01:00,000 --> 00:01:02,000\n<i>Puisse la Toute-Mère<\/i>\n/);
+  assert.match(propre, /\nEn haut\n/);
+  assert.match(propre, /monsite\.com/);
+  assert.doesNotMatch(propre, /osdb|exemple|pos\(/);
+  // un fichier fait seulement de publicité n'en est plus un
+  assert.equal(nettoyer(bloc(1, '00', 'www.osdb.link')), '');
 });

@@ -109,6 +109,24 @@ export function enSrt(texte) {
   return /\d:\d\d:\d\d[,.]\d+\s*-->/.test(t) ? `${t}\n` : null;
 }
 
+/** Les publicités que les sites collent dans les fichiers (OpenSubtitles : 6 s au début, une minute à la fin). */
+const PUB = /osdb\.link|opensubtitles|yts\.|yify|subscene|subdl\.|addic7ed|advertise your product|watch online movies|become (a )?vip|remove all ads/i;
+const ADRESSE = /\bwww\.|https?:\/\/|\b[a-z0-9-]+\.(com|org|net|link|info|tv)\b/i;
+
+/**
+ * Le SRT sans publicité ni code de mise en forme ({\pos…}, {\an8} s'affichaient tels quels dans un navigateur).
+ * Une adresse de site n'est retirée qu'au début et à la fin : au milieu, c'est peut-être une réplique.
+ */
+export function nettoyer(srt) {
+  const blocs = srt.split(/\n[ \t]*\n+(?=\s*\d+[ \t]*\n[^\n]*-->)/).map((b) => {
+    const l = b.trim().split('\n');
+    const i = l.findIndex((x) => x.includes('-->'));
+    return i < 0 ? null : { heure: l[i].trim(), mots: l.slice(i + 1).join('\n').replace(/\{\\[^}]*\}/g, '').trim() };
+  }).filter(Boolean);
+  const gardes = blocs.filter(({ mots }, i) => mots.replace(/<[^>]*>|\{[^}]*\}/g, '').trim() && !PUB.test(mots) && !((i < 3 || i >= blocs.length - 3) && ADRESSE.test(mots)));
+  return gardes.map(({ heure, mots }, i) => `${i + 1}\n${heure}\n${mots}\n`).join('\n');
+}
+
 export const repliques = (srt) => (srt.match(/-->/g) ?? []).length;
 
 /** Un fichier nommé « forcé » en est-il un ? `complet` : le nombre de répliques d'un complet, 0 si aucun n'a pu être lu. */
@@ -195,7 +213,8 @@ export function creerSousTitres({ base, cleSubdl = '', parJour = 150, demander =
         if (n > OCTETS_MAX) return null; // des images (PGS), pas du texte
         morceaux.push(c);
       }
-      return enSrt(decoder(Buffer.concat(morceaux)));
+      const srt = enSrt(decoder(Buffer.concat(morceaux)));
+      return srt && nettoyer(srt);
     }
     return null;
   }
