@@ -26,7 +26,7 @@ let memo = new Map();
 // la base) : video → qualité ou null. Posé par serveur.js ; sans lui, rien.
 let secours = null;
 export const definirSecours = (f) => { secours = f; };   // "movie/tt…" ou "series/tt…:saison:1" → { promesse, until }
-export function resetMemo() { memo = new Map(); avisMemo = new Map(); refusJusqua = 0; }
+export function resetMemo() { memo = new Map(); avisMemo = new Map(); menage = null; }
 export const tailleMemo = () => memo.size;
 
 const UHD = /\b(2160p|4k|uhd)\b/i;
@@ -253,20 +253,38 @@ export function douteDesDates(q, faits, today) {
 }
 const LANGUES = ["multi", "vf", "vostfr", "vo"];
 
-/** Torrentio refuse (403, 429) : dix minutes sans rien lui demander, il bloquerait l'adresse du serveur pour de bon. */
-const PAUSE_REFUS_MS = 600 * 1000;
-let refusJusqua = 0;
+/**
+ * Le serveur des affiches lit Torrentio pour tout le monde depuis une seule adresse (menagerTorrentio, posé par serveur.js) :
+ * une demande tous les `ecartMs`, ses lectures gardées sur le disque, et dix minutes sans rien demander après un refus
+ * (403, 429). Ailleurs (la lecture de nuit chez GitHub, les essais) : rien de tout cela, un refus ne coûte que son titre.
+ */
+const PAUSE_REFUS_MS = 600 * 1000, FILE_MAX_MS = 60 * 1000;
+let menage = null, refusJusqua = 0, prochaine = 0;
+export const menagerTorrentio = (reglage) => { menage = reglage; refusJusqua = 0; prochaine = 0; };
+/** Attend son tour ; faux si Torrentio vient de refuser, ou si la file est trop longue. */
+async function sonTour() {
+  const t = Date.now(), a = Math.max(t, prochaine);
+  if (t < refusJusqua || a - t > FILE_MAX_MS) return false;
+  prochaine = a + menage.ecartMs;
+  if (a > t) await new Promise((ok) => setTimeout(ok, a - t));
+  return Date.now() >= refusJusqua;
+}
 
 /** Qualité lue directement chez Torrentio pour une vidéo (« movie/tt… », « series/tt…:3:1 ») ; null si échec. */
 export async function lireTorrentio(video, fetchImpl = fetch) {
-  if (Date.now() < refusJusqua) return null;
+  if (menage) {
+    const gardee = menage.disque.lire(video);
+    if (gardee) return gardee;
+    if (!await sonTour()) return null;
+  }
   try {
     // Les flux en français d'abord : sinon, pour un titre très partagé, ils passent après ceux que Torrentio renvoie.
     const res = await fetchImpl(`${TORRENTIO}/language=french/stream/${video}.json`, { signal: AbortSignal.timeout(DELAI_MS) });
-    if (res.status === 403 || res.status === 429) refusJusqua = Date.now() + PAUSE_REFUS_MS;
+    if (menage && (res.status === 403 || res.status === 429)) refusJusqua = Date.now() + PAUSE_REFUS_MS;
     if (!res.ok) { console.warn(`Torrentio ${res.status} pour ${video}`); return null; }
-    const d = await res.json();
-    return parseQuality(d && d.streams);
+    const d = await res.json(), q = parseQuality(d && d.streams);
+    if (menage && q) menage.disque.ecrire(video, q);
+    return q;
   } catch (e) { console.warn(`Torrentio injoignable pour ${video} : ${e && e.message}`); return null; }
 }
 
@@ -307,7 +325,8 @@ export async function qualityOf(type, imdbId, lastSeason, fetchImpl = fetch, rel
   memo.set(memoCle, entry);
   // Mémoire plafonnée : les entrées les plus anciennes sortent (une Map garde l'ordre d'arrivée).
   while (memo.size > MAX_MEMO) memo.delete(memo.keys().next().value);
-  entry.promesse.then((q) => { if (!q) entry.until = Date.now() + GARDE_ECHEC_MS; else if (attendSaVff(q)) entry.until = Date.now() + GARDE_ATTENTE_S * 1000; });
+  // Serveur des affiches : un titre sauté (file, pause) est redemandé dès la fin de la pause, sans rien coûter d'ici là.
+  entry.promesse.then((q) => { if (!q) entry.until = Date.now() + (menage ? PAUSE_REFUS_MS : GARDE_ECHEC_MS); else if (attendSaVff(q)) entry.until = Date.now() + GARDE_ATTENTE_S * 1000; });
   return entry.promesse;
 }
 

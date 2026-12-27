@@ -196,16 +196,43 @@ test("serveur_lit_la_qualite_chez_lui_jamais_chez_vercel", async () => {
   assert.deepEqual(appels, [["http://127.0.0.1:8798/qualite/movie/tt7777777.json?v=3", "k"]]);
 });
 
-// Torrentio refuse l'adresse du serveur (429) : plus aucune demande pendant dix minutes.
-test("torrentio_refuse_pause_de_dix_minutes", async () => {
-  const { lireTorrentio, resetMemo } = await import("../lib/qualite.js");
-  resetMemo();
-  let n = 0;
-  const f = async () => { n++; return new Response("", { status: 429 }); };
-  assert.equal(await lireTorrentio("movie/tt1", f), null);
-  assert.equal(await lireTorrentio("movie/tt2", f), null);
-  assert.equal(n, 1);
-  resetMemo();
+// Le serveur ménage Torrentio : demandes espacées, lectures gardées sur le disque (un redémarrage ne relit rien), plus rien
+// pendant dix minutes après un refus. Ailleurs, un refus ne coûte que son titre (la lecture de nuit chez GitHub continue).
+test("torrentio_menage_par_le_serveur", async () => {
+  const { lireTorrentio, resetMemo, menagerTorrentio } = await import("../lib/qualite.js");
+  const { creerTorrentioDisque } = await import("../lib/torrentio-disque.js");
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dossier = mkdtempSync(join(tmpdir(), "torrentio-")), chemin = join(dossier, "t.json");
+  try {
+    resetMemo();
+    let n = 0, statut = 200;
+    const quand = [];
+    const f = async () => { n++; quand.push(Date.now()); return statut === 200 ? Response.json({ streams: [{ name: "Torrentio\n1080p", title: "Film.2026.TRUEFRENCH.1080p" }] }) : new Response("", { status: statut }); };
+    let heure = 0;
+    const disque = creerTorrentioDisque({ chemin, horloge: () => heure });
+    menagerTorrentio({ ecartMs: 60, disque });
+    const lus = await Promise.all(["movie/tt1", "movie/tt2", "movie/tt3"].map((v) => lireTorrentio(v, f)));
+    assert.ok(lus.every((q) => q && q.vf));
+    assert.ok(quand[2] - quand[0] >= 100, `espacées : ${quand[2] - quand[0]} ms`);
+    disque.sauver();
+    // redémarrage : relu du disque, sans demande ; périmé 13 heures plus tard
+    menagerTorrentio({ ecartMs: 0, disque: creerTorrentioDisque({ chemin, horloge: () => heure }) });
+    assert.deepEqual(await lireTorrentio("movie/tt1", f), lus[0]);
+    assert.equal(n, 3);
+    heure = 13 * 3600 * 1000;
+    await lireTorrentio("movie/tt1", f);
+    assert.equal(n, 4);
+    statut = 429;
+    assert.equal(await lireTorrentio("movie/tt8", f), null);
+    assert.equal(await lireTorrentio("movie/tt9", f), null);
+    assert.equal(n, 5, "refusé : plus rien pendant la pause");
+    resetMemo();
+    await lireTorrentio("movie/tt8", f);
+    await lireTorrentio("movie/tt9", f);
+    assert.equal(n, 7, "ailleurs que sur le serveur : pas de pause");
+  } finally { resetMemo(); rmSync(dossier, { recursive: true, force: true }); }
 });
 
 // La file se lit par l'index sur apres, sans OR (qui relisait toute la table à chaque passage, 26 octobre 2026) ; une

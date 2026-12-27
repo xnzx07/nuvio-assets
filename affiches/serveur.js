@@ -38,7 +38,8 @@ import { oublierAvisDuJour } from "./lib/qualite.js";
 import { ADDON_URL, resetMemo as resetTendances } from "./lib/tendances.js";
 import { tmdbGet } from "./lib/tmdb.js";
 import { creerCloudflare, dessinerStatique, dessinerTout, publierEtEnregistrer, lireEtat, empreinte, contenuListe, lireListe, ADRESSE, cheminValable, PREFIXE } from "./lib/statiques.js";
-import { definirSecours } from "./lib/qualite.js";
+import { definirSecours, menagerTorrentio } from "./lib/qualite.js";
+import { creerTorrentioDisque } from "./lib/torrentio-disque.js";
 import { lireReglages, ecrireReglages } from "./lib/lien-affiches.js";
 import { secondesAvantBascule } from "./lib/tendances.js";
 import { creerGuide } from "./lib/guide-tv.js";
@@ -685,8 +686,12 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
     serveur, route, passage, etat, enAttente, enLigne, nouvellesVff, tendancesBougees, lireClasses, preparerKalyo, preparerConnus, surDisque, guide: guideTv,
     demarrer() {
       serveur.listen(PORT, "127.0.0.1", () => console.log(`affiches sur ${BASE}`));
+      // Une demande à Torrentio toutes les 0,7 s au plus : à 4 par seconde, il refuse (429, le 27 décembre 2026).
+      const torrentio = creerTorrentioDisque({ chemin: env.TORRENTIO_DISQUE || join(dirname(env.LISTE_DISQUE || join(homedir(), "x")), "torrentio.json"), horloge });
+      menagerTorrentio({ ecartMs: 700, disque: torrentio });
+      minuteries.push(setInterval(() => torrentio.sauver(), 5 * 60000));
       // Redémarrage (mise à jour) : les affiches en route finissent de partir, au plus 3 s, au lieu d'être coupées au milieu.
-      process.once("SIGTERM", () => { serveur.close(() => process.exit(0)); setTimeout(() => process.exit(0), 3000).unref(); });
+      process.once("SIGTERM", () => { torrentio.sauver(); serveur.close(() => process.exit(0)); setTimeout(() => process.exit(0), 3000).unref(); });
       guideTv.demarrer();
       minuteries.push(setInterval(() => notesDisque.sauver(), 5 * 60000));
       minuteries.push(setInterval(() => vues.sauver(), 5 * 60000));
