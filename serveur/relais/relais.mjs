@@ -16,6 +16,7 @@ import dns from 'node:dns';
 import net from 'node:net';
 import tls from 'node:tls';
 import crypto from 'node:crypto';
+import { creerSousTitres, titreDe } from './sous-titres.mjs';
 
 const env = process.env;
 const PORT = Number(env.RELAIS_PORT ?? 8790);
@@ -167,6 +168,31 @@ const lireCorps = (req) => new Promise((ok, ko) => { let s = ''; req.on('data', 
 const egal = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 const total = (h) => { const m = /\/(\d+)\s*$/.exec(h['content-range'] ?? ''); return m ? Number(m[1]) : Number(h['content-length'] ?? 0); };
 
+// ---- sous-titres français (sous-titres.mjs) : SubSense, sur ce même serveur ; sans RELAIS_SOUS_TITRES, la liste est vide
+const sousTitres = creerSousTitres({ base: env.RELAIS_SOUS_TITRES ?? '', cleSubdl: env.RELAIS_SUBDL ?? '' });
+
+async function listerSousTitres(req, res) {
+  const compte = qui(req);
+  if (!compte) return json(req, res, 401, { erreur: 'laissez-passer refusé' });
+  const q = new URL(req.url, 'http://relais').searchParams;
+  const titre = titreDe(q.get('type') ?? '', q.get('id') ?? '');
+  if (!titre) return json(req, res, 400, { erreur: 'titre illisible' });
+  try {
+    const liste = await sousTitres.liste(titre, compte);
+    return liste ? json(req, res, 200, { liste }) : json(req, res, 429, { erreur: 'plafond du jour atteint' });
+  } catch {
+    return json(req, res, 502, { erreur: 'injoignable' });
+  }
+}
+
+async function lireSousTitre(req, res, id) {
+  const texte = await sousTitres.fichier(id).catch(() => null);
+  if (!texte) return json(req, res, 404, { erreur: 'sous-titre illisible' });
+  cors(req, res);
+  res.writeHead(200, { 'Content-Type': 'application/x-subrip; charset=utf-8', 'Cache-Control': 'private, max-age=3600' });
+  res.end(texte);
+}
+
 async function ouvrir(req, res) {
   const compte = qui(req);
   if (!compte) return json(req, res, 401, { erreur: 'laissez-passer refusÃ©' });
@@ -230,6 +256,9 @@ http.createServer((req, res) => {
   if (req.method === 'POST' && chemin === '/ouvrir') return void ouvrir(req, res);
   const m = /^\/f\/([0-9a-f]{32})$/.exec(chemin);
   if (req.method === 'GET' && m) return void lire(req, res, m[1]);
+  if (req.method === 'GET' && chemin === '/sous-titres') return void listerSousTitres(req, res);
+  const st = /^\/st\/([0-9a-f]{32})\.srt$/.exec(chemin);
+  if (req.method === 'GET' && st) return void lireSousTitre(req, res, st[1]);
   if (chemin === '/sante') { res.writeHead(200); return res.end('ok'); }
   res.writeHead(404); res.end();
 }).listen(PORT, env.RELAIS_ECOUTE ?? '127.0.0.1', () => console.log(`relais prÃªt sur ${PORT} (max ${MAX_OCTETS / 1024 ** 3} Go, ${HOTES.length} serveurs permis)`));
