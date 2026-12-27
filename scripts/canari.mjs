@@ -26,6 +26,8 @@ export const CONTROLES = [
     if (d.global === "rouge") throw new Error("bilan rouge : " + (d.controles || []).filter((c) => c.etat === "rouge").map((c) => c.nom).join(", "));
     // Le serveur des affiches : pas essentiel pour l'addon (bilan orange), mais une panne à signaler.
     if ((d.controles || []).some((c) => c.id === "serveur" && c.etat === "rouge")) throw new Error("serveur des affiches injoignable");
+    // Rien ne se voit quand elle s'arrête : des films sortis en VF restent « à venir » (une semaine en décembre 2026).
+    if ((d.controles || []).some((c) => c.id === "vf" && c.etat === "rouge")) throw new Error("vérification de la VF arrêtée");
   }],
 ];
 

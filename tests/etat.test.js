@@ -44,10 +44,10 @@ test("etat_tout_vert", async () => {
   const b = await etat();
   assert.equal(b.global, "vert");
   assert.match(b.version, /^\d+\.\d+\.\d+$/);
-  assert.deepEqual(b.controles.map((c) => c.id), ["tmdb", "manifest", "rangee", "recherche", "affiches", "serveur", "tuiles", "base"]);
+  assert.deepEqual(b.controles.map((c) => c.id), ["tmdb", "manifest", "rangee", "recherche", "affiches", "serveur", "tuiles", "base", "vf"]);
   // L'adresse du serveur (un secret) n'apparaît jamais dans le bilan.
   assert.doesNotMatch(JSON.stringify(b), /serveur\.test/);
-  assert.ok(b.controles.every((c) => c.etat === "vert"), JSON.stringify(b.controles));
+  assert.ok(b.controles.every((c) => c.etat === "vert" || (c.id === "vf" && c.etat === "eteint")), JSON.stringify(b.controles));
   assert.equal(b.nuit.etat, "vert");
   assert.equal(b.nuit.saison, "Spécial Halloween");
   assert.ok(calls.some((c) => c === "HEAD https://raw.githubusercontent.com/a/b/tuile.png"));
@@ -101,7 +101,7 @@ test("etat_copie_sans_base_ni_self", async () => {
 test("etat_page_et_liens", () => {
   const html = etatPage({ origin: "https://x.exemple", version: "9.9.9" });
   assert.match(html, /9\.9\.9/);
-  for (const id of ["tmdb", "manifest", "rangee", "recherche", "affiches", "tuiles", "base"]) assert.ok(html.includes(`data-id="${id}"`), id);
+  for (const id of ["tmdb", "manifest", "rangee", "recherche", "affiches", "tuiles", "base", "vf"]) assert.ok(html.includes(`data-id="${id}"`), id);
   for (const m of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) assert.doesNotThrow(() => new Function(m[1]));
   assert.match(hallPage({ origin: "https://x.exemple", season: null }), /<a href="https:\/\/x\.exemple\/etat">Salle des machines<\/a>/);
   assert.match(guidePage({ origin: "https://x.exemple", season: null }), /<details data-moment="accueil fiche recherche" id="panne-chez-qui">[^]*?href="\/etat"/);
@@ -116,6 +116,29 @@ test("etat_serveur_des_affiches", async () => {
   const [, , test] = CONTROLES.find(([nom]) => nom === "salle des machines");
   const reponse = new Response(JSON.stringify(b));
   await assert.rejects(() => test(reponse), /serveur des affiches/);
+});
+
+// La lecture de la VF sur les trackers, arrêtée une semaine sans que rien ne le dise (du 20 au 27 décembre 2026) : le
+// canari la signale au bout de 6 heures.
+test("etat_verification_de_la_vf_arretee", async () => {
+  const H = 3600000, [, , test] = CONTROLES.find(([nom]) => nom === "salle des machines");
+  const lire = async (t) => {
+    oublierEtat(); store.clear();
+    const b = await etat({ TMDB_API_KEY: "k", RELAIS_URL: "https://serveur.test", SELF, TRACKERS_URL: "https://t.test", TRACKERS_PSEUDO: "p", TRACKERS_MDP: "m",
+      LIENS: { prepare: (sql) => ({ first: async () => (sql.includes("vff_trackers") ? { t } : { 1: 1 }) }) } });
+    assert.doesNotMatch(JSON.stringify(b), /t\.test/);
+    return b;
+  };
+  const vf = (b) => b.controles.find((c) => c.id === "vf");
+  let b = await lire(Date.now() - H);
+  assert.equal(vf(b).etat, "vert");
+  await test(new Response(JSON.stringify(b)));
+  for (const t of [Date.now() - 7 * H, null]) {
+    b = await lire(t);
+    assert.equal(vf(b).etat, "rouge");
+    assert.equal(b.global, "orange");
+    await assert.rejects(() => test(new Response(JSON.stringify(b))), /vérification de la VF arrêtée/);
+  }
 });
 
 // ---------- Le canari ----------

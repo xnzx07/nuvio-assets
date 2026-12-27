@@ -13,10 +13,13 @@ import { esc } from "./outils-serveur.js";
 import { STAGE_HEAD, stageTop, BEAM_HTML } from "./stage.js";
 import { feuilles, scripts } from "./statique.js";
 import { LOGO_V } from "./reglages.js";
+import { trackersRegles } from "./trackers.js";
 
 export const ETAT_GARDE_S = 300;
 const DELAI_MS = 8000;      // au-delà : en panne
 const LENT_MS = 4000;       // au-delà : lent (orange)
+// La VF lue sur les trackers (tourneeTrackers, toutes les 5 minutes) : sans un seul film lu depuis, elle est arrêtée.
+const VF_ARRETEE_MS = 6 * 3600000;
 // Les essentiels : sans eux, Nuvio n'affiche plus rien du Catalogue FR (bilan rouge).
 const ESSENTIELS = new Set(["tmdb", "manifest", "rangee"]);
 
@@ -95,6 +98,13 @@ export async function bilan(env, outils) {
       await env.LIENS.prepare("SELECT 1").first();
       return {};
     }),
+    controle("vf", "Vérification de la VF", async () => {
+      if (!env.LIENS || !trackersRegles(env)) return { etat: "eteint", detail: "pas réglée sur ce site" };
+      const t = Number(((await env.LIENS.prepare("SELECT MAX(t) AS t FROM vff_trackers").first()) || {}).t) || 0;
+      const heures = Math.round((Date.now() - t) / 3600000);
+      if (Date.now() - t > VF_ARRETEE_MS) return { etat: "rouge", detail: t ? `aucun film lu depuis ${heures} h` : "aucun film lu" };
+      return { detail: heures ? `dernier film lu il y a ${heures} h` : "dernier film lu il y a moins d'une heure" };
+    }),
   ]);
   // La mise à jour de la nuit (workflow « Mettre à jour l'addon », vers 5 h) : sa date, ses listes en échec.
   let nuit;
@@ -155,6 +165,7 @@ export const TEXTES = {
   serveur: { vert: "Le serveur des affiches dessine les affiches nouvelles et les aperçus de la régie.", orange: "Le serveur des affiches répond, mais les affiches nouvelles mettent du temps à passer en fichiers.", rouge: "Le serveur des affiches ne répond pas : les affiches déjà faites s'affichent, les nouvelles montrent l'affiche d'origine.", eteint: "Pas de serveur des affiches sur ce site." },
   tuiles: { vert: "Les images des collections (plateformes, genres, sagas) sont en ligne.", orange: "Les images des collections sont lentes à venir.", rouge: "GitHub ne sert plus les images des collections : les tuiles restent grises." },
   base: { vert: "La base des liens fixes répond : ils gardent tes réglages.", orange: "La base des liens fixes est lente.", rouge: "La base des liens fixes ne répond pas : les liens fixes peuvent échouer, les liens habituels marchent toujours.", eteint: "Pas de base sur ce site : les liens fixes n'y sont pas proposés, c'est normal." },
+  vf: { vert: "Les films sont vérifiés en continu : leur VF s'affiche peu après sa sortie.", orange: "La vérification de la VF est lente.", rouge: "La vérification de la VF est arrêtée : un film déjà sorti en VF peut encore être annoncé à venir.", eteint: "Pas réglée sur ce site." },
 };
 
 export function etatPage({ origin, version, saison = "" }) {
@@ -198,6 +209,7 @@ ${stageTop({ here: "etat", origin })}
       ${voyant("serveur", "Le serveur des affiches")}
       ${voyant("tuiles", "Les tuiles des collections")}
       ${voyant("base", "La base des liens fixes")}
+      ${voyant("vf", "La vérification de la VF")}
     </ul>
   </section>
 
