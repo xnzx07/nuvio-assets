@@ -32,6 +32,7 @@ import { makeNote } from "./api/note.js";
 import { creerNotesDisque } from "./lib/notes-disque.js";
 import { creerVues } from "./lib/vues.js";
 import { creerConnus } from "./lib/connus.js";
+import { notesEpuisees } from "./lib/notes-plus.js";
 import { creerReserveDisque, estCalme } from "./lib/reserve-disque.js";
 import { oublierAvisDuJour } from "./lib/qualite.js";
 import { ADDON_URL, resetMemo as resetTendances } from "./lib/tendances.js";
@@ -58,6 +59,13 @@ const DESSINS_EN_MEME_TEMPS = 24;
 const TOUR_MAX_MS = 20000;
 // Affiches de Kalyo à préparer derrière les autres styles (prevoirKalyo), au plus.
 const PREVUS_MAX = 10000, PREVOIR_PAUSE_MS = 600;
+/**
+ * Le style que Kalyo demande vraiment (réglage Catalogue de son admin) : préparé avant « signature » pour les titres connus.
+ * Le 27 décembre 2026, 8 000 affiches avaient été préparées au style signature, que l'appli ne demandait pas. À changer ici, ou
+ * STYLE_PREPARE, si ce réglage change. Il montre les notes de MDBList (1 000 lectures par jour) : NOTES_PREPAREES titres nouveaux par jour.
+ */
+const STYLE_PREPARE = "/perso/R1M1b1coD1faild1Wc0a10b02do3b13c13e11he1ia3f23h13i13j13l13m13n1/";
+const NOTES_PREPAREES = 500;
 
 /**
  * Demande venue d'une page web (Kalyo, le site) : elle porte l'adresse de sa page, ou au moins « Sec-Fetch-Dest », que
@@ -112,7 +120,8 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
   const vues = creerVues({ chemin: env.VUES_DISQUE || join(dirname(env.LISTE_DISQUE || join(homedir(), "x")), "vues-affiches.json"), horloge });
   // Les affiches dessinées, gardées sur le disque (lib/reserve-disque.js) : seulement où le serveur a son dossier.
   const dossierDessins = env.DESSINS_DISQUE || (env.LISTE_DISQUE ? join(dirname(env.LISTE_DISQUE), "dessins") : null);
-  const surDisque = creerReserveDisque({ dossier: dossierDessins, horloge });
+  const stylePrepare = env.STYLE_PREPARE ?? STYLE_PREPARE, notesPreparees = Number(env.NOTES_PREPAREES ?? NOTES_PREPAREES);
+  const surDisque = creerReserveDisque({ dossier: dossierDessins, horloge, longs: ["/signature/", stylePrepare].filter(Boolean) });
   const connus = creerConnus({ env: envService, fetchImpl, horloge, chemin: env.CONNUS_DISQUE || join(dirname(env.LISTE_DISQUE || join(homedir(), "x")), "titres-connus.json") });
   const dessinerEtGarder = async (service, chemin) => {
     const r = await dessinerStatique(service, BASE, chemin, fetchImpl);
@@ -634,7 +643,9 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
     return n;
   }
   /**
-   * Derrière preparerKalyo : les deux affiches de Kalyo des titres les plus connus (lib/connus.js), pour la recherche.
+   * Derrière preparerKalyo : les deux affiches des titres les plus connus (lib/connus.js), pour la recherche. D'abord au
+   * style que Kalyo demande (STYLE_PREPARE), pour les titres dont les notes sont connues ou tiennent dans la part du jour ;
+   * puis au style signature.
    * Une à la fois, avec la pause de prevoirKalyo ; celles que la réserve peut encore montrer (30 jours) sont laissées :
    * la première tournée prend une journée, les suivantes un millier par nuit. Interrompue, elle reprend où elle en était.
    */
@@ -644,12 +655,16 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
     connusEnCours = true;
     let n = 0;
     try {
-      for (const titre of await connus.liste()) {
+      const titres = await connus.liste();
+      for (const style of [stylePrepare, "/signature/"].filter(Boolean)) for (const titre of titres) {
         const id = await connus.identifiant(titre);
         if (!id) continue;
+        let notesPrises = style === "/signature/" || !id.startsWith("tt");
         for (const forme of ["landscape", "poster"]) {
-          const chemin = `/signature/${titre.split(":")[0]}/${forme}/${id}.jpg`;
+          const chemin = `${style}${titre.split(":")[0]}/${forme}/${id}.jpg`;
           if ((enLigne.connu && enLigne.connu.has(chemin)) || (await surDisque.lire(chemin))) continue;
+          if (!notesPrises && !notesDisque.lire(id) && (notesEpuisees() || !connus.prendreNotes(notesPreparees))) break;
+          notesPrises = true;
           if (pause) await new Promise((ok) => setTimeout(ok, pause));
           await aSonTour(1);
           const r = await dessinerEtGarder(afficheDesPassages, chemin).catch(() => ({}));

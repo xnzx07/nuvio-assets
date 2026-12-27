@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { creerConnus } from "../lib/connus.js";
@@ -71,10 +71,37 @@ test("serveur_prepare_les_titres_connus_une_seule_fois", async (t) => {
       external_ids: { imdb_id: "tt77" }, images: { posters: [{ file_path: "/p.jpg", iso_639_1: null, width: 800, height: 1200, vote_average: 5 }], backdrops: [{ file_path: "/b.jpg", iso_639_1: null, width: 1600, height: 900, vote_average: 5 }], logos: [] } });
     return new Response("{}", { status: 404 });
   };
-  const s = creerServeur({ env: { TMDB_API_KEY: "x", PORT: "8795", DESSINS_DISQUE: join(d, "dessins"), CONNUS_DISQUE: join(d, "c.json"), NOTES_DISQUE: join(d, "n.json"), VUES_DISQUE: join(d, "v.json"), GUIDE_DISQUE: join(d, "g.json") }, fetchImpl });
+  const s = creerServeur({ env: { TMDB_API_KEY: "x", PORT: "8795", STYLE_PREPARE: "", DESSINS_DISQUE: join(d, "dessins"), CONNUS_DISQUE: join(d, "c.json"), NOTES_DISQUE: join(d, "n.json"), VUES_DISQUE: join(d, "v.json"), GUIDE_DISQUE: join(d, "g.json") }, fetchImpl });
   s.enLigne.connu = new Map();
   assert.equal(await s.preparerConnus({ pause: 0 }), 2, "paysage et portrait");
   // ici les tendances ne répondent pas : le dessin, « en retard », n'est pas gardé ; rangé à la main, il est laissé
   for (const f of ["landscape", "poster"]) await s.surDisque.garder(`/signature/movie/${f}/tt77.jpg`, { jpg: image, duree: 7 * 86400 });
   assert.equal(await s.preparerConnus({ pause: 0 }), 0, "déjà dans la réserve");
+});
+
+test("connus_la_part_de_notes_du_jour_est_gardee_au_redemarrage", async (t) => {
+  const chemin = join(dossierEssai(t), "c.json"), h = { now: Date.UTC(2026, 11, 27, 10) };
+  const creer = () => creerConnus({ env: {}, chemin, fetchImpl: faux([]), horloge: () => h.now, listes, pause: 0 });
+  const c = creer();
+  assert.deepEqual([c.prendreNotes(2), c.prendreNotes(2), c.prendreNotes(2)], [true, true, false]);
+  c.sauver();
+  assert.equal(creer().prendreNotes(2), false, "un redémarrage ne rend pas la part");
+  h.now += 86400000;
+  assert.equal(creer().prendreNotes(2), true);
+});
+
+test("serveur_prepare_d_abord_le_style_de_kalyo_dans_la_part_de_notes", async (t) => {
+  const d = dossierEssai(t), dessins = [], fetchImpl = async () => new Response("{}", { status: 404 });
+  writeFileSync(join(d, "c.json"), JSON.stringify({ lu: Date.now(), titres: ["movie:1", "movie:2", "movie:3"], imdb: { "movie:1": "tt1", "movie:2": "tt2", "movie:3": "tt3" } }));
+  const style = "/perso/R1M1b1co/", notes = join(d, "n.json");
+  // le 3 a déjà ses notes : il ne prend rien sur la part du jour
+  writeFileSync(notes, JSON.stringify({ tt3: { notes: { rt: 80, mc: null, lb: null }, lu: Date.now() } }));
+  const s = creerServeur({ env: { TMDB_API_KEY: "x", PORT: "8796", STYLE_PREPARE: style, NOTES_PREPAREES: "1", DESSINS_DISQUE: join(d, "dessins"), CONNUS_DISQUE: join(d, "c.json"), NOTES_DISQUE: notes, VUES_DISQUE: join(d, "v.json"), GUIDE_DISQUE: join(d, "g.json") }, fetchImpl });
+  s.enLigne.connu = new Map();
+  const lire = s.surDisque.lire;
+  s.surDisque.lire = async (c) => { dessins.push(c); return lire(c); };
+  await s.preparerConnus({ pause: 0 });
+  const prets = dessins.filter((c) => c.startsWith(style));
+  assert.deepEqual(prets, [1, 1, 2, 3, 3].map((n, i) => `${style}movie/${["landscape", "poster", "landscape", "landscape", "poster"][i]}/tt${n}.jpg`), "le 2 attend demain");
+  assert.ok(dessins.findIndex((c) => c.startsWith("/signature/")) > dessins.lastIndexOf(prets.at(-1)), "signature ensuite");
 });

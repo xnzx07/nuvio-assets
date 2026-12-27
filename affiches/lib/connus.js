@@ -54,6 +54,15 @@ export function creerConnus({ env, chemin, fetchImpl = fetch, horloge = Date.now
       }
       return garde.imdb[titre] || `tmdb:${n}`;
     },
+    /** Une lecture de notes de plus aujourd'hui (jour UTC, comme le quota de MDBList) ; false : la part du jour est prise. */
+    prendreNotes(max) {
+      const jour = new Date(horloge()).toISOString().slice(0, 10);
+      if (!garde.notes || garde.notes.jour !== jour) garde.notes = { jour, n: 0 };
+      if (garde.notes.n >= max) return false;
+      garde.notes.n++;
+      change = true;
+      return true;
+    },
     sauver,
   };
 }

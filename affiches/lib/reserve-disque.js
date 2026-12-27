@@ -24,7 +24,7 @@ export const EMPREINTE_CODE = (() => {
 export const estCalme = ({ jpg, retard, revoir, duree }) => !!jpg && !retard && !revoir && duree >= STABLE_S;
 
 /** dossier null : pas de réserve, tout se dessine comme avant. Aucune de ces fonctions ne rejette. */
-export function creerReserveDisque({ dossier, horloge = Date.now, octetsMax = 20e9 }) {
+export function creerReserveDisque({ dossier, horloge = Date.now, octetsMax = 20e9, longs = ["/signature/"] }) {
   const racine = dossier && join(dossier, EMPREINTE_CODE);
   const duTitre = (type, id) => join(racine, type, id.replace(":", "_"));
   const fichier = (chemin) => {
@@ -49,7 +49,7 @@ export function creerReserveDisque({ dossier, horloge = Date.now, octetsMax = 20
      * Range un dessin (r : dessinerStatique). duree : sa garde en secondes. « revoir » (récent, sans VF pour l'instant) :
      * montrable jusqu'à `bascule` secondes (la photo des tendances), mais redessiné en fond après 2 heures. Un dessin
      * sans rien qui suive le jour (une semaine de garde) : redessiné en fond après 3 jours, montré tel quel entre-temps
-     * jusqu'à 30 jours au style de Kalyo, 7 pour les autres.
+     * jusqu'à 30 jours aux styles préparés d'avance (longs), 7 pour les autres.
      */
     async garder(chemin, { jpg, retard, revoir, duree }, bascule = 0) {
       const f = racine && fichier(chemin);
@@ -58,7 +58,7 @@ export function creerReserveDisque({ dossier, horloge = Date.now, octetsMax = 20
       try {
         if (retard || !(duree >= TROP_COURT_S)) { await rm(cible, { force: true }); return; }
         const stable = estCalme({ jpg, retard, revoir, duree });
-        const max = now + (revoir ? Math.max(duree, bascule) * 1000 : stable ? (chemin.startsWith("/signature/") ? 30 : 7) * JOUR_MS : duree * 1000);
+        const max = now + (revoir ? Math.max(duree, bascule) * 1000 : stable ? (longs.some((d) => chemin.startsWith(d)) ? 30 : 7) * JOUR_MS : duree * 1000);
         const tete = Buffer.alloc(TETE);
         tete.writeDoubleLE(Math.min(max, now + (revoir ? REVOIR_MS : JOURS_MAX_MS)), 0);
         tete.writeDoubleLE(max, 8);

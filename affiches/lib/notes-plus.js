@@ -12,6 +12,8 @@ const SOURCES = { tomatoes: "rt", metacritic: "mc", letterboxd: "lb" };
 let memo = new Map();   // imdb → { promesse, until }
 // Quota du jour épuisé (429) : plus aucun appel avant la reprise que donne MDBList (Retry-After, minuit UTC).
 let pauseJusqua = 0;
+/** Le quota du jour est-il épuisé ? */
+export const notesEpuisees = () => Date.now() < pauseJusqua;
 export function resetMemo() { memo = new Map(); pauseJusqua = 0; }
 
 /**
