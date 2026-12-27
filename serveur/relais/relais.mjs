@@ -168,12 +168,12 @@ const lireCorps = (req) => new Promise((ok, ko) => { let s = ''; req.on('data', 
 const egal = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 const total = (h) => { const m = /\/(\d+)\s*$/.exec(h['content-range'] ?? ''); return m ? Number(m[1]) : Number(h['content-length'] ?? 0); };
 
-// ---- sous-titres français (sous-titres.mjs) : SubSense, sur ce même serveur ; sans RELAIS_SOUS_TITRES, la liste est vide
+// ---- sous-titres franÃ§ais (sous-titres.mjs) : SubSense, sur ce mÃªme serveur ; sans RELAIS_SOUS_TITRES, la liste est vide
 const sousTitres = creerSousTitres({ base: env.RELAIS_SOUS_TITRES ?? '', cleSubdl: env.RELAIS_SUBDL ?? '' });
 
 async function listerSousTitres(req, res) {
   const compte = qui(req);
-  if (!compte) return json(req, res, 401, { erreur: 'laissez-passer refusé' });
+  if (!compte) return json(req, res, 401, { erreur: 'laissez-passer refusÃ©' });
   const q = new URL(req.url, 'http://relais').searchParams;
   const titre = titreDe(q.get('type') ?? '', q.get('id') ?? '');
   if (!titre) return json(req, res, 400, { erreur: 'titre illisible' });
