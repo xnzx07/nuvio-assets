@@ -115,13 +115,14 @@ const ADRESSE = /\bwww\.|https?:\/\/|\b[a-z0-9-]+\.(com|org|net|link|info|tv|app
 
 /**
  * Le SRT sans publicité ni code de mise en forme ({\pos…}, {\an8} s'affichaient tels quels dans un navigateur).
+ * Les coordonnées après l'heure (« X1:238 X2:496 ») partent aussi : le lecteur de la télé sautait la réplique.
  * Une adresse de site n'est retirée qu'au début et à la fin : au milieu, c'est peut-être une réplique.
  */
 export function nettoyer(srt) {
   const blocs = srt.split(/\n[ \t]*\n+(?=\s*\d+[ \t]*\n[^\n]*-->)/).map((b) => {
     const l = b.trim().split('\n');
     const i = l.findIndex((x) => x.includes('-->'));
-    return i < 0 ? null : { heure: l[i].trim(), mots: l.slice(i + 1).join('\n').replace(/\{\\[^}]*\}/g, '').trim() };
+    return i < 0 ? null : { heure: l[i].replace(/(-->\s*[\d:.,]+).*/, '$1').trim(), mots: l.slice(i + 1).join('\n').replace(/\{\\[^}]*\}/g, '').trim() };
   }).filter(Boolean);
   const gardes = blocs.filter(({ mots }, i) => mots.replace(/<[^>]*>|\{[^}]*\}/g, '').trim() && !PUB.test(mots) && !((i < 3 || i >= blocs.length - 3) && ADRESSE.test(mots)));
   return gardes.map(({ heure, mots }, i) => `${i + 1}\n${heure}\n${mots}\n`).join('\n');
