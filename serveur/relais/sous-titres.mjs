@@ -111,7 +111,7 @@ export function enSrt(texte) {
 
 /** Les publicités que les sites collent dans les fichiers (OpenSubtitles : 6 s au début, une minute à la fin). */
 const PUB = /osdb\.link|opensubtitles|yts\.|yify|subscene|subdl\.|addic7ed|advertise your product|watch online movies|become (a )?vip|remove all ads/i;
-const ADRESSE = /\bwww\.|https?:\/\/|\b[a-z0-9-]+\.(com|org|net|link|info|tv)\b/i;
+const ADRESSE = /\bwww\.|https?:\/\/|\b[a-z0-9-]+\.(com|org|net|link|info|tv|app|io|ai|co|me|fr|eu|to|cc|xyz|online|site)\b/i;
 
 /**
  * Le SRT sans publicité ni code de mise en forme ({\pos…}, {\an8} s'affichaient tels quels dans un navigateur).

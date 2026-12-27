@@ -101,6 +101,7 @@ test('publicités et codes de mise en forme retirés, une adresse dite au milieu
   assert.match(propre, /\nEn haut\n/);
   assert.match(propre, /monsite\.com/);
   assert.doesNotMatch(propre, /osdb|exemple|pos\(/);
+  assert.equal(nettoyer(bloc(1, '00', 'Fatigué de chercher des sous-titres ?\nRay les génère instantanément:  getray.app')), '');
   // un fichier fait seulement de publicité n'en est plus un
   assert.equal(nettoyer(bloc(1, '00', 'www.osdb.link')), '');
 });
