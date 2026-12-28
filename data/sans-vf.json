@@ -1,5 +1,5 @@
 {
-"maj": "2026-12-27",
+"maj": "2026-12-28",
 "films": [
 "tt0032770",
 "tt0036697",
@@ -70,10 +70,23 @@
 "tt2302966",
 "tt24670176",
 "tt2474024",
+"tt27391124",
+"tt28821523",
+"tt31122323",
 "tt3303730",
 "tt34490115",
+"tt35220464",
+"tt36679841",
+"tt36984240",
+"tt4273886",
 "tt4844288",
+"tt4910232",
+"tt5327410",
+"tt6425816",
 "tt6788942",
+"tt7468056",
+"tt7785128",
+"tt7846056",
 "tt8378126"
 ],
 "series": [],
@@ -143,6 +156,19 @@
 "tt22698070": "Mortal Kombat Legends: Cage Match (2023)",
 "tt2302966": "I (2015)",
 "tt24670176": "#Manhole (2023)",
-"tt2474024": "The Last Five Years (2014)"
+"tt2474024": "The Last Five Years (2014)",
+"tt27391124": "¿Quieres ser mi hijo? (2023)",
+"tt28821523": "Girls und Panzer das Finale: Part IV (2023)",
+"tt31122323": "Megamind vs. the Doom Syndicate (2024)",
+"tt35220464": "ريستارت (2025)",
+"tt36679841": "바이러스 (2025)",
+"tt36984240": "Kitab Sijjin & Illiyyin (2025)",
+"tt4273886": "The Beauty Inside (2015)",
+"tt4910232": "Teen Star Academy (2017)",
+"tt5327410": "One Last Thing (2018)",
+"tt6425816": "One Piece: Heart of Gold (2016)",
+"tt7468056": "The Outlaws (2017)",
+"tt7785128": "Non Non Biyori : Vacation (2018)",
+"tt7846056": "Feast of the Seven Fishes (2019)"
 }
 }
