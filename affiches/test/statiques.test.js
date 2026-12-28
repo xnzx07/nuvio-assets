@@ -235,6 +235,57 @@ test("torrentio_menage_par_le_serveur", async () => {
   } finally { resetMemo(); rmSync(dossier, { recursive: true, force: true }); }
 });
 
+// I Play Rocky, le 28 décembre 2026 : en VFQ depuis le 15, il n'était plus « dispo ». Torrentio refusait (429), et la lecture
+// prise à la place perdait la VFQ en vue : l'avis de Lumio, qui écarte la VFQ, la remplaçait par « pas de VF ».
+test("torrentio_refuse_la_vfq_deja_vue_reste", async () => {
+  const { lireTorrentio, resetMemo, menagerTorrentio, qualityOf, definirSecours } = await import("../lib/qualite.js");
+  const { creerTorrentioDisque } = await import("../lib/torrentio-disque.js");
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dossier = mkdtempSync(join(tmpdir(), "torrentio-")), chemin = join(dossier, "t.json"), H = 3600 * 1000;
+  try {
+    resetMemo();
+    let heure = 0, rep = () => Response.json({ streams: [{ name: "Torrentio\n1080p", title: "I.Play.Rocky.2026.MULTi.VFQ.1080p.WEB.H265-SUPPLY" }] });
+    const f = async () => rep(), neuf = () => menagerTorrentio({ ecartMs: 0, disque: creerTorrentioDisque({ chemin, horloge: () => heure }) });
+    const disque = creerTorrentioDisque({ chemin, horloge: () => heure });
+    menagerTorrentio({ ecartMs: 0, disque });
+    const vue = await lireTorrentio("movie/tt1", f);
+    assert.equal(vue.vfqDoute, true);
+    disque.sauver();
+    // dix jours plus tard, après un redémarrage : une liste vide, un refus, puis la pause
+    heure = 240 * H; neuf();
+    rep = () => Response.json({ streams: [] });
+    assert.deepEqual(await lireTorrentio("movie/tt1", f), { ...vue, ancien: true }, "liste vide");
+    rep = () => new Response("", { status: 429 });
+    assert.deepEqual(await lireTorrentio("movie/tt1", f), { ...vue, ancien: true }, "refusé");
+    assert.deepEqual(await lireTorrentio("movie/tt1", f), { ...vue, ancien: true }, "pendant la pause");
+    // Torrentio traîne : l'ancienne lecture à temps, avant que le relais n'abandonne (3 s)
+    neuf(); rep = () => new Promise((ok) => setTimeout(() => ok(Response.json({ streams: [] })), 2400));
+    const t = Date.now();
+    assert.equal((await lireTorrentio("movie/tt1", f)).ancien, true);
+    assert.ok(Date.now() - t < 2300);
+    // trois mois plus tard, elle ne dit plus rien
+    heure = 2400 * H; neuf(); rep = () => new Response("", { status: 429 });
+    assert.equal(await lireTorrentio("movie/tt1", f), null);
+    // le relais garde la marque
+    const q = await qualityOf("movie", "tt5", null, async () => Response.json({ uhd: false, extra: null, vf: true, sources: 1, langue: "vf", quebec: true, ancien: true }), "https://r.test");
+    assert.ok(q.quebec && q.ancien);
+  } finally { definirSecours(null); resetMemo(); rmSync(dossier, { recursive: true, force: true }); }
+});
+
+test("serveur_secours_garde_la_vfq_en_vue", async () => {
+  const { qualiteDeSecours } = await import("../serveur.js");
+  const cf = { sql: async () => [{ q: JSON.stringify({ uhd: true, extra: "DV", fhd: true, hdr10p: true, atmos: true, vf: true, sources: 88, langue: "multi", vfqDoute: true }) }] };
+  const jour = (n) => new Date(Date.now() + n * 86400000).toISOString();
+  const tmdb = async () => Response.json({ original_language: "en", release_dates: { results: [
+    { iso_3166_1: "US", release_dates: [{ type: 3, release_date: jour(-50) }, { type: 4, release_date: jour(-13) }] },
+    { iso_3166_1: "FR", release_dates: [{ type: 3, release_date: jour(-5) }] }] } });
+  const q = await qualiteDeSecours(cf, { TMDB_API_KEY: "k" }, "movie/tt11995650", tmdb);
+  assert.ok(q.vf && q.quebec && q.vfqPossible && q.ancien);
+  assert.equal(await qualiteDeSecours({ sql: async () => [] }, { TMDB_API_KEY: "k" }, "movie/tt1", tmdb), null);
+});
+
 // La file se lit par l'index sur apres, sans OR (qui relisait toute la table à chaque passage, 26 octobre 2026) ; une
 // adresse qui ne se dessinera jamais en sort aussitôt.
 test("file_lue_par_index", async () => {

@@ -38,7 +38,7 @@ import { oublierAvisDuJour } from "./lib/qualite.js";
 import { ADDON_URL, resetMemo as resetTendances } from "./lib/tendances.js";
 import { tmdbGet } from "./lib/tmdb.js";
 import { creerCloudflare, dessinerStatique, dessinerTout, publierEtEnregistrer, lireEtat, empreinte, contenuListe, lireListe, ADRESSE, cheminValable, PREFIXE } from "./lib/statiques.js";
-import { definirSecours, menagerTorrentio } from "./lib/qualite.js";
+import { definirSecours, menagerTorrentio, avecDatesVff } from "./lib/qualite.js";
 import { creerTorrentioDisque } from "./lib/torrentio-disque.js";
 import { lireReglages, ecrireReglages } from "./lib/lien-affiches.js";
 import { secondesAvantBascule } from "./lib/tendances.js";
@@ -104,6 +104,17 @@ const STATIQUES = "https://affiches.xnzxflix.workers.dev";
 // Une affiche de chaque Worker, pour savoir s'il renvoie au serveur (302) ou s'il sert lui-même.
 const TEMOIN = "/maison/movie/poster/tt0133093.jpg";
 
+/**
+ * La qualité lue par la machine GitHub (table sources), quand Torrentio ne répond pas. Elle garde le doute brut (vfqDoute) :
+ * les dates le tranchent ici, comme au relais. Sans cela, la VFQ en vue se perdait, et l'avis de Lumio, qui écarte la VFQ,
+ * disait le film sans VF (I Play Rocky, le 28 décembre 2026 : plus « dispo », ni sur l'affiche ni dans Kalyo).
+ */
+export async function qualiteDeSecours(cf, env, video, fetchImpl) {
+  const r = await cf.sql("SELECT q FROM sources WHERE video = ?", [video]);
+  const q = r[0] ? JSON.parse(r[0].q) : null, film = /^movie\/(tt\d+)$/.exec(video);
+  return q && { ...await avecDatesVff(env, film ? film[1] : null, q, fetchImpl), ancien: true };
+}
+
 export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = Date.now, guide = null } = {}) {
   const PORT = Number(env.PORT) || 8080, BASE = `http://127.0.0.1:${PORT}`;
   // le guide TV public : lu une fois par jour, en mémoire et sur le disque (GUIDE_DISQUE)
@@ -141,10 +152,7 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
     ? creerCloudflare({ jeton: env.CLOUDFLARE_API_TOKEN, compte: env.CLOUDFLARE_ACCOUNT_ID, base: env.D1_AFFICHES, worker: env.AFFICHES_WORKER || "affiches", fetchImpl, parServeur })
     : null;
   // Le relais de Vercel ne répond pas (en pause, en panne) : la qualité de la nuit, lue par la machine GitHub (une ligne).
-  if (cf) definirSecours(async (video) => {
-    const r = await cf.sql("SELECT q FROM sources WHERE video = ?", [video]);
-    return r[0] ? JSON.parse(r[0].q) : null;
-  });
+  if (cf) definirSecours((video) => qualiteDeSecours(cf, envService, video, fetchImpl));
   const cleOk = (req) => {
     if (!env.RELAIS_KEY) return false;
     const h = (x) => createHash("sha256").update(String(x || "")).digest();

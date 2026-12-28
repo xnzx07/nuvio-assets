@@ -270,19 +270,32 @@ async function sonTour() {
   return Date.now() >= refusJusqua;
 }
 
-/** Qualité lue directement chez Torrentio pour une vidéo (« movie/tt… », « series/tt…:3:1 ») ; null si échec. */
+/** Attente avant de se rabattre sur la lecture d'avant : le relais, lui, abandonne après 3 s (lireRelais). */
+const ATTENTE_ANCIENNE_MS = 1800;
+/**
+ * Qualité lue directement chez Torrentio pour une vidéo (« movie/tt… », « series/tt…:3:1 ») ; null si échec. Sur le serveur,
+ * un refus, un retard ou une liste vide rendent la dernière lecture gardée, marquée ancien (redemandée peu après) : un film
+ * déjà vu dispo le reste (I Play Rocky, en VFQ, le 28 décembre 2026).
+ */
 export async function lireTorrentio(video, fetchImpl = fetch) {
-  if (menage) {
-    const gardee = menage.disque.lire(video);
-    if (gardee) return gardee;
-    if (!await sonTour()) return null;
-  }
+  if (!menage) return demanderTorrentio(video, fetchImpl);
+  const gardee = menage.disque.lire(video);
+  if (gardee) return gardee;
+  const avant = menage.disque.ancienne(video);
+  const lue = sonTour().then((ok) => (ok ? demanderTorrentio(video, fetchImpl, avant) : null));
+  if (!avant) return lue;
+  let timer;
+  const delai = new Promise((ok) => { timer = setTimeout(() => ok(null), ATTENTE_ANCIENNE_MS); });
+  return (await Promise.race([lue, delai]).finally(() => clearTimeout(timer))) || { ...avant, ancien: true };
+}
+async function demanderTorrentio(video, fetchImpl, avant = null) {
   try {
     // Les flux en français d'abord : sinon, pour un titre très partagé, ils passent après ceux que Torrentio renvoie.
     const res = await fetchImpl(`${TORRENTIO}/language=french/stream/${video}.json`, { signal: AbortSignal.timeout(DELAI_MS) });
     if (menage && (res.status === 403 || res.status === 429)) refusJusqua = Date.now() + PAUSE_REFUS_MS;
     if (!res.ok) { console.warn(`Torrentio ${res.status} pour ${video}`); return null; }
     const d = await res.json(), q = parseQuality(d && d.streams);
+    if (avant && avant.sources > 0 && !q.sources) return null;   // plus rien d'un coup : une panne, pas une disparition
     if (menage && q) menage.disque.ecrire(video, q);
     return q;
   } catch (e) { console.warn(`Torrentio injoignable pour ${video} : ${e && e.message}`); return null; }
@@ -303,7 +316,7 @@ async function lireRelais(relais, video, fetchImpl, cle, sf = false) {
         vf: typeof d.vf === "boolean" ? d.vf : null, sources: Number.isInteger(d.sources) ? d.sources : null, langue: LANGUES.includes(d.langue) ? d.langue : null,
         ...(d.vff === true && d.vfq && typeof d.vfq === "object" ? { vff: true, vfq: d.vfq } : {}), ...(d.quebec === true ? { quebec: true } : {}),
         ...(d.vfqPossible === true ? { vfqPossible: true } : {}), ...(d.vffImpossible === true ? { vffImpossible: true } : {}),
-        ...(/^\d{4}-\d{2}-\d{2}$/.test(d.vffLe || "") ? { vffLe: d.vffLe } : {}), ...(d.incruste === true ? { incruste: true } : {}), ...(d.etranger === true ? { etranger: true } : {}) }
+        ...(/^\d{4}-\d{2}-\d{2}$/.test(d.vffLe || "") ? { vffLe: d.vffLe } : {}), ...(d.incruste === true ? { incruste: true } : {}), ...(d.etranger === true ? { etranger: true } : {}), ...(d.ancien === true ? { ancien: true } : {}) }
       : null;
   } catch { return null; }
 }
@@ -326,7 +339,8 @@ export async function qualityOf(type, imdbId, lastSeason, fetchImpl = fetch, rel
   // Mémoire plafonnée : les entrées les plus anciennes sortent (une Map garde l'ordre d'arrivée).
   while (memo.size > MAX_MEMO) memo.delete(memo.keys().next().value);
   // Serveur des affiches : un titre sauté (file, pause) est redemandé dès la fin de la pause, sans rien coûter d'ici là.
-  entry.promesse.then((q) => { if (!q) entry.until = Date.now() + (menage ? PAUSE_REFUS_MS : GARDE_ECHEC_MS); else if (attendSaVff(q)) entry.until = Date.now() + GARDE_ATTENTE_S * 1000; });
+  // De même pour une lecture d'avant, ou de secours (ancien) : gardée un jour, elle cachait la suivante.
+  entry.promesse.then((q) => { if (!q || q.ancien) entry.until = Date.now() + (menage ? PAUSE_REFUS_MS : GARDE_ECHEC_MS); else if (attendSaVff(q)) entry.until = Date.now() + GARDE_ATTENTE_S * 1000; });
   return entry.promesse;
 }
 
