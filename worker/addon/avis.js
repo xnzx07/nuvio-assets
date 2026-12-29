@@ -703,6 +703,31 @@ export async function sansVfDemandes(env, now = Date.now()) {
   return results || [];
 }
 
+/**
+ * Les films dont l'arrivée VFF a été observée (vff_jours.depuis ou vff_trackers.jour) : [{ imdb, jour }], jour le plus
+ * ancien retenu par film. Sert au script nocturne (scripts/build_fenetres_vff.py) pour apprendre les délais réels par studio.
+ */
+export async function historiqueVff(env) {
+  if (!env.LIENS) return [];
+  const parImdb = new Map();
+  const noter = (cle, jour) => {
+    const imdb = (/^movie\/(tt\d{1,10})$/.exec(cle || "") || [])[1];
+    if (!imdb || !/^\d{4}-\d{2}-\d{2}$/.test(jour || "")) return;
+    const avant = parImdb.get(imdb);
+    if (!avant || jour < avant) parImdb.set(imdb, jour);
+  };
+  try {
+    await preparerJours(env);
+    const { results } = await env.LIENS.prepare("SELECT cle, depuis FROM vff_jours WHERE cle LIKE 'movie/tt%' AND depuis IS NOT NULL LIMIT 5000").all();
+    for (const r of results || []) noter(r.cle, r.depuis);
+  } catch (e) { /* table pas encore prête */ }
+  try {
+    const { results } = await env.LIENS.prepare("SELECT cle, jour FROM vff_trackers WHERE cle LIKE 'movie/tt%' AND jour IS NOT NULL AND jour != '' LIMIT 5000").all();
+    for (const r of results || []) noter(r.cle, r.jour);
+  } catch (e) { /* table pas encore créée */ }
+  return [...parImdb].map(([imdb, jour]) => ({ imdb, jour })).sort((a, b) => b.jour.localeCompare(a.jour));
+}
+
 /** Les flux d'un addon de sources pour cette clé, ou null (panne, pas de lien). */
 async function fluxDe(url, cle) {
   const base = String(url || "").trim().replace(/\/manifest\.json$/, "");

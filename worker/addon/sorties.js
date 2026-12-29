@@ -59,12 +59,12 @@ const VOD_FR_MOIS = 4;
  * États-Unis le 10 nov. : « Dispo vers le 14 févr. » au lieu de « Aucune date » (rangé à la fin de « Bientôt dispo »,
  * plus visible). Jamais sorti en France (Crawlers, El despertar) : rien, pas de date inventée. { date, vers } ou null.
  */
-export function vffApresVo(releases, today) {
+export function vffApresVo(releases, today, joursFr = null) {
   const numerique = releaseDates(releases, [4], ["FR"]).find((d) => d > today);
   if (numerique) return { date: numerique, vers: false };
   const salle = releaseDates(releases, [2, 3], ["FR"])[0];
   if (!salle) return null;
-  const le = addMonths(salle, VOD_FR_MOIS);
+  const le = Number.isInteger(joursFr) && joursFr >= 20 && joursFr <= 180 ? addDays(salle, joursFr) : addMonths(salle, VOD_FR_MOIS);
   return le > today ? { date: le, vers: true } : null;
 }
 const addMonths = (iso, n) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 10); };

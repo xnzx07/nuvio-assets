@@ -97,6 +97,48 @@ export function estimationsVod() {
     .finally(() => clearTimeout(timer));
 }
 
+// ---------- Habitudes VFF par studio (data/estimations-vff.json, scripts/build_fenetres_vff.py) ----------
+const VFF_URL = `${ASSETS}/data/estimations-vff.json`;
+let VFF = null;
+const normStudio = (n) => String(n || "").trim().toLowerCase();
+function tableVff(d) {
+  if (!d || typeof d !== "object" || !d.studios || typeof d.studios !== "object") return null;
+  const studios = {};
+  for (const [k, v] of Object.entries(d.studios)) {
+    if (!v || typeof v !== "object") continue;
+    const joursFr = Number.isInteger(v.joursFr) && v.joursFr >= 20 && v.joursFr <= 180 ? v.joursFr : null;
+    studios[normStudio(k)] = { vffAvecUs: !!v.vffAvecUs, joursFr };
+  }
+  return { studios };
+}
+export function estimationsVff() {
+  const now = Date.now();
+  if (!VFF || (!VFF.promesse && now >= VFF.until)) {
+    const ancienne = VFF ? VFF.table : null;
+    const etat = { table: ancienne, until: Infinity, promesse: null };
+    etat.promesse = fetch(VFF_URL, { signal: AbortSignal.timeout(VOD_DELAI_MS), cf: { cacheTtl: 3600, cacheEverything: true } })
+      .then((r) => (r.ok ? r.json() : null)).then(tableVff).catch(() => null)
+      .then((t) => {
+        etat.table = t || ancienne;
+        etat.until = Date.now() + (t ? VOD_MS : VOD_ECHEC_MS);
+        etat.promesse = null;
+        return etat.table;
+      });
+    VFF = etat;
+  }
+  const etat = VFF;
+  if (!etat.promesse) return Promise.resolve(etat.table);
+  let timer;
+  return Promise.race([etat.promesse, new Promise((ok) => { timer = setTimeout(() => ok(etat.table), VOD_DELAI_MS + 500); })])
+    .finally(() => clearTimeout(timer));
+}
+/** Délai médian salle FR → VFF appris pour l'un des studios du film, ou null (on garde les 4 mois fixes). */
+export function delaiVffStudio(table, societes) {
+  if (!table || !table.studios || !societes || !societes.length) return null;
+  const delais = societes.map((n) => (table.studios[normStudio(n)] || {}).joursFr).filter((x) => Number.isInteger(x));
+  return delais.length ? Math.min(...delais) : null;
+}
+
 /** L'entrée d'un film (identifiant IMDb) dans la table, et la médiane générale, pour dispoChezSoi ; null sans table. */
 export function estimationDe(table, imdb) {
   if (!table) return null;

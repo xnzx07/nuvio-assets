@@ -4,7 +4,7 @@ import { imdbRating } from "../ratings.js";
 import { IMG } from "./constantes.js";
 import { extraInfo } from "./infos.js";
 import { episodeNote } from "./notes-series.js";
-import { sansVfListe } from "./vod.js";
+import { sansVfListe, estimationsVff, delaiVffStudio } from "./vod.js";
 import { dispoChezSoi, vffApresVo, seulementAuCinema, avecAbonnement, sansVf, sansNumeroImdb, enVfChezSoi } from "./sorties.js";
 import { sourcesVf } from "./avis.js";
 import { filmRecent, releaseNote, cinemaNote, avecDispoChezSoi, cinemaHere } from "./notes-films.js";
@@ -52,21 +52,23 @@ export async function toMetas(env, ctx, results, kind, opts, today) {
   // VF des sources (« Dispo depuis peu », « Bientôt dispo », « Prochainement ») : un appel pour la page.
   const sources = opts.sources || (opts.lireSources && kind === "movie" ? await sourcesVf(env, ids) : new Map());
   const sansVfConnus = kind === "movie" ? await sansVfListe() : new Set();
+  const tableVff = kind === "movie" ? await estimationsVff() : null;
   // Mode famille, films : l'âge du visa du CNC (ageFinal), lu seulement dans ce mode.
   const cnc = kind === "movie" && opts.cfg && opts.cfg.f ? await agesCnc() : null;
   return results.map((it, i) => {
     const recent = kind === "movie" && filmRecent(infos[i].releases, today);
     const introuvable = recent && infos[i].lu ? sansNumeroImdb(ids[i], infos[i].plateformeFr || infos[i].abonnementVf) : null;
+    const joursFr = delaiVffStudio(tableVff, infos[i].societes);
     const lu = introuvable || (recent ? douteStudio(avecAbonnement(sources.get(ids[i]), infos[i].abonnementVf, it.original_language,
-      kind === "movie" && seulementAuCinema(infos[i].releases, it.original_language, today, infos[i].plateformeFr)), vffApresVo(infos[i].releases || [], today),
-      { langue: it.original_language, abonnement: infos[i].abonnementVf, societes: infos[i].societes }) : null);
+      kind === "movie" && seulementAuCinema(infos[i].releases, it.original_language, today, infos[i].plateformeFr)), vffApresVo(infos[i].releases || [], today, joursFr),
+      { langue: it.original_language, abonnement: infos[i].abonnementVf, societes: infos[i].societes, tableVff }) : null);
     // En VF chez soi aujourd'hui : la date américaine passée, ou les sources (voir enVfChezSoi), comme les affiches.
     const chezSoi = kind === "movie" ? dispoChezSoi(infos[i].releases, it.original_language, infos[i].vod, infos[i].abonnementVf) : { date: "", vers: false };
     const vf = kind === "movie" && enVfChezSoi(infos[i].releases, it.original_language, today, lu, infos[i].plateformeFr, infos[i].vod);
     // « Pas encore en VF » : le fichier est sorti (date passée), ses sources n'ont pas la VF. Avant la date, la date.
     const vo = sansVf(lu) && !(chezSoi.date > today);
     // En VO seulement : la VFF à sa date française, si on la connaît (vffApresVo).
-    const apresVo = vo ? vffApresVo(infos[i].releases, today) : null;
+    const apresVo = vo ? vffApresVo(infos[i].releases, today, joursFr) : null;
     const date = it.release_date || it.first_air_date || "";
     // Sorti chez soi aujourd'hui, VF pas encore sûre (releaseNote) : reste dans « Bientôt dispo », en tête.
     const jourJ = !!lu && (!lu.vf || !!lu.vfqPossible) && !chezSoi.vers && chezSoi.date === today && it.original_language !== "fr";

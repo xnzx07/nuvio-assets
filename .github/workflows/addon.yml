@@ -70,6 +70,12 @@ jobs:
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
         run: python scripts/build_fenetres_vod.py
+      - name: Habitudes VFF par studio (data/estimations-vff.json)
+        id: vffstudios
+        continue-on-error: true
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+        run: python scripts/build_fenetres_vff.py
       - name: Scrapling (RS Doublage, site du CNC)
         # Sans lui : pas de preuve de VF par RS Doublage (les films passent par l'avis de l'addon) ni de visas récents.
         continue-on-error: true

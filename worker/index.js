@@ -102,7 +102,7 @@ import { parisToday, decorSaison, filmsDeSaison } from "./addon/saisons.js";
 import { allRows, homeDefs, dossierDefs, pageSizeOf, discoverDefs } from "./addon/definitions.js";
 import { tmdb } from "./addon/tmdb.js";
 import { dossierSource } from "./addon/infos.js";
-import { CLE_AVIS, SF_MAX, avisDuJour, avisSansVf, sansVfDemandes } from "./addon/avis.js";
+import { CLE_AVIS, SF_MAX, avisDuJour, avisSansVf, sansVfDemandes, historiqueVff } from "./addon/avis.js";
 import { routeStreamFusion, tourneeVfq, tourneeVeille, nouvellesVff, tourneeTrackers } from "./addon/tournees.js";
 import { toMetas } from "./addon/cartes.js";
 import {
@@ -472,6 +472,11 @@ const app = {
       const entete = { ...HEADERS, "Cache-Control": "no-store" };
       if (!same(request.headers.get("x-tri") || "", await triCle(env))) return new Response(JSON.stringify({ error: "refusé" }), { status: 403, headers: entete });
       return new Response(JSON.stringify({ films: await sansVfDemandes(env) }), { headers: entete });
+    }
+    if (path === "/vff/historique" && request.method === "POST") {
+      const entete = { ...HEADERS, "Cache-Control": "no-store" };
+      if (!same(request.headers.get("x-tri") || "", await triCle(env))) return new Response(JSON.stringify({ error: "refusé" }), { status: 403, headers: entete });
+      return new Response(JSON.stringify({ films: await historiqueVff(env) }), { headers: entete });
     }
     if (path === "/sans-vf/avis" && request.method === "POST") {
       const entete = { ...HEADERS, "Cache-Control": "no-store" };

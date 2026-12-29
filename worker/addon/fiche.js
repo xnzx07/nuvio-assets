@@ -10,7 +10,7 @@ import { IMG } from "./constantes.js";
 import { addDays } from "./saisons.js";
 import { tmdb } from "./tmdb.js";
 import { episodeOf, noteSerie, betweenSeasons } from "./notes-series.js";
-import { sansVfListe, estimationsVod, estimationDe, besoinEstimation } from "./vod.js";
+import { sansVfListe, estimationsVod, estimationDe, besoinEstimation, estimationsVff, delaiVffStudio } from "./vod.js";
 import {
   releaseDates, dispoChezSoi, vffApresVo, plateformeFrance, vfSurPlateforme, abonnementVf, seulementAuCinema,
   avecAbonnement, sansVf, sansNumeroImdb,
@@ -136,12 +136,16 @@ export async function meta(env, kind, id, cfg, today, ctx, opts = {}) {
   const recent = movie && imdb && releaseDates(releases, [2, 3, 4, 5, 6]).some((x) => x >= addDays(today, -365) && x <= today);
   // Sans date numérique américaine : l'estimation d'après son distributeur (table lue seulement dans ce cas). Lues
   // ensemble.
-  const [lu, vod] = await Promise.all([
-    recent ? sourcesVf(env, [imdb]).then((m) => douteStudio(avecAbonnement(m.get(imdb), abonnementVf(wp, d.original_language, d.keywords), d.original_language,
-      movie && seulementAuCinema(releases, d.original_language, today, vfSurPlateforme(wp, d.original_language, d.keywords))), vffApresVo(releases || [], today),
-      { langue: d.original_language, abonnement: abonnementVf(wp, d.original_language, d.keywords), societes: (d.production_companies || []).map((c) => c.name) })) : null,
+  const societes = (d.production_companies || []).map((c) => c.name);
+  const [luBrut, vod, tableVff] = await Promise.all([
+    recent ? sourcesVf(env, [imdb]).then((m) => m.get(imdb)) : null,
     movie && besoinEstimation(releases) ? estimationsVod().then((table) => estimationDe(table, imdb)) : null,
+    recent ? estimationsVff() : null,
   ]);
+  const lu = recent ? douteStudio(avecAbonnement(luBrut, abonnementVf(wp, d.original_language, d.keywords), d.original_language,
+    movie && seulementAuCinema(releases, d.original_language, today, vfSurPlateforme(wp, d.original_language, d.keywords))),
+    vffApresVo(releases || [], today, delaiVffStudio(tableVff, societes)),
+    { langue: d.original_language, abonnement: abonnementVf(wp, d.original_language, d.keywords), societes, tableVff }) : null;
   // En VO seulement (comme pas sorti : seule la VF compte) : d'après les sources seulement (voir releaseNote).
   const introuvable = movie && filmRecent(releases, today) && !!sansNumeroImdb(metaId.startsWith("tt"), vfSurPlateforme(wp, d.original_language, d.keywords) || abonnementVf(wp, d.original_language, d.keywords));
   const etat = introuvable ? { vf: false, vo: true } : lu ? { vf: lu.vf, vo: sansVf(lu), vfq: !!lu.vfqPossible, vffLe: lu.vffLe, vffVers: !!lu.vffVers, vff: !!(lu.vf && lu.vff && !abonnementVf(wp, d.original_language, d.keywords)), vffDepuis: lu.vffDepuis, vfDepuis: lu.vfDepuis, torDepuis: lu.torDepuis, vffVu: lu.vffVu, incruste: !!(lu.vf && lu.incruste) } : { vf: movie && vfSurPlateforme(wp, d.original_language, d.keywords), surPlateforme: plateformeFrance(wp) };
