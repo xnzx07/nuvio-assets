@@ -106,7 +106,7 @@ export async function sourcesVf(env, imdbs, lire = lireVf) {
  * AllDebrid de la personne. Une VFQ en vue chez Torrentio (quebec) : seulement une VFF prouvée la change (avecAvis).
  */
 export async function avecAvisDuJour(env, lus, paires) {
-  if (!env.LUMIO_URL) return lus;
+  if (!env.LUMIO_URL && !env.AIOSOURCES_URL) return lus;
   paires = paires.filter(([imdb]) => avisUtile(lus.get(imdb)));
   if (!paires.length) return lus;
   const avis = await avisEnLots(env, paires.map(([, cle]) => cle));
@@ -321,6 +321,36 @@ async function lireVfLumio(env, cles) {
   return new Map(lus.filter(Boolean));
 }
 
+const AIO_ATTENTE_MS = 3000;
+const VOSTFR_NOM = /\bVOSTFR\b/i;
+/**
+ * La VF d'après une instance AIOSources (secret AIOSOURCES_URL : accès Stremio sans débrideur, donc aucun plafond
+ * AllDebrid). Lit les vrais noms dans behaviorHints (folderName / filename) pour distinguer VFF et VFQ. Si le serveur
+ * est éteint (timeout court) ou n'a pas de VF, renvoie null pour laisser Lumio / StreamFusion vérifier en secours.
+ */
+async function lireVfAioSources(env, cles) {
+  const base = String(env.AIOSOURCES_URL || "").trim().replace(/\/manifest\.json$/, "");
+  if (!/^https:\/\//.test(base)) return new Map();
+  const nom = (s) => `${(s.behaviorHints && s.behaviorHints.folderName) || ""} ${(s.behaviorHints && s.behaviorHints.filename) || ""}`.trim();
+  const texte = (s) => `${nom(s)} ${s.name || ""} ${s.title || ""} ${s.description || ""}`.trim();
+  const lus = await Promise.all(cles.slice(0, SF_MAX).map(async (cle) => {
+    try {
+      const res = await fetch(`${base}/stream/${cle}.json`, { signal: AbortSignal.timeout(AIO_ATTENTE_MS) });
+      if (!res.ok) return null;
+      const streams = ((await res.json()) || {}).streams || [];
+      const candidats = streams.filter((s) => (s.url || s.infoHash) && !filmeEnSalle(s) && !SALLE_FICHIER.test(nom(s)));
+      if (!candidats.length) return null;
+      const fichiers = await duBonFilm(env, cle, candidats, texte);
+      const sansFrancais = (s) => !texte(s).includes("🇫🇷") && !NOM_FRANCAIS.test(nom(s) || texte(s));
+      const vostfrSeul = (s) => VOSTFR_NOM.test(nom(s)) && !VFF_NOM.test(nom(s)) && !/\b(FRENCH|MULTI|VFQ)\b/i.test(nom(s));
+      const vraies = fichiers.filter((s) => !sansFrancais(s) && !autreLangue(texte(s)) && !vostfrSeul(s));
+      if (!vraies.length) return null;
+      return [cle, await siMince(env, cle, avisDesFichiers(vraies, texte, true))];
+    } catch (e) { return null; }
+  }));
+  return new Map(lus.filter(Boolean));
+}
+
 /**
  * L'avis VF pour des titres récents (clés « movie/tt… », « series/tt…:S:1 ») : Lumio, sinon StreamFusion, chacun dans
  * son plafond du jour (compté pour « origine »). Le même pour les affiches, les rangées, les fiches et la photo des
@@ -526,10 +556,17 @@ export async function avisDuJour(env, cles, origine = "affiches", opts = {}) {
     const b = await reserver(env, source, neufsLus.length, origine, garde);
     return [...rel.slice(0, a), ...neufsLus.slice(0, b)];
   };
-  // Lumio d'abord, dans son plafond ; StreamFusion pour le reste, dans le sien. SF_MAX appels au plus en tout (la
-  // limite de 50 appels sortants par requête).
+  // AIOSources d'abord (base locale sans débrideur ni plafond, repli immédiat si éteint), puis Lumio dans son plafond,
+  // puis StreamFusion pour le reste. SF_MAX titres au plus par appel (dans la limite de 50 appels sortants).
   const lus = new Map();
-  const choisisLumio = env.LUMIO_URL ? await prise(opts.budget || "lumio", aLire) : [];
+  let nAio = 0;
+  if (env.AIOSOURCES_URL && aLire.length) {
+    const lusAio = await lireVfAioSources(env, aLire);
+    lusAio.forEach((v, k) => lus.set(k, v));
+    nAio = lusAio.size;
+  }
+  const apresAio = aLire.filter((c) => !lus.has(c));
+  const choisisLumio = env.LUMIO_URL && apresAio.length ? await prise(opts.budget || "lumio", apresAio) : [];
   if (choisisLumio.length) (await lireVfLumio(env, choisisLumio)).forEach((v, k) => lus.set(k, v));
   const reste = opts.relire || opts.sansSf ? [] : aLire.filter((c) => !lus.has(c)).slice(0, Math.max(0, SF_MAX - choisisLumio.length));
   const choisisSf = reste.length && env.STREAMFUSION_URL ? await prise("sf", reste) : [];
@@ -581,7 +618,7 @@ export async function avisDuJour(env, cles, origine = "affiches", opts = {}) {
   // Un avis mince (siMince) ne dit rien : comme s'il n'y en avait pas.
   for (const [cle, a] of [...avis]) if (a.mince) avis.delete(cle);
   // trace : ce qui a été lu, pour les tournées (à lire dans leur réponse)
-  return { avis, plafond, trace: { erreurPlafond, lumioUrl: !!env.LUMIO_URL, aLire: aLire.length, lumio: choisisLumio.length, sf: nSf, lus: Object.fromEntries(lus) } };
+  return { avis, plafond, trace: { erreurPlafond, aioUrl: !!env.AIOSOURCES_URL, aio: nAio, lumioUrl: !!env.LUMIO_URL, aLire: aLire.length, lumio: choisisLumio.length, sf: nSf, lus: Object.fromEntries(lus) } };
 }
 
 /**
