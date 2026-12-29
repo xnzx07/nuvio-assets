@@ -374,6 +374,9 @@ export const AVIS_FORMAT = 4;
 const sansFormat = ({ l, ...a }) => a;
 const AVIS_VF_SECOURS_MS = 365 * 86400000;   // un avis « VF », en secours quand on ne peut pas le relire (avisDuJour)
 const AVIS_OUI_MS = 7 * 86400000, AVIS_NON_MS = 3 * 3600000, AVIS_NON_VIEUX_MS = 6 * 3600000, AVIS_NON_RECENT_MS = 7 * 86400000;
+// Avec AIOSources (local, sans plafond AllDebrid) : relecture dès 15 min pour un titre sans VFF prouvée, sans toucher
+// au plafond de Lumio ni de StreamFusion (qui restent sur leurs 3 h / 6 h habituelles).
+const AVIS_NON_AIO_MS = 15 * 60000;
 // /5/ : vidée le 2026-11-04 avec la lecture des drapeaux et de l'année des fichiers de Lumio (The Mongoose, The Isolate
 // Thief : VF à tort) ; la mémoire commune reste.
 const avisCache = (cle) => new Request(`https://avis.cache/5/${cle}`);
@@ -385,8 +388,8 @@ export function avisFrais(d, now) {
   if (d.avis.vf) return now - d.t < AVIS_OUI_MS;
   return now - d.t < (now - (d.depuis || d.t) < AVIS_NON_RECENT_MS ? AVIS_NON_MS : AVIS_NON_VIEUX_MS);
 }
-const garderAvisIci = (cle, d) => caches.default.put(avisCache(cle),
-  new Response(JSON.stringify(d), { headers: { "Cache-Control": `public, max-age=${AVIS_ICI_S}` } })).catch(() => {});
+const garderAvisIci = (cle, d, maxAge = AVIS_ICI_S) => caches.default.put(avisCache(cle),
+  new Response(JSON.stringify(d), { headers: { "Cache-Control": `public, max-age=${d && d.avis && !d.avis.vff ? Math.min(maxAge, 900) : maxAge}` } })).catch(() => {});
 // La copie d'ici ne vit qu'une heure, puis la mémoire commune (D1) est relue : tous les centres de données, donc tous
 // les appareils, ont le même avis et les mêmes dates dans l'Agenda (le 30 novembre 2026, une copie de 7 jours par
 // centre de données donnait des jours différents selon l'appareil). Un « pas de VF » vu depuis plus de 7 jours est
@@ -510,7 +513,9 @@ export async function avisDuJour(env, cles, origine = "affiches", opts = {}) {
   const now = Date.now(), avis = new Map(), vieux = new Map();
   const manque = [];
   // opts.forcer : tout ce qui n'est pas une VFF est relu (tournée de la veille, tourneeVeille).
-  const bon = (d) => avisFrais(d, now) && !(opts.relire && d.avis.vf && !d.avis.vff) && !(opts.forcer && !d.avis.vff);
+  const bonNormal = (d) => avisFrais(d, now) && !(opts.relire && d.avis.vf && !d.avis.vff) && !(opts.forcer && !d.avis.vff);
+  // Avec AIOSources : un avis sans VFF prouvée vieux de plus de 15 min est revérifié sur AIOSources seul.
+  const bon = (d) => bonNormal(d) && !(env.AIOSOURCES_URL && !d.avis.vff && now - d.t >= AVIS_NON_AIO_MS);
   // toutes les clés lues en même temps, puis traitées dans l'ordre (même résultat, sans 18 attentes à la suite)
   const enCache = await Promise.all(cles.map((cle) => caches.default.match(avisCache(cle))
     .then((hit) => (hit ? hit.json().catch(() => null) : null)).catch(() => null)));
@@ -565,7 +570,14 @@ export async function avisDuJour(env, cles, origine = "affiches", opts = {}) {
     lusAio.forEach((v, k) => lus.set(k, v));
     nAio = lusAio.size;
   }
-  const apresAio = aLire.filter((c) => !lus.has(c));
+  // Si un avis était seulement relu en avance par AIOSources (< 3 h, encore bonNormal) et qu'AIOSources n'a rien trouvé
+  // de neuf, on garde cet avis sans dépenser le plafond de Lumio ni de StreamFusion.
+  const apresAio = aLire.filter((c) => {
+    if (lus.has(c)) return false;
+    const v = vieux.get(c);
+    if (v && bonNormal(v)) { avis.set(c, sansFormat(v.avis)); return false; }
+    return true;
+  });
   const choisisLumio = env.LUMIO_URL && apresAio.length ? await prise(opts.budget || "lumio", apresAio) : [];
   if (choisisLumio.length) (await lireVfLumio(env, choisisLumio)).forEach((v, k) => lus.set(k, v));
   const reste = opts.relire || opts.sansSf ? [] : aLire.filter((c) => !lus.has(c)).slice(0, Math.max(0, SF_MAX - choisisLumio.length));

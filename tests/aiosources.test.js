@@ -105,3 +105,34 @@ test("AIOSources VOSTFR seul ou CAM : ignoré, laisse Lumio décider", async () 
   assert.equal(lumioAppele, 1);
   assert.equal(rangee.get("tt9104").vf, false);
 });
+
+test("AIOSources relit un « pas de VF » dès 15 min sans dépenser Lumio", async () => {
+  let lumioAppele = 0, aioAppele = 0;
+  // Avis « pas de VF » vieux de 20 minutes en base D1 (normalement gardé 3 h pour Lumio)
+  env.LIENS.avis.set("movie/tt9105", { cle: "movie/tt9105", avis: JSON.stringify({ vf: false, sources: 1, l: 4 }), t: Date.now() - 20 * 60000, depuis: Date.now() - 20 * 60000 });
+  env.LIENS.avis.set("movie/tt9106", { cle: "movie/tt9106", avis: JSON.stringify({ vf: false, sources: 1, l: 4 }), t: Date.now() - 20 * 60000, depuis: Date.now() - 20 * 60000 });
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.startsWith("https://lumio.test")) { lumioAppele++; return Response.json({ streams: [] }); }
+    if (u.includes("aio.test/stremio/cle/stream/movie/tt9105.json")) {
+      aioAppele++;
+      return Response.json({ streams: [{
+        name: "🌍 MULTI / French 🇫🇷",
+        infoHash: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        behaviorHints: { folderName: "Film.2026.MULTI.VFF.1080p.WEB-DL.H264-SUPPLY" },
+      }] });
+    }
+    if (u.includes("aio.test/stremio/cle/stream/movie/tt9106.json")) {
+      aioAppele++;
+      return Response.json({ streams: [] });
+    }
+    return Response.json({});
+  };
+  const rangee = new Map([["tt9105", { vf: false, sources: 1 }], ["tt9106", { vf: false, sources: 1 }]]);
+  await avecAvisDuJour(env, rangee, [["tt9105", "movie/tt9105"], ["tt9106", "movie/tt9106"]]);
+  assert.equal(aioAppele, 2);
+  assert.equal(lumioAppele, 0);
+  assert.equal(rangee.get("tt9105").vff, true);
+  assert.equal(rangee.get("tt9106").vf, false);
+});
+
