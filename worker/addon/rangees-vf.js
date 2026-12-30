@@ -49,15 +49,18 @@ export async function candidatsVf(env, def, kind, today, opts) {
   base["primary_release_date.gte"] = maxDate(base["primary_release_date.gte"], addDays(today, -365));
   const [court, long] = bornesVod(await estimationsVod());
   const numeriques = [], autres = [];
+  // Sorties numériques à venir (« Bientôt dispo ») : un film original de plateforme pas encore sorti (The Take,
+  // À Contre-Sens 3 : Londres) a 0 vote chez TMDB jusqu'au jour J ; le filtre vote_count.gte les écartait tous.
+  const baseNumerique = future ? Object.fromEntries(Object.entries(base).filter(([k]) => k !== "vote_count.gte")) : base;
   // Les sorties numériques en France à part, examinées d'abord : mêlées à celles du monde entier (les VF_PAGES_TMDB pages
   // les plus populaires), un film français n'était jamais lu (L'Inconnue, sortie le 24 décembre 2026, 5e page). Peu de votes
-  // chez TMDB les premiers jours : le minimum de « Bientôt dispo » (10) pour les deux rangées.
-  const enFrance = def.vostfr ? null : tmdb(env, "/discover/movie", { ...base, page: 1, region: "FR", with_release_type: "4",
-    "vote_count.gte": Math.min(Number(base["vote_count.gte"]) || 0, VOTES_FRANCE),
+  // chez TMDB les premiers jours : le minimum de « Bientôt dispo » (10) pour « Dispo depuis peu », aucun avant la sortie.
+  const enFrance = def.vostfr ? null : tmdb(env, "/discover/movie", { ...baseNumerique, page: 1, region: "FR", with_release_type: "4",
+    ...(future ? {} : { "vote_count.gte": Math.min(Number(base["vote_count.gte"]) || 0, VOTES_FRANCE) }),
     "release_date.gte": addDays(today, future ? 0 : def.digital[0]), "release_date.lte": addDays(today, def.digital[1]) }, opts.lang);
   for (let page = 1; page <= VF_PAGES_TMDB; page++) {
     const parPage = { ...base, page };
-    const reqs = [tmdb(env, "/discover/movie", { ...parPage, with_release_type: "4",
+    const reqs = [tmdb(env, "/discover/movie", { ...baseNumerique, page, with_release_type: "4",
       // « Bientôt dispo » : dès aujourd'hui, les sorties du jour pas encore en VF y restent (_jourJ).
       "release_date.gte": addDays(today, future ? 0 : def.digital[0]), "release_date.lte": addDays(today, def.digital[1]) }, opts.lang)];
     // Sorties en salle dont la sortie chez soi (annoncée ou estimée) peut tomber dans la fenêtre : de la plus longue à la

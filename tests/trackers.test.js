@@ -205,6 +205,7 @@ test("vfDesTrackers : vf, non, ou doute", async () => {
   assert.equal(await avis(t("Film.2004.FRENCH.DVDRip"), panne), "vf");
   assert.equal(await avis(t("Film.2004.MULTi.1080p"), t()), "doute");
   assert.equal(await avis(t("Film.2004.VOSTFR.1080p"), panne), null);
+  assert.equal(await avis(t("Film.2004.VOSTFR.1080p"), t(), panne), "non");
   assert.equal(await avis(t()), null);
   assert.equal(await avis(), null);
   // le fichier d'un autre film ne dit rien
