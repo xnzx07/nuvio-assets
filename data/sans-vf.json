@@ -1,5 +1,5 @@
 {
-"maj": "2026-12-28",
+"maj": "2026-12-30",
 "films": [
 "tt0032770",
 "tt0036697",
@@ -20,6 +20,7 @@
 "tt0117784",
 "tt0135007",
 "tt0142405",
+"tt0159568",
 "tt0168446",
 "tt0181996",
 "tt0212864",
@@ -68,6 +69,7 @@
 "tt22507524",
 "tt22698070",
 "tt2302966",
+"tt24548912",
 "tt24670176",
 "tt2474024",
 "tt27391124",
@@ -108,6 +110,7 @@
 "tt0117784": "Sunset Park (1996)",
 "tt0135007": "Tre uomini e una gamba (1997)",
 "tt0142405": "Интервенция (1968)",
+"tt0159568": "Mobile Suit Gundam F91 (1991)",
 "tt0168446": "Aberdeen (2000)",
 "tt0181996": "Cara a Cara (1967)",
 "tt0212864": "The Tricky Master (1999)",
@@ -155,6 +158,7 @@
 "tt22507524": "Seoul spring (2023)",
 "tt22698070": "Mortal Kombat Legends: Cage Match (2023)",
 "tt2302966": "I (2015)",
+"tt24548912": "Justice League x RWBY: Super Heroes & Huntsmen, Part One (2023)",
 "tt24670176": "#Manhole (2023)",
 "tt2474024": "The Last Five Years (2014)",
 "tt27391124": "¿Quieres ser mi hijo? (2023)",
