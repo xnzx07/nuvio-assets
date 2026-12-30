@@ -169,7 +169,7 @@ export function defaults(rows, discover) {
     u: false,         // titres pas encore regardables dans les Tendances (masqués par défaut)
     ca: false,        // collections affichées comme l'accueil (bandes-annonces sur Nuvio TV) plutôt qu'en onglets
     sv: false,        // tuiles sans vidéo de fond (Nuvio TV cache les rangées pendant qu'elle joue, si le fond est en plein écran)
-    sg: false,        // tuiles fixes : pas de GIF quand on s'arrête dessus
+    sg: false,        // tuiles fixes : pas de GIF, ni sur la télé ni sur téléphone
     ac: [],           // place des collections sur l'accueil : [{ id, n: rangées avant elle }] (les autres après les rangées)
     k: "",            // clé Gemini personnelle (IA avec le quota de l'utilisateur)
     mk: "",           // clé MDBList personnelle (ses listes privées en rangées, voir mdblist.js)

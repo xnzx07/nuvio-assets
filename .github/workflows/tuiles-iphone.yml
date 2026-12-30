@@ -1,0 +1,109 @@
+name: Tuiles légères pour iPhone
+
+# Nuvio sur iPhone anime toutes les tuiles de l'écran et se ferme avec les GIF de la télé : une version légère de chacun
+# (scripts/tuiles_iphone.py), rangée sur la branche « tuiles-iphone », réécrite en entier (un seul commit, poussé en
+# force). Refaite derrière chaque fabrication de tuiles ; un GIF qui n'a pas changé garde sa version légère.
+on:
+  workflow_run:
+    workflows:
+      - "Tuiles vivantes (plateformes, genres, envies : chaque semaine)"
+      - "Tuiles des collections facultatives"
+      - "Générer les images des collections"
+    types: [completed]
+  push:
+    branches: [main]
+    paths:
+      - "scripts/tuiles_iphone.py"
+      - "collections/collections.json"
+      - ".github/workflows/tuiles-iphone.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: tuiles-iphone
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # Pas sur les forks : ils lisent les images de ce dépôt.
+    if: github.repository == 'xnzx07/nuvio-assets'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          filter: blob:none   # le dépôt pèse 2 Go
+          sparse-checkout: |
+            scripts
+            collections
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+      - run: pip install pillow==13.0.0
+      - name: Installer gifski
+        run: |
+          curl -sSfL -o gifski.tar.xz https://github.com/ImageOptim/gifski/releases/download/1.34.0/gifski-1.34.0.tar.xz
+          echo "b9b6591aa163123d737353d9c8581efdf3234d28eeaa45329b31da905cd5a996  gifski.tar.xz" | sha256sum -c -
+          tar -xJf gifski.tar.xz -C "$RUNNER_TEMP" linux/gifski
+          chmod +x "$RUNNER_TEMP/linux/gifski"
+          echo "GIFSKI=$RUNNER_TEMP/linux/gifski" >> "$GITHUB_ENV"
+          rm gifski.tar.xz
+      - name: Reprendre les tuiles légères en ligne
+        run: |
+          mkdir -p "$RUNNER_TEMP/legeres"
+          # Branche absente (toute première fois) : code 2. Toute autre erreur arrête tout.
+          set +e
+          git ls-remote --exit-code --heads origin tuiles-iphone > /dev/null
+          found=$?
+          set -e
+          if [ "$found" = 0 ]; then
+            git fetch --depth 1 --no-filter origin tuiles-iphone
+            git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/legeres"
+          elif [ "$found" != 2 ]; then
+            exit "$found"
+          fi
+      - name: Alléger les tuiles
+        id: alleger
+        run: |
+          set +e
+          python scripts/tuiles_iphone.py "$RUNNER_TEMP/legeres"
+          code=$?
+          set -e
+          # 3 = une tuile n'a pas pu être faite : le reste est publié, puis l'échec est signalé.
+          [ "$code" = 0 ] || [ "$code" = 3 ] || exit "$code"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+      - name: Publier sur la branche tuiles-iphone
+        working-directory: ${{ runner.temp }}/legeres
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init -q -b tuiles-iphone
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A .
+          git commit -q -m "Tuiles légères pour iPhone du $(date -u +%Y-%m-%d)"
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" tuiles-iphone
+      - name: Une tuile n'a pas pu être faite
+        if: steps.alleger.outputs.code == '3'
+        run: |
+          echo "::error::Au moins une tuile sans version légère à jour (voir « Alléger les tuiles »)."
+          exit 1
+      - name: Signaler l'échec
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITRE: "Échec de « ${{ github.workflow }} »"
+          LIEN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          # Une seule issue ouverte par workflow : les échecs suivants s'y ajoutent en commentaire.
+          num=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --json number,title \
+                  --jq '.[] | select(.title == env.TITRE) | .number' | head -n 1)
+          if [ -n "$num" ]; then
+            gh issue comment "$num" --repo "$GITHUB_REPOSITORY" --body "Nouvel échec : $LIEN"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITRE" --body "Le workflow a échoué : $LIEN"
+          fi

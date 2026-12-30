@@ -11,6 +11,15 @@ test("relais : catalogues et fiches renvoyés sans lancer le relais, images seul
   assert.match(coupe._redirects, /^\/img\/main\/\* /);
 });
 
+test("relais : les GIF des tuiles au serveur, avant la règle des autres images ; droit à GitHub pendant une panne", () => {
+  const lignes = fichiers({ actif: true })._redirects.split("\n");
+  for (const b of ["main", "tuiles-vivantes", "tuiles-optionnelles"]) {
+    const gif = lignes.findIndex((l) => l.startsWith(`/img/${b}/*.gif https://`) && l.endsWith(`/img/${b}/:splat.gif 302`));
+    assert.ok(gif >= 0 && gif < lignes.findIndex((l) => l.startsWith(`/img/${b}/* `)), b);
+  }
+  assert.doesNotMatch(fichiers({ actif: true, coupe: true })._redirects, /\.gif/);
+});
+
 test("images : réécrites sur l'adresse courte seulement", async () => {
   const { images } = await import("../worker/hote.js");
   const data = [{ a: "https://raw.githubusercontent.com/xnzx07/nuvio-assets/tuiles-vivantes/x.gif" }];

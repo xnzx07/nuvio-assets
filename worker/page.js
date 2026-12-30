@@ -308,7 +308,7 @@ ${copy ? "" : `        <p class="sub">Le lien partagé sature ? <a href="${origi
         <button type="button" class="btn line" id="acc-ouvrir">Ordre de l'accueil</button>
         <label class="switch"><input type="checkbox" id="g-coll-accueil"><span><b>Ouvrir les collections comme l'accueil</b><small>Une tuile ouverte montre ses rangées comme l'accueil, au lieu des onglets. Sur Nuvio TV, la bande-annonce du film choisi se lance alors dans le fond, si elle est activée dans les réglages de l'accueil (Paramètres → Disposition). Sur téléphone, rien ne change pour les bandes-annonces.</small></span></label>
         <label class="switch"><input type="checkbox" id="g-coll-video"><span><b>Vidéo de fond des tuiles</b><small>Quand tu t'arrêtes sur une tuile, une courte vidéo joue dans le fond. Sur Nuvio TV, avec « Arrière-plan en plein écran » activé, elle cache les tuiles le temps qu'elle joue : décoche pour garder une image fixe. Réimporte ensuite les collections.</small></span></label>
-        <label class="switch"><input type="checkbox" id="g-coll-gif"><span><b>Tuiles animées</b><small>La tuile choisie s'anime. Décoche pour des tuiles toujours fixes. Réimporte ensuite les collections.</small></span></label>
+        <label class="switch"><input type="checkbox" id="g-coll-gif"><span><b>Tuiles animées</b><small>Sur la télé, la tuile choisie s'anime ; sur téléphone, toutes celles de l'écran. Décoche pour des tuiles toujours fixes. Réimporte ensuite les collections.</small></span></label>
         <dialog id="acc-dialog" aria-labelledby="acc-titre">
           <div class="coll-dlg-head"><h2 id="acc-titre">L'ordre de l'accueil</h2><button type="button" class="btn line" id="acc-fermer">Fermer</button></div>
           <div class="coll-dlg-body">

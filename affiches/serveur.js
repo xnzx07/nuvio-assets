@@ -8,6 +8,7 @@
  *   GET /qualite/… /tendances/… /notes/… /vf.json /anilist.json   les relais de l'addon, comme sur Vercel
  *   GET /kalyo/note/{type}/{id}.json?imdb=…&s=…   la note que l'affiche de ce lien écrit, pour les fiches de Kalyo
  *   GET /guide/index.json  /guide/<id>.json         le guide TV public (XML-TV-Fr) pour la page TV de Kalyo (lib/guide-tv.js)
+ *   GET /img/<branche>/<tuile>.gif                  le GIF d'une tuile : celui de la télé, ou le léger de l'iPhone (lib/tuiles-iphone.js)
  *   GET /etat                                      le bilan du serveur
  *   GET /passage?tout=1                            (clé X-Relais-Cle) tout redessiner maintenant, après une nuit ratée
  * Il prend aussi la file des affiches demandées pendant son absence (toutes les 5 minutes) et redessine tout chaque
@@ -44,6 +45,7 @@ import { lireReglages, ecrireReglages } from "./lib/lien-affiches.js";
 import { secondesAvantBascule } from "./lib/tendances.js";
 import { creerGuide } from "./lib/guide-tv.js";
 import { makeTuileListe } from "./lib/tuile-liste.js";
+import { creerTuiles, TUILE } from "./lib/tuiles-iphone.js";
 
 // Aperçus gardés en mémoire (les mêmes pour tous les visiteurs du site : les rangées du hall, la galerie) ; ~100 Ko chacun.
 const APERCUS_MAX = 400;
@@ -119,6 +121,7 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
   const PORT = Number(env.PORT) || 8080, BASE = `http://127.0.0.1:${PORT}`;
   // le guide TV public : lu une fois par jour, en mémoire et sur le disque (GUIDE_DISQUE)
   const guideTv = guide || creerGuide({ fetch: fetchImpl, horloge, disque: env.GUIDE_DISQUE || join(homedir(), "guide-tv.json") });
+  const tuiles = creerTuiles({ fetch: fetchImpl, horloge });
   const envService = envDuService(env);
   const sansCompteur = (url, init) => (/\/cpu\?/.test(String(url)) ? Promise.resolve(Response.json({ ms: 0 })) : fetchImpl(url, init));
   const affiche = makeHandler({ env: envService, fetchImpl: sansCompteur });
@@ -388,6 +391,8 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
     }
     // La tuile d'une liste MDBList rangée dans une collection, demandée par l'addon (worker : route /couverture).
     if (p === "/tuile-liste.jpg") return tuileListe(url);
+    const tuile = TUILE.exec(p);
+    if (tuile) return tuiles.repondre(tuile[1], url.search, req.headers);
     if (p === "/guide/index.json") return guideReponse(guideTv.index());
     const gm = /^\/guide\/([^/]{1,120})\.json$/.exec(p);
     if (gm) {
@@ -396,7 +401,7 @@ export function creerServeur({ env = process.env, fetchImpl = fetch, horloge = D
       const liste = guideTv.chaine(id);
       return liste ? guideReponse(liste) : new Response("introuvable", { status: 404, headers: { "Access-Control-Allow-Origin": "*" } });
     }
-    if (p === "/etat") return Response.json({ ...etat, vues: enLigne.connu ? vues.bilan(enLigne.connu) : null, enAttente: enAttente.size, memoire: Math.round(process.memoryUsage().rss / 1e6) }, { headers: { "Cache-Control": "no-store" } });
+    if (p === "/etat") return Response.json({ ...etat, vues: enLigne.connu ? vues.bilan(enLigne.connu) : null, enAttente: enAttente.size, tuiles: tuiles.compte, memoire: Math.round(process.memoryUsage().rss / 1e6) }, { headers: { "Cache-Control": "no-store" } });
     return new Response("introuvable", { status: 404 });
   }
 

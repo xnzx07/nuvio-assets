@@ -5,17 +5,21 @@
  */
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { ACTIF, regles, ENTETES_REDIRECTIONS } from "../worker/construire/redirections.mjs";
+import { ACTIF, SERVEUR_ADDON, regles, ENTETES_REDIRECTIONS } from "../worker/construire/redirections.mjs";
 
 // Les images du dépôt (worker/hote.js, images) : toujours redirigées. Compte GitHub changé : seules ces lignes changent.
-const IMAGES = ["main", "tuiles-vivantes", "tuiles-optionnelles"].map((b) => `/img/${b}/* https://raw.githubusercontent.com/xnzx07/nuvio-assets/${b}/:splat 302
+const BRANCHES = ["main", "tuiles-vivantes", "tuiles-optionnelles"];
+const IMAGES = BRANCHES.map((b) => `/img/${b}/* https://raw.githubusercontent.com/xnzx07/nuvio-assets/${b}/:splat 302
 `).join("");
+// Les GIF des tuiles passent par le serveur, qui envoie à l'iPhone une version légère (affiches/lib/tuiles-iphone.js) :
+// avant les règles d'au-dessus, la première qui convient gagne. Serveur en panne : le GIF de la télé pour tous.
+const GIFS = BRANCHES.map((b) => `/img/${b}/*.gif ${SERVEUR_ADDON}/img/${b}/:splat.gif 302\n`).join("");
 
 export function fichiers({ coupe = false, actif = ACTIF } = {}) {
   const oracle = actif && !coupe;
   const exclude = ["/img/*", ...(oracle ? ["catalog", "meta"].flatMap((q) => [`/${q}/*`, `/*/${q}/*`]) : [])];
   return {
-    "_redirects": IMAGES + (oracle ? regles() : ""),
+    "_redirects": (oracle ? GIFS : "") + IMAGES + (oracle ? regles() : ""),
     "_headers": ENTETES_REDIRECTIONS,
     "_routes.json": JSON.stringify({ version: 1, include: ["/*"], exclude }),
   };

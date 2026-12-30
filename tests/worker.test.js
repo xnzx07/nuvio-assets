@@ -790,9 +790,11 @@ test("collections_sans_video_ni_gif", async () => {
   const tuile = async (cfg) => (await (await get(`/${seg(cfg)}/collections.json`)).json())[0].folders[0];
   assert.deepEqual(await tuile({}), folders[0]);
   const { heroVideoUrl, ...sansVideo } = folders[0];
+  // L'adresse du GIF part aussi : Nuvio sur téléphone ne lit pas focusGifEnabled.
+  const { focusGifUrl, ...sansGif } = folders[0], { focusGifUrl: _, ...sansRien } = sansVideo;
   assert.deepEqual(await tuile({ sv: 1 }), sansVideo);
-  assert.deepEqual(await tuile({ sg: 1 }), { ...folders[0], focusGifEnabled: false });
-  assert.deepEqual(await tuile({ sv: 1, sg: 1 }), { ...sansVideo, focusGifEnabled: false });
+  assert.deepEqual(await tuile({ sg: 1 }), { ...sansGif, focusGifEnabled: false });
+  assert.deepEqual(await tuile({ sv: 1, sg: 1 }), { ...sansRien, focusGifEnabled: false });
 });
 
 test("studios_ordre_par_defaut", async () => {

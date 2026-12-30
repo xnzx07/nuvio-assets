@@ -141,8 +141,11 @@ export async function collections(cfg, url) {
       // Vidéo de fond ou GIF retirés au choix de chacun : l'image fixe de la tuile reste.
       const sans = (f) => {
         if (!cfg.sv && !cfg.sg) return f;
-        const { heroVideoUrl, ...g } = f;
-        return { ...(cfg.sv ? g : f), ...(cfg.sg ? { focusGifEnabled: false } : {}) };
+        const g = { ...f };
+        if (cfg.sv) delete g.heroVideoUrl;
+        // Nuvio sur téléphone ignore focusGifEnabled et joue tout GIF dont il a l'adresse : elle part aussi.
+        if (cfg.sg) { delete g.focusGifUrl; g.focusGifEnabled = false; }
+        return g;
       };
       return { ...c, ...(cfg.ca ? { viewMode: "FOLLOW_LAYOUT" } : {}), folders: folders.map(sans) };
     })
