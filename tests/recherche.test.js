@@ -593,3 +593,22 @@ test("recherche_sans_vote_seulement_recent_et_qui_porte_les_mots", async () => {
     film(6, "Jake Paul vs. Sans Affiche", 2026, 0, { popularity: 1.9, release_date: ilYa(6), poster_path: null })] });
   assert.deepEqual(noms, ["Jake Paul vs. Mike Tyson"]);
 });
+// Le même combat, au premier vote : il ne doit pas redescendre derrière « Double Jeu ».
+test("recherche_nom_rare_encore_devant_avec_un_vote", async () => {
+  const vocab = prepareWords({ double: 80 });
+  const noms = await chercheParmi("doumbe", { doumbe: [{ ...DOUMBE, vote_count: 1 }], double: [film(1, "Double Jeu", 2000, 2000)] }, vocab);
+  assert.equal(noms[0], "Jake Paul vs. Cédric Doumbé");
+});
+// « jake paul doumbe » : le combat, seul titre à porter les trois mots, passait après les titres proposés par l'IA.
+test("addon_titre_neuf_qui_porte_tous_les_mots_devant_les_propositions", async () => {
+  for (const vote_count of [0, 1]) {
+    const noms = await chercheAvecGemini("jake paul doumbe", [{ ...DOUMBE, vote_count }]);
+    assert.deepEqual(noms.slice(0, 2), ["Jake Paul vs. Cédric Doumbé", "Le Fugitif"]);
+  }
+});
+// Deux mots connus (un personnage, « jack sparrow ») : un petit film récent qui les porte ne cache pas les vrais titres.
+test("addon_titre_neuf_a_deux_mots_connus_derriere_les_propositions", async () => {
+  const noms = await chercheAvecGemini("jack sparrow", [film(7, "Le Retour de Jack Sparrow", 2026, 0, { popularity: 1, release_date: ilYa(20) })]);
+  assert.equal(noms[0], "Le Fugitif");
+  assert.ok(noms.includes("Le Retour de Jack Sparrow"));
+});

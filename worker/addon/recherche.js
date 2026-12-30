@@ -137,7 +137,7 @@ async function chercher(env, type, query, page, opts, trace, vus) {
       if (trace) trace.ai.wikidata = refs === null ? "pas de réponse" : { refs: (refs || []).map((r) => `${r.type}:${r.id} (${r.nom})`), found: wikiFound.map((it) => it.title || it.name) };
       if (wikiFound.length) {
         const seen = new Set();
-        return [...wikiFound, ...classic].filter((it) => !seen.has(it.id) && seen.add(it.id)).slice(0, AI_MAX);
+        return [...classic.filter((it) => stats.neufs && stats.neufs.has(it.id)), ...wikiFound, ...classic].filter((it) => !seen.has(it.id) && seen.add(it.id)).slice(0, AI_MAX);
       }
     }
     return classic;
@@ -145,7 +145,10 @@ async function chercher(env, type, query, page, opts, trace, vus) {
   // Les titres retrouvés (AniList, Gemini) d'abord, puis seulement les titres de la recherche classique
   // qui ressemblent à la requête (pas « Fils de personne » pour « des personnages bleus »). Un titre
   // obscur qui est exactement la requête (série toute nouvelle, encore peu notée) reste en tête.
-  const exact = why === "rien de connu" ? classic.filter((it) => strong.has(it.id) && isExact(query, it)) : [];
+  // Un titre tout neuf qui porte tous les mots tapés (stats.neufs), aussi : « jake paul doumbe » donnait d'abord les
+  // titres proposés, le combat en dernier.
+  const neufs = stats.neufs || new Set();
+  const exact = classic.filter((it) => neufs.has(it.id) || (why === "rien de connu" && strong.has(it.id) && isExact(query, it)));
   const avecClassique = (found) => {
     const seen = new Set();
     return [...exact, ...found, ...classic.filter((it) => strong.has(it.id))]
