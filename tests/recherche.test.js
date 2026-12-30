@@ -564,3 +564,32 @@ test("recherche_titre_anglais_recent", async () => {
   assert.equal(out[0] && out[0].title, "Entre amies");
   assert.ok(out.some((it) => it.id === 1244665));
 });
+
+// « Jake Paul vs. Cédric Doumbé » (24 décembre 2026) : diffusé en direct, sa fiche TMDB a une affiche et un numéro IMDb,
+// mais 0 vote et 1,98 de popularité. La recherche le jetait et ne montrait que les anciens combats.
+const ilYa = (jours) => new Date(Date.now() - jours * 86400000).toISOString().slice(0, 10);
+const TYSON = film(1196943, "Jake Paul vs. Mike Tyson", 2024, 150, { popularity: 3 });
+const DOUMBE = film(1815572, "Jake Paul vs. Cédric Doumbé", 2026, 0, { popularity: 1.98, release_date: ilYa(6) });
+const chercheParmi = async (q, titres, vocab = VOCAB) => {
+  const search = async (r, page, extra = {}) => ({ results: extra.language || extra.year ? [] : (titres[norm(r)] || []).map((it) => ({ ...it })), total_pages: 1 });
+  return (await smartSearch(q, 1, search, "movie", async () => ({ results: [] }), { words: async () => vocab })).map((it) => it.title);
+};
+test("recherche_combat_tout_juste_diffuse_sans_vote", async () => {
+  const noms = await chercheParmi("jake paul", { "jake paul": [TYSON, DOUMBE] });
+  assert.ok(noms.includes("Jake Paul vs. Cédric Doumbé"), noms.join(", "));
+  assert.equal((await chercheParmi("jake paul vs cedric doumbe", { "jake paul vs cedric doumbe": [DOUMBE], jake: [TYSON] }))[0], "Jake Paul vs. Cédric Doumbé");
+});
+test("recherche_nom_rare_devant_sa_correction", async () => {
+  // « doumbe », inconnu du vocabulaire, était corrigé en « double » : que des titres sans rapport.
+  const vocab = prepareWords({ double: 80 });
+  const noms = await chercheParmi("doumbe", { doumbe: [DOUMBE], double: [film(1, "Double Jeu", 2000, 2000), film(2, "Double Impact", 1991, 1500)] }, vocab);
+  assert.equal(noms[0], "Jake Paul vs. Cédric Doumbé");
+});
+test("recherche_sans_vote_seulement_recent_et_qui_porte_les_mots", async () => {
+  const noms = await chercheParmi("jake paul", { "jake paul": [TYSON,
+    film(3, "Jake Paul vs. Oublié", 2019, 0, { popularity: 1.5 }),
+    film(4, "Jake Paul vs. Personne", 2026, 0, { popularity: 0.1, release_date: ilYa(6) }),
+    film(5, "Paulette et Jacques", 2026, 0, { popularity: 1.9, release_date: ilYa(6) }),
+    film(6, "Jake Paul vs. Sans Affiche", 2026, 0, { popularity: 1.9, release_date: ilYa(6), poster_path: null })] });
+  assert.deepEqual(noms, ["Jake Paul vs. Mike Tyson"]);
+});

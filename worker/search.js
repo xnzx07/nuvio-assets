@@ -743,6 +743,23 @@ const aVenir = (it) => {
   return !!date && date > new Date().toISOString().slice(0, 10) && (it.popularity || 0) >= OBSCUR_NEUF_POPULARITE;
 };
 const usable = (list) => (list || []).filter((it) => it && it.poster_path && (it.vote_count > 0 || aVenir(it)));
+/**
+ * Sorti depuis moins d'un an, encore sans aucun vote, mais son titre porte tous les mots tapés : montré quand même.
+ * Les combats diffusés en direct n'ont presque jamais de votes (« Jake Paul vs. Cédric Doumbé » : 0 vote et 1,98 de
+ * popularité six jours après, 0,8 à 1,8 pour les UFC). Un mot de 4 lettres et plus peut n'être que commencé.
+ */
+const NEUF_SANS_VOTE_POPULARITE = 0.5;
+const NEUF_SANS_VOTE_MS = 365 * 24 * 3600 * 1000;
+export function neufSansVote(query, it) {
+  if (!it || !it.poster_path || it.vote_count > 0 || (it.popularity || 0) < NEUF_SANS_VOTE_POPULARITE) return false;
+  const sortie = Date.parse(it.release_date || it.first_air_date || ""), maintenant = Date.now();
+  if (!(sortie <= maintenant && sortie > maintenant - NEUF_SANS_VOTE_MS)) return false;
+  const mots = norm(query).split(" ").filter(Boolean);
+  return mots.length > 0 && titlesOf(it).some((t) => {
+    const duTitre = norm(t).split(" ");
+    return mots.every((m) => duTitre.some((x) => x === m || (m.length >= 4 && x.startsWith(m))));
+  });
+}
 const byPop = (a, b) => (b.popularity || 0) - (a.popularity || 0);
 const dedupe = (list) => { const seen = new Set(); return list.filter((it) => it && !seen.has(it.id) && seen.add(it.id)); };
 /** Notoriété : surtout le nombre de votes (stable), un peu la popularité du moment. */
@@ -829,7 +846,7 @@ export async function smartSearch(query, page, search, kind, api, opts = {}) {
   if (page > 1) {
     const d = await search(main, page, ym ? { [yearKey]: ym[2] } : {});
     if (!d.results || page > (d.total_pages || 0)) return [];
-    return usable(d.results).sort(byPop);
+    return d.results.filter((it) => usable([it]).length || neufSansVote(main, it)).sort(byPop);
   }
 
   const vocab = opts.words ? await opts.words().catch(() => null) : null;
@@ -881,10 +898,11 @@ export async function smartSearch(query, page, search, kind, api, opts = {}) {
   const exactVotesIn = (list) => Math.max(0, ...list.filter((it) => titleMatch(main, it)).map((it) => it.vote_count || 0));
   const en = new Map(results(enRes).map((it) => [it.id, it.title || it.name]));
 
-  let pool = dedupe(usable([
+  const neufs = dedupe([...results(rawRes), ...results(cleanRes)].filter((it) => neufSansVote(main, it)));
+  let pool = dedupe([...neufs, ...usable([
     ...results(rawRes), ...results(cleanRes), ...results(aliasRes), ...results(yearRes), ...results(fixedRes), ...results(fixed2Res),
     ...results(pluralRes).filter((it) => titleMatch(main, it)),
-  ]));
+  ])]);
   // Un titre récent dont le titre anglais est la requête, absent de la 1re page : repris en français (même recherche,
   // même année, mêmes résultats).
   const recent = await recentEn;
@@ -1022,11 +1040,12 @@ export async function smartSearch(query, page, search, kind, api, opts = {}) {
     headKind = `genre ${genre.genres.join(" + ")}${genre.from ? ` ${genre.from}-${genre.to}` : ""}${genre.country ? ` ${genre.country}` : ""}`;
   }
 
-  const out = dedupe([...head, ...ranked]).slice(0, FIRST_PAGE);
+  // Un mot « corrigé » alors qu'un titre tout neuf le porte tel quel (« doumbe » → « double ») : ce titre d'abord.
+  const out = dedupe([...head, ...(fixed ? neufs : []), ...ranked]).slice(0, FIRST_PAGE);
   // Pour la recherche par IA (ai.js) : titres qui ressemblent vraiment à la requête, et « sûr »
   // quand la requête est clairement un titre connu, une personne, une saga ou un studio.
   if (opts.stats) {
-    opts.stats.strong = new Set(out.filter((it) => head.includes(it) || text.get(it.id) >= GOOD).map((it) => it.id));
+    opts.stats.strong = new Set(out.filter((it) => head.includes(it) || neufs.includes(it) || text.get(it.id) >= GOOD).map((it) => it.id));
     opts.stats.sure = !!headKind || otherKind || out.some((it) => text.get(it.id) >= EXACT && it.vote_count >= FAMOUS);
     opts.stats.personne = personId;   // la personne mise en tête (runSearch la compare à celle de Wikidata)
     // Une personne très connue (Cillian Murphy, Denis Villeneuve) : pas un personnage du même nom, Wikidata n'est pas
