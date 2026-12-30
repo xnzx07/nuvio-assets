@@ -28,7 +28,7 @@ export async function fetchVfPage(env, ctx, def, kind, page, today, opts) {
  * Gardée comme une page de catalogue. Une fiche manquante (page incomplète) : pas gardée, relue à la page suivante.
  */
 async function rangeeVf(env, ctx, def, kind, today, opts) {
-  const cle = new Request(`https://rangee.cache/${CACHE_V}/${today}/${def.id}?k=${await sha(contentKey(opts.cfg))}`);
+  const cle = new Request(`https://rangee.cache/${CACHE_V}/${today}/${def.id}${def.digital && def.digital[0] > 0 ? "-v2" : ""}?k=${await sha(contentKey(opts.cfg))}`);
   const hit = await caches.default.match(cle).catch(() => null);
   const gardee = hit ? await hit.json().catch(() => null) : null;
   if (Array.isArray(gardee)) return gardee;
@@ -100,12 +100,17 @@ export async function candidatsVf(env, def, kind, today, opts) {
   }
   // Dans les deux rangées, les dates numériques d'abord : mêlés par popularité, les films en salle chassaient de
   // « Bientôt dispo » ceux dont la date est annoncée (Klara et le Soleil, NAZA). « Bientôt » : un lot de plus.
-  [...parPopularite(enFrance ? [await enFrance] : []), ...parPopularite(numeriques), ...parPopularite(autres)]
+  // Sans vote_count.gte sur les sorties numériques à venir, garder un minimum de popularité (POP_A_VENIR) pour écarter
+  // les courts-métrages et téléfilms inconnus (pop < 1) tout en gardant les originaux de plateforme (The Take, pop 8).
+  const votesMin = Number(base["vote_count.gte"]) || 0;
+  const connu = (it) => !future || (it.vote_count || 0) >= votesMin || (it.popularity || 0) >= POP_A_VENIR;
+  [...parPopularite(enFrance ? [await enFrance] : []).filter(connu), ...parPopularite(numeriques).filter(connu), ...parPopularite(autres)]
     .forEach((it) => { if (!seen.has(it.id)) { seen.add(it.id); merged.push(it); } });
   return merged.slice(0, MAX_VF * (future ? VF_LOTS + 1 : VF_LOTS));
 }
 
 const VOTES_FRANCE = 10;   // votes TMDB au moins, pour une sortie numérique en France (candidatsVf)
+const POP_A_VENIR = 3;     // popularité TMDB au moins pour un film à venir à 0 vote (originaux plateforme)
 // Fiches retrouvées au plus par leur identifiant IMDb : un appel chacune, dans les 50 d'une requête.
 const VFF_RECENTES_MAX = 25;
 

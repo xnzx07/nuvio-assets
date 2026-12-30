@@ -15,7 +15,7 @@ test("Bientôt dispo : un film à date numérique n'est pas chassé par les film
       return Response.json({ total_pages: 3, results: Array.from({ length: 40 }, (_, i) => ({ id: page * 1000 + i, popularity: 50 })) });
     }
     const aVenir = u.searchParams.get("release_date.gte") >= "2026-12-04";
-    return Response.json({ total_pages: 1, results: aVenir && page === 1 ? [{ id: 7, popularity: 1 }] : [] });
+    return Response.json({ total_pages: 1, results: aVenir && page === 1 ? [{ id: 7, popularity: 5, vote_count: 0 }] : [] });
   };
   const def = { id: "accueil-vod-bientot", digital: [1, 45], discover: { sort_by: "popularity.desc", "vote_count.gte": 10 } };
   const films = await candidatsVf({ TMDB_API_KEY: "x" }, def, "movie", "2026-12-04", { cfg: { e: [] }, lang: "fr-FR", region: "FR" });
@@ -55,19 +55,29 @@ test("Dispo depuis peu : les sorties numériques françaises examinées à part,
 });
 
 // The Take (15 janv.) et À Contre-Sens 3 : Londres (22 janv.) : films de plateforme à 0 vote avant leur sortie.
-test("Bientôt dispo : les sorties numériques à venir n'exigent pas de votes TMDB", async () => {
+test("Bientôt dispo : les sorties numériques à venir n'exigent pas de votes TMDB, mais écartent les titres inconnus", async () => {
   globalThis.caches = { default: { match: async () => undefined, put: async () => {} } };
   const numeriquesFuturs = [], salles = [];
   globalThis.fetch = async (url) => {
     const u = new URL(String(url)), p = u.searchParams;
     if (!u.pathname.endsWith("/discover/movie")) return Response.json({ results: [] });
-    if (p.get("with_release_type") === "4" && p.get("release_date.gte") >= "2026-12-30") numeriquesFuturs.push(p.get("vote_count.gte"));
+    if (p.get("with_release_type") === "4" && p.get("release_date.gte") >= "2026-12-30") {
+      numeriquesFuturs.push(p.get("vote_count.gte"));
+      if (p.get("region") === "FR") {
+        return Response.json({ total_pages: 1, results: [
+          { id: 701244, popularity: 8.2, vote_count: 0 },
+          { id: 1807361, popularity: 0.9, vote_count: 0 },
+          { id: 1532610, popularity: 1.5, vote_count: 14 },
+        ] });
+      }
+    }
     if (p.get("with_release_type") === "3|2") salles.push(p.get("vote_count.gte"));
     return Response.json({ total_pages: 1, results: [] });
   };
   const def = { id: "accueil-vod-bientot", digital: [1, 45], discover: { sort_by: "popularity.desc", "vote_count.gte": 10 } };
-  await candidatsVf({ TMDB_API_KEY: "x" }, def, "movie", "2026-12-30", { cfg: { e: [] }, lang: "fr-FR", region: "FR" });
+  const films = await candidatsVf({ TMDB_API_KEY: "x" }, def, "movie", "2026-12-30", { cfg: { e: [] }, lang: "fr-FR", region: "FR" });
   assert.ok(numeriquesFuturs.length >= 2);
   assert.ok(numeriquesFuturs.every((v) => v === null));
   assert.ok(salles.every((v) => v === "10"));
+  assert.deepEqual(films.map((f) => f.id), [701244, 1532610]);
 });
