@@ -25,6 +25,7 @@ const ROW_HINTS = {
   "accueil-vod-bientot": "Films qui deviennent regardables dans les six prochaines semaines, avec la date",
   "accueil-attendus": "Les films pas encore sortis dont tout le monde parle, avec leur date au cinéma",
   "accueil-vostfr": "Films sortis chez soi ces trois derniers mois en VO seulement : à voir en VOSTFR sans attendre la VF",
+  "accueil-combats": "Boxe, MMA et UFC : les combats de ces deux derniers mois, puis les prochains avec leur date",
 };
 
 

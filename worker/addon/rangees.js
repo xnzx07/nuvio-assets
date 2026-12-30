@@ -14,6 +14,7 @@ import { lireVfPhoto } from "./tournees.js";
 import { filmRecent } from "./notes-films.js";
 import { toMetas, sansInternes } from "./cartes.js";
 import { fetchVfPage } from "./rangees-vf.js";
+import { fetchCombatsPage } from "./combats.js";
 import { triCle } from "./reponses.js";
 
 
@@ -169,6 +170,7 @@ export async function fetchPage(env, ctx, def, kind, page, today, opts) {
     return out;
   }
   if (def.digital) return fetchVfPage(env, ctx, def, kind, page, today, opts);
+  if (def.combats) return fetchCombatsPage(env, ctx, def, page, today, opts);
   if (def.upcoming) return fetchUpcomingPage(env, ctx, kind, page, today, opts);
   // Filtres généraux : une liste TMDB devient une recherche (discover) qui les applique. Sauf les Tendances (sans les titres
   // à venir) : elles gardent le classement du jour et ses N°, filtré après coup (fetchReleasedPage). Avant, elles devenaient

@@ -1709,6 +1709,45 @@ test("sorties_en_vostfr_seulement_sans_vf", async () => {
   assert.deepEqual(await lancer("accueil-vostfr", true), []);
 });
 
+// « Combats » (rangée à cocher) : les directs que TMDB range en « vidéos », sans vote ; pas les films de boxe. Les derniers
+// diffusés d'abord, puis les prochains par date.
+test("rangee_combats_derniers_diffuses_puis_prochains", async () => {
+  const jour = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+  const combat = (id, title, n, extra = {}) => ({ id, title, original_language: "en", release_date: jour(n), popularity: 1, vote_count: 0, video: true, poster_path: `/${id}.jpg`, genre_ids: [28], ...extra });
+  const passes = [combat(1, "Combat ancien", -30), combat(2, "Jake Paul vs. Cédric Doumbé", -6),
+    combat(3, "I Play Rocky", -20, { video: false, popularity: 60, vote_count: 390 }), combat(4, "Sans affiche", -3, { poster_path: null })];
+  const prochains = [combat(6, "Dubois vs. Parker", 31), combat(5, "Serrano vs. Falzon", 10)];
+  const lancer = async (cfg) => {
+    oublierInfos(); store.clear(); calls = [];
+    globalThis.fetch = async (url) => {
+      const u = new URL(String(url));
+      calls.push(String(url));
+      if (u.pathname === "/3/discover/movie") {
+        const futur = u.searchParams.get("primary_release_date.gte") > jour(0);
+        return Response.json({ results: u.searchParams.get("page") !== "1" ? [] : futur ? prochains : passes, page: 1, total_pages: 1 });
+      }
+      const m = /^\/3\/movie\/(\d+)$/.exec(u.pathname);
+      if (m) return Response.json(filmVod(Number(m[1]), "en", []));
+      return Response.json({ results: [] });
+    };
+    const res = await worker.fetch(new Request(`https://x/${seg({ r: ["accueil-combats"], ...cfg })}/catalog/movie/accueil-combats.json`), { ...env, LIENS: fakeD1() }, ctx);
+    return (await res.json()).metas;
+  };
+  const metas = await lancer({});
+  assert.deepEqual(metas.map((m) => m.name), ["Jake Paul vs. Cédric Doumbé", "Combat ancien", "Serrano vs. Falzon", "Dubois vs. Parker"]);
+  assert.match(metas[0].description, /^📅 Diffusé le /);
+  assert.match(metas[2].description, /^📅 En direct le /);
+  assert.ok(calls.some((u) => u.includes("include_video=true")));
+  // Note minimale générale : sans effet (ils n'ont pas de votes) ; mode famille des plus jeunes : rien.
+  assert.equal((await lancer({ m: 7 })).length, 4);
+  assert.deepEqual(await lancer({ f: 10 }), []);
+});
+test("rangee_combats_decochee_par_defaut", async () => {
+  const lire = async (chemin) => (await (await worker.fetch(new Request(`https://x${chemin}/manifest.json`), env, ctx)).json()).catalogs.map((c) => c.id);
+  assert.ok(!(await lire("")).includes("accueil-combats"));
+  assert.ok((await lire(`/${seg({ r: ["accueil-combats"] })}`)).includes("accueil-combats"));
+});
+
 // Film américain sur une plateforme d'abonnement française qui le double, sans sortie numérique aux États-Unis (The
 // Mongoose : en salle là-bas, sur Prime Video ici le 4 novembre) : sa sortie numérique française est son jour d'arrivée
 // chez soi, il est « Dispo depuis peu ». Sans la plateforme, la date française ne compte pas.

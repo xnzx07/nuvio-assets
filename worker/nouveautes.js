@@ -10,6 +10,14 @@ import { LOGO_V } from "./reglages.js";
 
 export const NOUVEAUTES = [
   {
+    date: "2026-12-30",
+    titre: "Une rangée « Combats », à cocher",
+    points: [
+      "Nouvelle rangée facultative, décochée au départ : boxe, MMA et UFC, les combats diffusés ces deux derniers mois, puis les prochains avec leur date. Elle se coche dans « Rangées », profil par profil.",
+      "Recherche : les combats et les autres titres tout juste sortis, encore sans aucun vote, sont maintenant trouvés (« Jake Paul vs. Cédric Doumbé »).",
+    ],
+  },
+  {
     date: "2026-12-20",
     titre: "Une liste MDBList dans une collection",
     points: [

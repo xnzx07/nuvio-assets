@@ -25,10 +25,10 @@ export async function catalog(env, ctx, type, id, extra, today, cfg, prefixe = "
   const bilan = { vus: 0, rates: 0 };
   const lues = await catalogPage(env, ctx, type, id, extra, today, cfg, bilan, prefixe);
   // Les vieux films et séries sans VF (sansVfListe) : hors des rangées, trouvables par la recherche seulement.
-  // Sauf de « Sorties en VOSTFR », faite pour eux.
+  // Sauf de « Sorties en VOSTFR », faite pour eux, et de « Combats » : un direct se regarde dans sa langue.
   // Ni d'une liste MDBList : l'utilisateur a choisi ses titres.
   const perso = /^perso-(\d+)$/.exec(id);
-  const sansVfConnus = !extra.search && id !== "accueil-vostfr" && !(perso && cfg.x[perso[1]] && cfg.x[perso[1]].md) ? await sansVfListe() : new Set();
+  const sansVfConnus = !extra.search && id !== "accueil-vostfr" && id !== "accueil-combats" && !(perso && cfg.x[perso[1]] && cfg.x[perso[1]].md) ? await sansVfListe() : new Set();
   const metas = sansVfConnus.size ? lues.filter((m) => !sansVfConnus.has(m.imdb_id || m.id)) : lues;
   metas.partial = lues.partial;
   // Plus d'une sur dix sans ses infos (IMDb, dates, logo, bande-annonce) : page incomplète, gardée 5 min seulement.

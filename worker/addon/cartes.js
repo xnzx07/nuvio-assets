@@ -7,7 +7,7 @@ import { episodeNote } from "./notes-series.js";
 import { sansVfListe, estimationsVff, delaiVffStudio } from "./vod.js";
 import { dispoChezSoi, vffApresVo, seulementAuCinema, avecAbonnement, sansVf, sansNumeroImdb, enVfChezSoi } from "./sorties.js";
 import { sourcesVf } from "./avis.js";
-import { filmRecent, releaseNote, cinemaNote, avecDispoChezSoi, cinemaHere } from "./notes-films.js";
+import { filmRecent, releaseNote, cinemaNote, combatNote, avecDispoChezSoi, cinemaHere } from "./notes-films.js";
 import { donneesDuDepot } from "./depot.js";
 import { CINEMETA_PAR_PAGE } from "./rangees.js";
 import { readEditsIndex, readVfIndex, catalogTrailers, logoOrigine } from "./images-videos.js";
@@ -75,6 +75,7 @@ export async function toMetas(env, ctx, results, kind, opts, today) {
     // Films : quand ils deviennent regardables (« Les plus attendus » : quand ils sortent au cinéma) ;
     // séries : l'épisode de la semaine.
     const note = kind !== "movie" ? episodeNote(infos[i].episode, today)
+      : opts.combats ? combatNote(date, today)
       : sansVfConnus.has(ids[i]) ? "Sans VF"
       : opts.upcoming ? avecDispoChezSoi(cinemaNote(infos[i].releases, opts.region, date, today), chezSoi, today)
       : releaseNote(infos[i].releases, it.original_language, today,
@@ -82,7 +83,7 @@ export async function toMetas(env, ctx, results, kind, opts, today) {
     // Pas encore regardable : la date affichée par Nuvio (carrousel, « date de sortie
     // complète ») devient la date de dispo plutôt que la sortie en salle.
     const dispo = chezSoi.date;
-    const shownDate = opts.upcoming ? cinemaHere(infos[i].releases, opts.region, today) || date
+    const shownDate = opts.combats ? date : opts.upcoming ? cinemaHere(infos[i].releases, opts.region, today) || date
       : jourJ ? today : apresVo ? apresVo.date : dispo && dispo > today ? dispo : date;
     // Séries : identifiant TMDB direct. Avec l'identifiant IMDb, Nuvio refait la
     // correspondance IMDb → TMDB et tombe parfois sur une autre série (fiches TMDB

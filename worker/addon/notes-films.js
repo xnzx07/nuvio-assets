@@ -124,4 +124,11 @@ export function avecDispoChezSoi(note, chezSoi, today) {
   const quand = shortDate(chezSoi.date) + (chezSoi.date.slice(0, 4) === today.slice(0, 4) ? "" : ` ${chezSoi.date.slice(0, 4)}`);
   return `${note} · Dispo ${chezSoi.vers ? "vers le" : "le"} ${quand}`;
 }
+/** Rangée « Combats » : « Diffusé le 24 déc. », « En direct aujourd'hui », « En direct le 30 janv. 2027 ». */
+export function combatNote(date, today) {
+  if (!date) return "";
+  if (date === today) return "En direct aujourd'hui";
+  const quand = shortDate(date) + (date.slice(0, 4) === today.slice(0, 4) ? "" : ` ${date.slice(0, 4)}`);
+  return `${date > today ? "En direct" : "Diffusé"} le ${quand}`;
+}
 export const cinemaHere = (releases, region, today) => releaseDates(releases, [2, 3], [region]).find((d) => d > today) || "";

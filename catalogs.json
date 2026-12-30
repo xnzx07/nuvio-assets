@@ -1906,6 +1906,18 @@
     "sort_by": "popularity.desc",
     "vote_count.gte": 10
    }
+  },
+  {
+   "id": "accueil-combats",
+   "type": "movie",
+   "name": "Combats",
+   "optional": true,
+   "combats": true,
+   "discover": {
+    "sort_by": "popularity.desc",
+    "include_video": "true",
+    "with_keywords": "209476|308144|384605|9917|271585|354756"
+   }
   }
  ],
  "folders": {
