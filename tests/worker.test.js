@@ -2219,6 +2219,29 @@ test("plus_attendus_vides_par_une_panne_pas_gardes", async () => {
   assert.doesNotMatch(res.headers.get("Cache-Control"), /max-age=[1-9]/);
 });
 
+// Sélection du jour d'une liste courte (« Films cultes », 9 pages) : le départ du jour (jusqu'à la 15e page) tombait après
+// la fin, la rangée était vide 6 jours sur 15. Elle repart du début : chaque jour des films, chaque page une seule fois.
+test("selection_du_jour_d_une_liste_courte_jamais_vide", async () => {
+  const vraie = Date.now;
+  try {
+    for (let j = 0; j < 15; j++) {
+      const t = vraie() + j * 86400000;
+      Date.now = () => t;
+      oublierInfos(); store.clear();
+      globalThis.fetch = async (url) => {
+        const u = new URL(String(url));
+        const p = Number(u.searchParams.get("page"));
+        if (u.pathname === "/3/discover/movie") return Response.json({ results: p <= 3 ? [{ id: 100 + p, title: `Film ${p}`, original_language: "en", release_date: "1999-01-01" }] : [], page: p, total_pages: 3 });
+        return Response.json({});
+      };
+      const lire = async (skip) => (await (await worker.fetch(new Request(`https://x/${seg({ r: ["accueil-films-cultes"] })}/catalog/movie/accueil-films-cultes${skip}.json`), { ...env, LIENS: fakeD1() }, ctx)).json()).metas.map((m) => m.name);
+      const pages = [await lire(""), await lire("/skip=20"), await lire("/skip=40")];
+      assert.deepEqual(pages.flat().sort(), ["Film 1", "Film 2", "Film 3"], `jour ${j}`);
+      assert.deepEqual(await lire("/skip=60"), []);
+    }
+  } finally { Date.now = vraie; }
+});
+
 // Tendances du jour rangées par la photo (N°1 à 20) : les sources sont lues aussi, la ligne de la carte dit la même chose
 // que la fiche (Hope, N°12 le 8 novembre 2026 : « Dispo depuis le 13 oct. » dans la rangée, « VFQ possible · VFF le
 // 28 févr. » sur la fiche).

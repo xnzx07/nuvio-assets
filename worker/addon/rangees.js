@@ -195,6 +195,9 @@ export async function fetchPage(env, ctx, def, kind, page, today, opts) {
       p = page + (dayIndex % 15);
     }
     data = await tmdb(env, endpoint, { ...params, page: p }, opts.lang);
+    // Liste plus courte que ce départ (« Films cultes », 9 pages) : elle reprend au début, sinon la rangée était vide.
+    const total = data.total_pages || 0;
+    if (p > total && page <= total) data = await tmdb(env, endpoint, { ...params, page: ((p - 1) % total) + 1 }, opts.lang);
   }
   if (!data.results || page > (data.total_pages || 0)) return [];
   // « Prochainement » (sorties en salle à venir) : sans les films déjà regardables chez soi en VF (enVfChezSoi : sortis
