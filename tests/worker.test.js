@@ -2187,6 +2187,38 @@ test("plus_attendus_disent_aussi_la_dispo_chez_soi", async () => {
   assert.ok(ligne.includes(court(jour(30)).replace(/\.$/, "")), ligne);
 });
 
+// Un film pas encore sorti n'a pas de note : la note minimale générale vidait « Les plus attendus » et « Prochainement »,
+// et Nuvio cache une rangée vide (signalé le 31 décembre 2026).
+test("films_a_venir_sans_la_note_minimale", async () => {
+  const jour = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+  const lire = async (cfg, chemin) => {
+    oublierInfos(); store.clear();
+    globalThis.fetch = async (url) => {
+      const u = new URL(String(url));
+      if (u.pathname === "/3/discover/movie") {
+        const gardes = u.searchParams.has("vote_average.gte") || Number(u.searchParams.get("vote_count.gte")) > 0 ? [] : [{ id: 3, title: "Zelda", original_language: "en", release_date: jour(20), vote_average: 0 }];
+        return Response.json({ results: gardes, page: 1, total_pages: 1 });
+      }
+      if (u.pathname === "/3/movie/3") return Response.json({ ...filmVod(3, "en", [["FR", 3, jour(20)]]), title: "Zelda" });
+      return Response.json({ results: [] });
+    };
+    const res = await worker.fetch(new Request(`https://x/${seg(cfg)}/catalog/movie/${chemin}.json`), { ...env, LIENS: fakeD1() }, ctx);
+    return (await res.json()).metas.map((m) => m.name);
+  };
+  assert.deepEqual(await lire({ m: 7 }, "accueil-attendus"), ["Zelda"]);
+  assert.deepEqual(await lire({ m: 7 }, "films-cinema/genre=Prochainement"), ["Zelda"]);
+  // Les films déjà sortis gardent la note minimale.
+  assert.deepEqual(await lire({ m: 7 }, "films-cinema/genre=En ce moment"), []);
+});
+// TMDB muet : la rangée vide n'est pas gardée par Nuvio (elle disparaissait jusqu'à une heure).
+test("plus_attendus_vides_par_une_panne_pas_gardes", async () => {
+  oublierInfos(); store.clear();
+  globalThis.fetch = async () => new Response("", { status: 503 });
+  const res = await get("/catalog/movie/accueil-attendus.json");
+  assert.deepEqual((await res.json()).metas, []);
+  assert.doesNotMatch(res.headers.get("Cache-Control"), /max-age=[1-9]/);
+});
+
 // Tendances du jour rangées par la photo (N°1 à 20) : les sources sont lues aussi, la ligne de la carte dit la même chose
 // que la fiche (Hope, N°12 le 8 novembre 2026 : « Dispo depuis le 13 oct. » dans la rangée, « VFQ possible · VFF le
 // 28 févr. » sur la fiche).

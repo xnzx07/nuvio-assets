@@ -47,7 +47,8 @@ export function discoverParams(def, kind, today, opts) {
     p.watch_region = opts.region;
     p.with_watch_monetization_types = p.with_watch_monetization_types || "flatrate|free|ads|rent|buy";
   }
-  if (cfg.m) p["vote_average.gte"] = Math.max(Number(p["vote_average.gte"]) || 0, cfg.m);
+  // Pas pour les films à venir : sans note avant leur sortie, ils seraient tous écartés (rangée vide, cachée par Nuvio).
+  if (cfg.m && !def.nextDays && !def.upcoming) p["vote_average.gte"] = Math.max(Number(p["vote_average.gte"]) || 0, cfg.m);
   const gte = kind === "series" ? "first_air_date.gte" : "primary_release_date.gte";
   const lte = kind === "series" ? "first_air_date.lte" : "primary_release_date.lte";
   if (def.lastDays) { p[gte] = addDays(today, -def.lastDays); p[lte] = today; }
@@ -112,7 +113,7 @@ function endpointAsDiscover(def) {
     "/trending/movie/week": { lastDays: 365 }, "/trending/tv/week": { lastDays: 365 },
     "/trending/movie/day": { lastDays: 120 }, "/trending/tv/day": { lastDays: 120 },
     "/movie/now_playing": { lastDays: 45, discover: { with_release_type: "2|3", region: "FR" } },
-    "/movie/upcoming": { nextDays: 90, discover: { with_release_type: "2|3", region: "FR" } },
+    "/movie/upcoming": { nextDays: 90, discover: { with_release_type: "2|3", region: "FR", "vote_count.gte": 0 } },
     "/tv/on_the_air": { airDays: 7 }, "/tv/airing_today": { airDays: 0 },
   };
   const m = map[def.endpoint];
@@ -579,19 +580,21 @@ function watchable(info, it, today) {
 const UPCOMING_PAGES = 10;
 async function fetchUpcomingPage(env, ctx, kind, page, today, opts) {
   if (page > 1) return [];
-  let found;
+  let found, lues;
   if (opts.filtered) {
-    const params = sansClassif(discoverParams({ discover: { sort_by: "popularity.desc", "vote_count.gte": 0 } }, kind, today, opts));
+    const params = sansClassif(discoverParams({ upcoming: true, discover: { sort_by: "popularity.desc", "vote_count.gte": 0 } }, kind, today, opts));
     params["primary_release_date.gte"] = maxDate(params["primary_release_date.gte"], addDays(today, 1));
-    found = (await tmdb(env, "/discover/movie", params, opts.lang)).results || [];
+    lues = [await tmdb(env, "/discover/movie", params, opts.lang)];
+    found = lues[0].results || [];
   } else {
-    const pages = await Promise.all(Array.from({ length: UPCOMING_PAGES }, (_, i) =>
+    lues = await Promise.all(Array.from({ length: UPCOMING_PAGES }, (_, i) =>
       tmdb(env, "/trending/movie/week", { page: i + 1 }, opts.lang)));
     const seen = new Set();
-    found = pages.flatMap((d) => d.results || [])
+    found = lues.flatMap((d) => d.results || [])
       .filter((it) => !(it.release_date && it.release_date <= today) && !seen.has(it.id) && seen.add(it.id));
   }
-  if (!found.length) return [];
+  // Vide parce que TMDB n'a pas répondu : pas gardée, sinon la rangée disparaissait de Nuvio jusqu'à une heure.
+  if (!found.length) return Object.assign([], { partial: lues.some((d) => !d.results) });
   const metas = await toMetas(env, ctx, found.slice(0, PAGE), kind, { ...opts, upcoming: true }, today);
   return metas.map(sansInternes);
 }
