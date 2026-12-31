@@ -1996,7 +1996,7 @@ test("avis_sans_vf_le_doute_ne_marque_rien", async () => {
 });
 // Trackers français réglés : jamais le débrideur, une panne se dit, et un film qui circule peu ne prouve rien.
 test("avis_sans_vf_les_trackers_d_abord", async () => {
-  const juger = async (trackers, torrentio = TORRENTIO_NON) => {
+  const juger = async (trackers, torrentio = TORRENTIO_NON, lu = undefined) => {
     oublierAvis();
     const lus = [];
     globalThis.fetch = async (url) => {
@@ -2011,7 +2011,8 @@ test("avis_sans_vf_les_trackers_d_abord", async () => {
       return new Response("{}");
     };
     const e = { ...env, LIENS: fakeD1(), LUMIO_URL: "https://lumio.test", STREAMFUSION_URL: "https://sf.test", TRACKERS_URL: "https://trackers.test", TRACKERS_PSEUDO: "a", TRACKERS_MDP: "b" };
-    const res = await worker.fetch(new Request("https://x/sans-vf/avis", { method: "POST", headers: { "x-tri": cleInterne(env.TMDB_API_KEY) }, body: JSON.stringify({ imdb: "tt1" }) }), e, ctx);
+    const res = await worker.fetch(new Request("https://x/sans-vf/avis", { method: "POST", headers: { "x-tri": cleInterne(env.TMDB_API_KEY) }, body: JSON.stringify({ imdb: "tt1", torrentio: lu }) }), e, ctx);
+    if (lu && lu.sources) assert.ok(!lus.some((u) => u.includes("/vf.json")));
     assert.ok(!lus.some((u) => u.startsWith("https://lumio.test") || u.startsWith("https://sf.test")));
     const { etat, lent } = await res.json();
     return [etat, !!lent];
@@ -2020,8 +2021,41 @@ test("avis_sans_vf_les_trackers_d_abord", async () => {
   assert.deepEqual(await juger([vide, vide]), ["non", true]);
   assert.deepEqual(await juger([vide, vide], { vf: false, sources: 4 }), ["doute", false]);
   assert.deepEqual(await juger([vide, vide], null), ["panne", false]);
+  // Torrentio lu par le script : le serveur des affiches n'est pas demandé ; une lecture mal formée ne compte pas
+  assert.deepEqual(await juger([vide, vide], null, { vf: false, sources: 22 }), ["non", true]);
+  assert.deepEqual(await juger([vide, vide], null, { vf: true, sources: 3 }), ["vf", false]);
+  assert.deepEqual(await juger([vide, vide], null, { vf: "non" }), ["panne", false]);
   assert.deepEqual(await juger([vide, { ok: true, results: [{ title: "Film.2024.MULTi.VFF.1080p", tmdbId: "900" }] }]), ["vf", true]);
   assert.deepEqual(await juger([vide, { ok: false }]), ["panne", true]);
+});
+// Deuxième « non » : AIOSources, puis Lumio s'il n'a rien, puis StreamFusion si Lumio n'est pas clair. Une VF chez l'un d'eux gagne.
+test("avis_sans_vf_dernier_regard_avant_de_marquer", async () => {
+  const PANNE = null, VIDE = [], VF_AIO = [1, 2].map((n) => ({ infoHash: String(n).repeat(40), behaviorHints: { folderName: `Film.2024.MULTI.VFF.1080p.WEB-DL.H264-EQUIPE${n}` } }));
+  const juger = async ({ aio = PANNE, lumio = PANNE, sf = PANNE }, confirmer = true, plus = {}) => {
+    oublierAvis(); store.clear();
+    const lus = [];
+    globalThis.fetch = async (url) => {
+      const u = String(url), flux = (nom, streams) => { lus.push(nom); return streams ? Response.json({ streams }) : new Response("", { status: 500 }); };
+      if (u.startsWith("https://aio.test")) return flux("aio", aio);
+      if (u.startsWith("https://lumio.test")) return flux("lumio", lumio);
+      if (u.startsWith("https://sf.test")) return flux("sf", sf);
+      if (u.includes("/find/tt1")) return Response.json({ movie_results: [{ id: 900, title: "Film", release_date: "2024-01-01" }] });
+      if (u.includes("/api/auth/login")) return new Response("{}", { headers: { "set-cookie": "s=1; Path=/" } });
+      if (u.includes("/api/streams/movie")) return Response.json({ trackers: [{ ok: true, results: [] }, { ok: true, results: [] }] });
+      return new Response("{}");
+    };
+    const e = { ...env, LIENS: fakeD1(), AIOSOURCES_URL: "https://aio.test", LUMIO_URL: "https://lumio.test", STREAMFUSION_URL: "https://sf.test", TRACKERS_URL: "https://trackers.test", TRACKERS_PSEUDO: "a", TRACKERS_MDP: "b", ...plus };
+    const res = await worker.fetch(new Request("https://x/sans-vf/avis", { method: "POST", headers: { "x-tri": cleInterne(env.TMDB_API_KEY) }, body: JSON.stringify({ imdb: "tt1", torrentio: TORRENTIO_NON, confirmer }) }), e, ctx);
+    return [(await res.json()).etat, lus.join(" ")];
+  };
+  assert.deepEqual(await juger({ aio: VF_AIO, lumio: SOURCE }), ["vf", "aio"]);
+  assert.deepEqual(await juger({ aio: VIDE, lumio: SOURCE }), ["vf", "aio lumio"]);
+  assert.deepEqual(await juger({ lumio: SOURCE }), ["vf", "aio lumio"], "AIOSources éteint");
+  assert.deepEqual(await juger({ aio: VIDE, sf: SOURCE }), ["vf", "aio lumio sf"]);
+  assert.deepEqual(await juger({ aio: VIDE, lumio: REFUS_LUMIO, sf: SOURCE }), ["non", "aio lumio"]);
+  assert.deepEqual(await juger({}), ["non", "aio lumio sf"], "tous en panne : l'avis des autres reste");
+  assert.deepEqual(await juger({ aio: VIDE, lumio: SOURCE }, true, { LIENS: null }), ["non", "aio"], "pas de plafond tenu : pas de débrideur");
+  assert.deepEqual(await juger({ aio: VF_AIO }, false), ["non", ""], "premier « non » : personne n'est demandé");
 });
 // Un vieux film ouvert, sans plateforme en France : noté pour la nuit ; pas un film français, ni disponible, ni récent.
 test("sans_vf_les_films_ouverts_sont_demandes", async () => {

@@ -112,6 +112,25 @@ class SansVf(unittest.TestCase):
             sansvf.avis_addon("tt1")
         self.assertEqual(lire.call_args[0][0].get_header("User-agent"), sansvf.AGENT)
 
+    def test_torrentio_lu_d_ici_puis_abandonne_apres_trois_refus(self):
+        rendu = lambda texte: mock.Mock(stdout=texte)
+        with mock.patch.object(sansvf, "torrentio_rates", 0), mock.patch.object(sansvf.subprocess, "run") as run:
+            run.return_value = rendu('{"vf":false,"sources":22}\n')
+            self.assertEqual(sansvf.lire_torrentio("tt1"), {"vf": False, "sources": 22})
+            run.return_value = rendu("null\n")
+            for _ in range(5):
+                self.assertIsNone(sansvf.lire_torrentio("tt1"))
+            self.assertEqual(run.call_count, 1 + sansvf.TORRENTIO_RATES_MAX)
+
+    def test_la_lecture_de_torrentio_part_avec_la_demande(self):
+        with mock.patch.dict("os.environ", {"TMDB_API_KEY": "tmdb"}), mock.patch.object(sansvf, "_json", return_value={}) as lire:
+            sansvf.avis_addon("tt1", torrentio={"vf": False, "sources": 22})
+            self.assertEqual(json.loads(lire.call_args[0][0].data), {"imdb": "tt1", "torrentio": {"vf": False, "sources": 22}})
+            sansvf.avis_addon("tt1")
+            self.assertEqual(json.loads(lire.call_args[0][0].data), {"imdb": "tt1"})
+            sansvf.avis_addon("tt1", confirmer=True)
+            self.assertEqual(json.loads(lire.call_args[0][0].data), {"imdb": "tt1", "confirmer": True})
+
     def test_plafond_atteint_rien_de_note(self):
         suivi = {}
         with mock.patch.object(sansvf, "avis_addon", return_value={"plafond": True}):

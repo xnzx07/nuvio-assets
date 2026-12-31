@@ -487,7 +487,9 @@ const app = {
       if (!/^tt\d{1,10}$/.test(body.imdb || "")) return new Response(JSON.stringify({ etat: "doute" }), { headers: entete });
       // type « series » renvoyé tel quel : le script sait que cette version de l'addon juge bien les séries.
       const serie = body.type === "series";
-      return new Response(JSON.stringify({ ...(await avisSansVf(env, body.imdb, serie)), type: serie ? "series" : "movie" }), { headers: entete });
+      const t = body.torrentio;
+      const lu = !serie && t && typeof t.vf === "boolean" && Number.isInteger(t.sources) ? { vf: t.vf, sources: t.sources } : null;
+      return new Response(JSON.stringify({ ...(await avisSansVf(env, body.imdb, serie, lu, body.confirmer === true)), type: serie ? "series" : "movie" }), { headers: entete });
     }
     // La tournée de nuit des films « VFQ possible » (tourneeVfq), lancée par la tâche de 4 h : appel de l'addon à
     // lui-même (son propre budget d'appels sortants). La rangée vient du serveur qui la sert (Oracle quand il est actif).

@@ -12,7 +12,7 @@
 import { titleFacts } from "../lib/tmdb.js";
 import { lireNoteImdb } from "../lib/notes.js";
 import { lireRang, secondesAvantBascule, ADDON_URL } from "../lib/tendances.js";
-import { qualityOf, avisDuJour, qualiteDeQ, avecAvisDoute, douteDesDates, vffProuvee, vfDuFrancais, preparerQualite } from "../lib/qualite.js";
+import { qualityOf, avisDuJour, qualiteDeQ, avecAvisDoute, douteDesDates, vffProuvee, vfDuFrancais, preparerQualite, noterRecent } from "../lib/qualite.js";
 import { posterContent, contentKey } from "../lib/contenu.js";
 import { etatSortie, sourcesUtiles, saisonVf, dispoChezSoi, estimationDe, besoinEstimation, LIBELLES_FIN, seulementAuCinema, serieFinie } from "../lib/statut.js";
 import { lireEstimations } from "../lib/estimations.js";
@@ -159,6 +159,7 @@ function qualiteATemps(type, facts, fetchImpl, relais, cle, attente = ATTENTE_QU
   // Titre récent (film de moins d'un an déjà sorti, nouvelle série) : la VF vient aussi de StreamFusion.
   const jour = jourParis(), ilYaUnAn = new Date(Date.parse(jour) - 365 * 86400000).toISOString().slice(0, 10);
   const sf = avecStreamFusion && (type === "series" ? !!facts.firstAir && facts.firstAir <= jour && facts.firstAir >= ilYaUnAn : sourcesUtiles(facts, jour));
+  if (type === "series" ? !!facts.firstAir && facts.firstAir <= jour && (facts.lastEpisode || facts.firstAir) >= ilYaUnAn : sourcesUtiles(facts, jour)) noterRecent(type, facts.imdbId, saisonVf(facts, jour));
   const lue = qualityOf(type, facts.imdbId, saisonVf(facts, jour), fetchImpl, relais, cle, sf).then((quality) => ({ enRetard: false, quality }));
   return Promise.race([lue, delai])
     .finally(() => clearTimeout(timer));

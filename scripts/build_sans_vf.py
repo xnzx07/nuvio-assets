@@ -10,10 +10,12 @@ un film n'entre dans la liste que si tout le dit, deux fois. Règle des films, d
 2. La fiche TMDB seule écarte pour toujours (ecarter) : muet, concert, documentaire, court ; coproduction française ou
    parlée en français ; plateforme, sortie ou titre français connus. « L'Enfant du divorce » (1956) a pu être doublé à
    l'époque sans qu'aucune source d'aujourd'hui ne le sache.
-3. L'avis de l'addon (/sans-vf/avis, worker/index.js) : au moins 5 sources chez Torrentio, aucune en VF, et les trackers
+3. L'avis de l'addon (/sans-vf/avis, worker/index.js) : au moins 5 sources chez Torrentio (lu d'ici, lire_torrentio ; à
+   défaut par le serveur des affiches, souvent refusé), aucune en VF, et les trackers
    français, tous en marche, n'ont rien en VF. Eux seuls ne prouvent rien : ils ne gardent presque aucun vieux film.
 4. Aucune preuve de doublage (scripts/preuve_vff.py : RS Doublage, Wikipédia, BnF), toutes en état de répondre.
-5. « non » deux fois, à CONFIRMER_JOURS jours d'écart au moins : le film entre dans la liste. Relu tous les 30 jours
+5. « non » deux fois, à CONFIRMER_JOURS jours d'écart au moins : le film entre dans la liste. La deuxième fois, AIOSources,
+   puis Lumio, puis StreamFusion sont demandés aussi (vfAilleurs) : une VF chez l'un d'eux, et il n'y entre pas. Relu tous les 30 jours
    jusqu'à ses 3 ans, puis tous les 180 : une VF ou un doute l'en retire.
 Une source en panne ne note rien : le film repassera la nuit suivante.
 
@@ -33,6 +35,7 @@ import datetime as dt
 import hashlib
 import json
 import os
+import subprocess
 import sys
 import time
 import urllib.error
@@ -64,6 +67,7 @@ FILMS_AVIS_MAX = 300     # avis demandés à l'addon par nuit : Torrentio est lu
 PAUSE_AVIS_S = 2
 PAUSE_TRACKERS_S = 6     # plus vite, un tracker sur quatre ne répond plus (essai du 2026-12-23)
 PANNES_MAX = 8           # d'affilée : la nuit s'arrête là
+TORRENTIO_RATES_MAX = 3  # d'affilée, lus d'ici : cette machine est refusée
 CONFIRMER_JOURS = 2
 REVOIR_DOUTE = 30
 REVOIR_NON = 60
@@ -95,10 +99,33 @@ def cle_interne():
     return hashlib.sha256(f"tri:{os.environ['TMDB_API_KEY']}".encode()).hexdigest()[:24]
 
 
-def avis_addon(imdb, serie=False):
+torrentio_rates = 0   # lectures ratées d'affilée
+
+
+def lire_torrentio(imdb):
+    """{ "vf", "sources" } chez Torrentio, lu de cette machine ; None : pas lu, l'addon demandera au serveur des affiches.
+    Du 28 au 31 décembre 2026, Torrentio refusait ce serveur toute la journée : la tournée s'arrêtait après 8 films. Refusé
+    ici aussi TORRENTIO_RATES_MAX fois de suite : plus rien n'est demandé de la nuit."""
+    global torrentio_rates
+    if torrentio_rates >= TORRENTIO_RATES_MAX:
+        return None
+    try:
+        r = subprocess.run(["node", str(ROOT / "scripts" / "lire-torrentio.mjs"), imdb], capture_output=True, text=True, timeout=30, check=True)
+        lu = json.loads(r.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError) as e:
+        print(f"Torrentio pas lu pour {imdb} : {type(e).__name__}", file=sys.stderr)
+        lu = None
+    torrentio_rates = 0 if lu else torrentio_rates + 1
+    if torrentio_rates == TORRENTIO_RATES_MAX:
+        print("Torrentio refuse cette machine : la suite passe par le serveur des affiches.", file=sys.stderr)
+    return lu
+
+
+def avis_addon(imdb, serie=False, torrentio=None, confirmer=False):
     """L'avis de l'addon. Série : seulement si l'addon dit l'avoir jugée comme une série (type renvoyé) ; une version de
     l'addon qui ne connaît pas encore les séries l'aurait jugée comme un film : « doute »."""
-    corps = {"imdb": imdb, **({"type": "series"} if serie else {})}
+    corps = {"imdb": imdb, **({"type": "series"} if serie else {}), **({"torrentio": torrentio} if torrentio else {}),
+             **({"confirmer": True} if confirmer else {})}
     req = urllib.request.Request(f"{ADDON}/sans-vf/avis", data=json.dumps(corps).encode(), method="POST",
                                  # Sans lui, Cloudflare répond 403 (erreur 1010) à l'en-tête par défaut de Python-urllib.
                                  headers={"Content-Type": "application/json", "x-tri": cle_interne(), "User-Agent": AGENT})
@@ -281,7 +308,7 @@ def examiner_film(suivi, imdb, tmdb_id, fiche, jour):
     annee = int((fiche.get("release_date") or "0")[:4] or 0)
     titre = fiche.get("title") or fiche.get("original_title") or imdb
     try:
-        avis = avis_addon(imdb)
+        avis = avis_addon(imdb, torrentio=lire_torrentio(imdb), confirmer=suivi.get(imdb, {}).get("e") == "non")
     except (urllib.error.URLError, TimeoutError, ValueError) as e:
         print(f"Avis pas lu pour {imdb} : {e}", file=sys.stderr)
         time.sleep(PAUSE_AVIS_S)

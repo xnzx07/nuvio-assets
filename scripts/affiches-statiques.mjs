@@ -47,17 +47,19 @@ if (mode === "sources") {
   const titres = [...new Map(lignes.map((l) => cheminValable(l.chemin)).filter(Boolean).map((a) => [`${a.type}:${a.id}`, { type: a.type, id: a.id }])).values()];
   console.log(`sources : ${titres.length} titres`);
   const t0 = Date.now(), lus = [];
-  let i = 0, rates = 0;
-  // 4 à la fois : Torrentio reste ménagé (une lecture par titre et par nuit).
-  await Promise.all(Array.from({ length: 4 }, async () => {
-    while (i < titres.length) {
-      const t = titres[i++];
+  let i = 0, rates = 0, deSuite = 0;
+  // 2 à la fois, et plus rien après REFUS_MAX échecs de suite : Torrentio en accepte ~1 300, puis refuse (le 31 décembre 2026,
+  // 12 185 demandes refusées à la suite). Chaque nuit commence plus loin : tout le stock passe en une dizaine de nuits.
+  const REFUS_MAX = 15, PAR_NUIT = 1200, debut = (Math.floor(Date.now() / 86400000) * PAR_NUIT) % Math.max(1, titres.length);
+  await Promise.all(Array.from({ length: 2 }, async () => {
+    while (i < Math.min(PAR_NUIT, titres.length) && deSuite < REFUS_MAX) {
+      const t = titres[(debut + i++) % titres.length];
       try {
         const f = await titleFacts({ TMDB_API_KEY: E.TMDB_API_KEY }, { type: t.type, id: t.id, imdb: t.id.startsWith("tt") ? t.id : "" });
         if (!f || !f.imdbId) continue;
         const video = t.type === "series" ? `series/${f.imdbId}:${f.lastSeason || 1}:1` : `movie/${f.imdbId}`;
         const q = await lireTorrentio(video);
-        if (q) lus.push([video, JSON.stringify(q)]); else rates++;
+        if (q) { lus.push([video, JSON.stringify(q)]); deSuite = 0; } else { rates++; deSuite++; }
       } catch (e) { rates++; }
     }
   }));

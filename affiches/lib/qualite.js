@@ -256,11 +256,26 @@ const LANGUES = ["multi", "vf", "vostfr", "vo"];
 /**
  * Le serveur des affiches lit Torrentio pour tout le monde depuis une seule adresse (menagerTorrentio, posé par serveur.js) :
  * une demande tous les `ecartMs`, ses lectures gardées sur le disque, et dix minutes sans rien demander après un refus
- * (403, 429). Ailleurs (la lecture de nuit chez GitHub, les essais) : rien de tout cela, un refus ne coûte que son titre.
+ * (403, 429), le double à chaque refus de suite, une heure au plus. Un vieux titre déjà lu n'est relu que s'il reste de la
+ * place dans l'heure (VIEUX_PAR_HEURE) : les nouveautés passent d'abord. Ailleurs (la lecture de nuit chez GitHub, les essais) : rien de tout cela, un refus ne coûte que son titre.
  */
 const PAUSE_REFUS_MS = 600 * 1000, FILE_MAX_MS = 60 * 1000;
-let menage = null, refusJusqua = 0, prochaine = 0;
-export const menagerTorrentio = (reglage) => { menage = reglage; refusJusqua = 0; prochaine = 0; };
+const PAUSE_MAX_MS = 3600 * 1000, VIEUX_PAR_HEURE = 200;
+let menage = null, refusJusqua = 0, prochaine = 0, refusDeSuite = 0, vieuxLus = [];
+export const menagerTorrentio = (reglage) => { menage = reglage; refusJusqua = 0; prochaine = 0; refusDeSuite = 0; vieuxLus = []; };
+function placePourUnVieux() {
+  const t = Date.now();
+  vieuxLus = vieuxLus.filter((x) => t - x < 3600 * 1000);
+  if (vieuxLus.length >= (menage.vieuxParHeure ?? VIEUX_PAR_HEURE)) return false;
+  vieuxLus.push(t);
+  return true;
+}
+/** Un titre que ses dates disent récent (affiche.js) : relu toutes les 3 à 12 heures, jamais compté parmi les vieux. */
+export function noterRecent(type, imdbId, lastSeason) {
+  if (!menage || !imdbId) return;
+  const video = type === "series" ? `series/${imdbId}:${lastSeason || 1}:1` : `movie/${imdbId}`;
+  if (menage.disque.noterRecent(video)) memo.delete(video);
+}
 /** Attend son tour ; faux si Torrentio vient de refuser, ou si la file est trop longue. */
 async function sonTour() {
   const t = Date.now(), a = Math.max(t, prochaine);
@@ -282,6 +297,8 @@ export async function lireTorrentio(video, fetchImpl = fetch) {
   const gardee = menage.disque.lire(video);
   if (gardee) return gardee;
   const avant = menage.disque.ancienne(video);
+  // Vieux titre, l'heure est pleine : sa dernière lecture, sans « ancien » (elle vaut la journée).
+  if (avant && !menage.disque.estRecent(video) && !placePourUnVieux()) return avant;
   const lue = sonTour().then((ok) => (ok ? demanderTorrentio(video, fetchImpl, avant) : null));
   if (!avant) return lue;
   let timer;
@@ -292,7 +309,10 @@ async function demanderTorrentio(video, fetchImpl, avant = null) {
   try {
     // Les flux en français d'abord : sinon, pour un titre très partagé, ils passent après ceux que Torrentio renvoie.
     const res = await fetchImpl(`${TORRENTIO}/language=french/stream/${video}.json`, { signal: AbortSignal.timeout(DELAI_MS) });
-    if (menage && (res.status === 403 || res.status === 429)) refusJusqua = Date.now() + PAUSE_REFUS_MS;
+    if (menage && (res.status === 403 || res.status === 429)) {
+      // Les demandes déjà parties et refusées ensemble ne comptent qu'une fois.
+      if (Date.now() >= refusJusqua) refusJusqua = Date.now() + Math.min(PAUSE_MAX_MS, PAUSE_REFUS_MS * 2 ** refusDeSuite++);
+    } else if (res.ok) refusDeSuite = 0;
     if (!res.ok) { console.warn(`Torrentio ${res.status} pour ${video}`); return null; }
     const d = await res.json(), q = parseQuality(d && d.streams);
     if (avant && avant.sources > 0 && !q.sources) return null;   // plus rien d'un coup : une panne, pas une disparition
