@@ -20,11 +20,16 @@ test("relais : les GIF des tuiles au serveur, avant la règle des autres images 
   assert.doesNotMatch(fichiers({ actif: true, coupe: true })._redirects, /\.gif/);
 });
 
-test("images : réécrites sur l'adresse courte seulement", async () => {
+test("images : toutes réécrites sur l'adresse courte, seulement les GIF des tuiles sur l'ancienne (iPhone)", async () => {
   const { images } = await import("../worker/hote.js");
   const data = [{ a: "https://raw.githubusercontent.com/xnzx07/nuvio-assets/tuiles-vivantes/x.gif" }];
   assert.equal(images(data, new URL("https://cataloguefr.pages.dev/collections.json"))[0].a, "https://cataloguefr.pages.dev/img/tuiles-vivantes/x.gif");
-  assert.equal(images(data, new URL("https://nuvio-assets.xnzxflix.workers.dev/collections.json")), data);
+  const gh = "https://raw.githubusercontent.com/xnzx07/nuvio-assets/", img = "https://cataloguefr.pages.dev/img/";
+  const tuile = (gif) => [{ focusGifUrl: gif, coverImageUrl: `${gh}main/b.jpg`, heroVideoUrl: `${gh}tuiles-vivantes/x.mp4`, titleLogoUrl: `${gh}main/l.png` }];
+  const ancienne = new URL("https://nuvio-assets.xnzxflix.workers.dev/collections.json");
+  for (const g of ["tuiles-vivantes/x.gif", "main/collections/genres/y.gif?v=1", "tuiles-optionnelles/z.gif"]) assert.deepEqual(images(tuile(gh + g), ancienne), tuile(img + g));
+  // Une copie auto-hébergée ne dépend pas de notre adresse.
+  assert.deepEqual(images(tuile(`${gh}main/y.gif`), new URL("https://copie.example/collections.json")), tuile(`${gh}main/y.gif`));
 });
 
 test("adresse courte : aucune page ni collection ne montre le compte des images", async () => {

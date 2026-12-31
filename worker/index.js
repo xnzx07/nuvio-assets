@@ -134,7 +134,7 @@ export {
 export { episodeEnAvance, seasonWhen, creditsScene } from "./addon/fiche-textes.js";
 
 
-const VERSION = "5.73.3";
+const VERSION = "5.73.4";
 
 function manifest(today, cfg, url, alerts, annonce = false) {
   const paging = { name: "skip" };

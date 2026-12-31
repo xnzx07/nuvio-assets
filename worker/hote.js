@@ -17,7 +17,11 @@ export const OFFICIELS = [SOURCE_HOST, COURTE];
 // ce que Nuvio garde ne dépend plus du nom du compte GitHub.
 const IMAGES = /https:[/][/]raw[.]githubusercontent[.]com[/]xnzx07[/]nuvio-assets[/](main|tuiles-vivantes|tuiles-optionnelles)(?![A-Za-z0-9-])/g;
 export const imagesTexte = (texte, url) => (url.hostname === COURTE ? texte.replace(IMAGES, `${url.origin}/img/$1`) : texte);
-export const images = (data, url) => (url.hostname === COURTE ? JSON.parse(imagesTexte(JSON.stringify(data), url)) : data);
+// Sur l'ancienne adresse (FR Bootstrapper installe encore par elle), seulement les GIF des tuiles : c'est l'adresse courte
+// qui envoie à l'iPhone les légers, sans quoi Nuvio s'y ferme (affiches/lib/tuiles-iphone.js).
+const GIFS = /https:[/][/]raw[.]githubusercontent[.]com[/]xnzx07[/]nuvio-assets[/]((?:main|tuiles-vivantes|tuiles-optionnelles)[/][A-Za-z0-9_/-]+[.]gif)/g;
+export const images = (data, url) => (url.hostname === COURTE ? JSON.parse(imagesTexte(JSON.stringify(data), url))
+  : url.hostname === SOURCE_HOST ? JSON.parse(JSON.stringify(data).replace(GIFS, `https://${COURTE}/img/$1`)) : data);
 const ADDON_ID = "com.xnzx07.catalogue-fr";
 
 /** La requête arrive-t-elle sur une copie (et pas sur l'instance principale) ? */
