@@ -1144,7 +1144,7 @@ test("bientot_dispo_avec_les_films_pas_encore_en_vf", async () => {
       { id: 2, title: "Déjà en VF", original_language: "en", release_date: jour(-35), popularity: 8 },
     ], page: 1, total_pages: 1 }));
     if (u.includes("/discover/movie") && q.get("with_release_type") === "4") return new Response(JSON.stringify({ results: [
-      { id: 4, title: "À venir", original_language: "en", release_date: jour(-20), popularity: 1 },
+      { id: 4, title: "À venir", original_language: "en", release_date: jour(-20), popularity: 6 },
     ], page: 1, total_pages: 1 }));
     const m = /\/movie\/(\d)\?/.exec(u);
     if (m && m[1] === "1") return new Response(JSON.stringify(filmVod(1, "en", [["FR", 3, jour(-35)], ["US", 4, jour(-1)]])));
@@ -2396,7 +2396,7 @@ const jourJ = (lus) => async (url) => {
   const q = new URL(u).searchParams;
   if (u.includes("/discover/movie") && q.get("with_release_type") === "4" && q.get("release_date.gte") >= jourParis(-30)) return new Response(JSON.stringify({ results: [
     { id: 1, title: "Demain", original_language: "en", release_date: jourParis(-40), popularity: 9 },
-    { id: 2, title: "Aujourd'hui", original_language: "en", release_date: jourParis(-40), popularity: 1 },
+    { id: 2, title: "Aujourd'hui", original_language: "en", release_date: jourParis(-40), popularity: 6 },
   ], page: 1, total_pages: 1 }));
   const m = /\/movie\/(\d)\?/.exec(u);
   if (m && m[1] === "1") return new Response(JSON.stringify(filmVod(1, "en", [["US", 4, jourParis(1)]])));
