@@ -442,7 +442,10 @@ test("statut_qui_change_demain_expire_a_minuit", async () => {
   assert.ok(Math.abs(age(res, "Cache-Control") - s) <= 2, res.headers.get("Cache-Control"));
   assert.ok(Math.abs(age(res, "Vercel-CDN-Cache-Control") - s) <= 2);
   const plusTard = await makeHandler({ fetchImpl: internet({ detail: avecSorties([4, jourParisDans(3)]) }), env })(req("type=movie&shape=poster&id=tt15239678"));
-  assert.ok(Math.abs(age(plusTard, "Cache-Control") - secondesAvantBascule()) <= 2, plusTard.headers.get("Cache-Control"));
+  // Le 31 décembre, « 3 JANV. 2027 » devient « 3 JANV. » demain : là aussi, minuit.
+  const anneeChange = jourParisDans(1).slice(0, 4) !== jourParis().slice(0, 4);
+  const attendu = anneeChange ? Math.min(secondesAvantBascule(), secondesAvantMinuitParis()) : secondesAvantBascule();
+  assert.ok(Math.abs(age(plusTard, "Cache-Control") - attendu) <= 2, plusTard.headers.get("Cache-Control"));
 });
 
 // Pas encore sorti : dessiné en gris, jamais redirigé vers l'image TMDB en couleur.
