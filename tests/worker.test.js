@@ -2056,9 +2056,9 @@ test("avis_sans_vf_dernier_regard_avant_de_marquer", async () => {
     return [r.plafond ? "plafond" : r.etat, lus.join(" ")];
   };
   assert.deepEqual(await juger({ aio: VF_AIO, lumio: SOURCE }), ["vf", "aio"]);
-  assert.deepEqual(await juger({ aio: VIDE, lumio: SOURCE }), ["vf", "aio lumio"]);
+  assert.deepEqual(await juger({ aio: VIDE, lumio: SOURCE }), ["seul", "aio lumio"]);
   assert.deepEqual(await juger({ lumio: SOURCE }), ["absent", "aio"], "AIOSources éteint");
-  assert.deepEqual(await juger({ aio: VIDE, sf: SOURCE }), ["vf", "aio lumio sf"]);
+  assert.deepEqual(await juger({ aio: VIDE, sf: SOURCE }), ["seul", "aio lumio sf"]);
   assert.deepEqual(await juger({ aio: VIDE, lumio: REFUS_LUMIO, sf: SOURCE }), ["non", "aio lumio"]);
   assert.deepEqual(await juger({ aio: VIDE }), ["non", "aio lumio sf"], "Lumio et StreamFusion en panne : l'avis des autres reste");
   assert.deepEqual(await juger({ aio: VIDE, lumio: SOURCE }, "toutes", { LIENS: null }), ["plafond", "aio"], "pas de plafond tenu : pas de débrideur");

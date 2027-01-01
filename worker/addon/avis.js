@@ -694,7 +694,8 @@ export async function avisSansVf(env, imdb, serie = false, lu = null) {
  * qu'AIOSources ne tourne pas toute la journée : « absent » quand il ne répond pas, et le film attend la fois suivante.
  * Avant le 1er janvier 2027, la tournée de nuit prenait son silence pour un « pas de VF ». AIOSources (sans débrideur)
  * d'abord ; toutes : s'il n'a pas de VF, Lumio, puis StreamFusion si Lumio ne dit rien de clair, dans le plafond du jour
- * (sansvf, par le compte AllDebrid) ; une panne de ces deux-là ne change rien.
+ * (sansvf, par le compte AllDebrid) ; une panne de ces deux-là ne change rien. « seul » : l'un d'eux annonce une VF que
+ * personne d'autre n'a (Unstoppable, 2018 : deux fichiers, en VOSTFR) ; le film n'est pas marqué, et il est relu chaque mois.
  */
 export async function avisSansVfFinal(env, imdb, toutes = false) {
   const cle = `movie/${imdb}`;
@@ -704,7 +705,7 @@ export async function avisSansVfFinal(env, imdb, toutes = false) {
   if (aio) return { etat: aio.vf ? "vf" : "doute" };
   if (!toutes || (!env.LUMIO_URL && !env.STREAMFUSION_URL)) return { etat: "non" };
   if (!env.LIENS || !(await reserver(env, "sansvf", 1, "sansvf"))) return { plafond: true };
-  return { etat: ((await refusLumio(env, cle)) || (await refusStreamFusion(env, cle))) === "vf" ? "vf" : "non" };
+  return { etat: ((await refusLumio(env, cle)) || (await refusStreamFusion(env, cle))) === "vf" ? "seul" : "non" };
 }
 
 /** « vf », « non », « doute » ou null (en panne) d'après les trackers. Une session sert 20 minutes. */

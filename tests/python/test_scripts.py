@@ -151,6 +151,13 @@ class SansVf(unittest.TestCase):
         final = {"tt2": {"e": "non", "j": "2027-01-01"}, "tt3": {"e": "vf", "j": "2027-01-01"}}
         self.assertEqual(sansvf.films_marques(suivi, final, {"tt3", "tt4"}), ["tt2", "tt4"])
 
+    def test_dernier_mot_une_vf_que_lumio_ou_streamfusion_annonce_seul_est_revue_chaque_mois(self):
+        self.assertEqual(self.final({"tt1": "seul", "temoins": ["vf", "vf"]})[0], {"tt1": "seul"})
+        suivi = {t: {**self.NON, "a": 2016, "n": 2} for t in ("ttseul", "ttrecent", "ttnon")}
+        final = {"ttseul": {"e": "seul", "j": "2026-12-02"}, "ttrecent": {"e": "seul", "j": "2026-12-20"}, "ttnon": {"e": "non", "j": "2026-12-02"}}
+        self.assertEqual(sansvf.films_marques(suivi, final, {"ttseul"}), ["ttnon"])
+        self.assertEqual(sansvf.a_verifier(suivi, final, set(), "2027-01-01"), ["ttseul"])
+
     def test_aiosources_eteint_rien_n_est_demande_ni_note(self):
         self.assertEqual(self.final({"tt1": "non", "temoins": [None]}), ({}, []))
 

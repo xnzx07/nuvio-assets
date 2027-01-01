@@ -19,7 +19,8 @@ un film n'entre dans la liste que si tout le dit, deux fois. Règle des films, d
 6. Le dernier mot (--final, sans-vf-final.yml) : AIOSources, puis Lumio, puis StreamFusion n'ont pas de VF non plus.
    AIOSources ne tourne pas toute la journée : cette vérification passe plusieurs fois par jour, et ne fait rien quand il
    ne répond pas. Sans ce dernier mot, un film n'entre jamais dans la liste. Il est écrit à part (data/sans-vf-final.json)
-   et lu par la tournée suivante : deux tâches n'écrivent jamais le même fichier.
+   et lu par la tournée suivante : deux tâches n'écrivent jamais le même fichier. Une VF chez Lumio ou StreamFusion
+   seulement (« seul ») ne prouve rien : le film n'est pas marqué, et il est redemandé au bout de REVOIR_SEUL jours.
 Une source en panne ne note rien : le film repassera la nuit suivante.
 
 Corrections à la main (page « Titres sans VF » de l'admin de l'appli) : le secret facultatif SANSVF_CORRECTIONS_URL donne
@@ -53,7 +54,7 @@ from preuve_vff import preuve_vff  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "data" / "sans-vf.json"
 SUIVI = ROOT / "data" / "sans-vf-suivi.json"
-FINAL = ROOT / "data" / "sans-vf-final.json"   # { tt…: { "e": vf, non ou doute, "j": jour } }
+FINAL = ROOT / "data" / "sans-vf-final.json"   # { tt…: { "e": vf, seul, non ou doute, "j": jour } }
 ADDON = "https://nuvio-assets.xnzxflix.workers.dev"
 AGENT = "catalogue-fr-nuit"
 TMDB = "https://api.themoviedb.org/3"
@@ -77,6 +78,8 @@ REVOIR_DOUTE = 30
 REVOIR_NON = 60
 REVOIR_JEUNE, REVOIR_VIEUX, JEUNE_ANS = 30, 180, 3
 FINAL_BUDGET_S = 15 * 60
+REVOIR_SEUL = 30
+ETATS_FINAL = ("vf", "seul", "non", "doute")
 FINAL_LOT = 10           # réponses gardées seulement si un film témoin est encore vu en VF juste après
 FINAL_ABSENTS_MAX = 3    # d'affilée : AIOSources est parti
 TEMOINS = ("tt1375666", "tt0133093", "tt0816692", "tt0172495", "tt0120737", "tt0109830")   # leur VF ne fait aucun doute
@@ -235,13 +238,17 @@ def a_verifier(suivi, final, avant, jour):
     """Les films qui attendent le dernier mot : ceux qui n'ont plus que lui à passer, puis ceux marqués sans lui, puis ceux
     à leur premier « non », et enfin ceux dont le dernier mot a vieilli."""
     films = {t: x for t, x in suivi.items() if x["e"] == "non" and not x.get("s")}
-    vieux = [t for t, x in films.items() if t in final and jours_depuis(final[t]["j"], jour) >= delai_revoir(x, jour, REVOIR_NON)]
+    def perime(t, x):
+        delai = REVOIR_SEUL if final[t]["e"] == "seul" else delai_revoir(x, jour, REVOIR_NON)
+        return jours_depuis(final[t]["j"], jour) >= delai
+
+    vieux = [t for t, x in films.items() if t in final and perime(t, x)]
     return sorted((t for t in films if t not in final),
                   key=lambda t: (films[t]["n"] < 2, t in avant, films[t]["j"], t)) + sorted(vieux, key=lambda t: final[t]["j"])
 
 
 def avis_final(imdb, toutes):
-    """« vf », « non », « doute », « plafond » (Lumio et StreamFusion : la suite demain), ou None : AIOSources n'a pas répondu."""
+    """« vf », « seul » (Lumio ou StreamFusion, sans personne d'autre), « non », « doute », « plafond » (Lumio et StreamFusion : la suite demain), ou None : AIOSources n'a pas répondu."""
     try:
         avis = demander_avis({"imdb": imdb, "final": "toutes" if toutes else "aio"})
     except (urllib.error.URLError, TimeoutError, ValueError) as e:
@@ -249,7 +256,7 @@ def avis_final(imdb, toutes):
         return None
     if avis.get("plafond"):
         return "plafond"
-    return avis.get("etat") if avis.get("etat") in ("vf", "non", "doute") else None
+    return avis.get("etat") if avis.get("etat") in ETATS_FINAL else None
 
 
 def passer_final(suivi, final, avant, jour):
@@ -279,7 +286,7 @@ def passer_final(suivi, final, avant, jour):
         etat = avis_final(imdb, toutes)
         absents = absents + 1 if etat is None else 0
         plafond = plafond or etat == "plafond"
-        if etat in ("vf", "non", "doute"):
+        if etat in ETATS_FINAL:
             lot[imdb] = {"e": etat, "j": jour}
         if len(lot) >= FINAL_LOT:
             if not temoin():
@@ -291,7 +298,8 @@ def passer_final(suivi, final, avant, jour):
         final.update(lot)
         gardes += len(lot)
     vf = sum(final[t]["e"] == "vf" for t in films if t in final and final[t]["j"] == jour)
-    print(f"Dernier mot : {gardes} films vérifiés sur {len(films)}, {vf} avec une VF.")
+    seuls = sum(final[t]["e"] == "seul" for t in films if t in final and final[t]["j"] == jour)
+    print(f"Dernier mot : {gardes} films vérifiés sur {len(films)}, {vf} avec une VF, {seuls} à revoir dans un mois.")
 
 
 def plateforme_en_france(fiche):
