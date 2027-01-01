@@ -1,9 +1,15 @@
 {
  "season": "noel",
  "label": "Spécial Noël",
- "date": "2026-12-31",
+ "date": "2027-01-01",
  "catalogs": 203,
  "pages": 1063,
- "empty": [],
- "failed": []
+ "empty": [
+  "films-annees/2027",
+  "series-annees/2027"
+ ],
+ "failed": [
+  "films-annees/2027: liste vide",
+  "series-annees/2027: liste vide"
+ ]
 }
