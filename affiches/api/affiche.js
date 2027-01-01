@@ -23,7 +23,7 @@ import { noteMal } from "../lib/mal.js";
 import { filmsDeLaSaga, rangSaga } from "../lib/saga.js";
 import { lireSaison, habillageDe, saisonDu, secondesAvantChangementSaison } from "../lib/saison.js";
 import { draw, imageUrls } from "../lib/dessin.js";
-import { choisirSansTexte } from "../lib/texte.js";
+import { choisirSansTexte, moinsDeTexte } from "../lib/texte.js";
 import { fondVideo } from "../lib/fondVideo.js";
 import { jourParis, secondesAvantMinuitParis, secondesAvantJourParis } from "../lib/jour.js";
 import { disjoncteurDe } from "../lib/disjoncteur.js";
@@ -331,8 +331,14 @@ export function makeHandler({ fetchImpl = fetch, env = process.env } = {}) {
           facts = { ...facts, textlessPoster: ailleurs.chemin };
           imageIncertaine = imageIncertaine || ailleurs.incertain;
         }
-        // Là non plus : le fond sans texte recadré en portrait (lib/contenu.js), vérifié de même.
+        // Là non plus : la vraie affiche française, avec son titre, celle qui a le moins de texte (Angèle et Tony).
         if (!fond && !facts.textlessPoster && reglages.image.source !== "officielle") {
+          const vraie = await chrono.mesure("sans-texte", moinsDeTexte(facts.affichesFr, fetchImpl));
+          facts = { ...facts, affiche: vraie.chemin };
+          imageIncertaine = imageIncertaine || vraie.incertain;
+        }
+        // Pas d'affiche française : le fond sans texte recadré en portrait (lib/contenu.js), vérifié de même.
+        if (!fond && !facts.textlessPoster && !facts.affiche && reglages.image.source !== "officielle") {
           const secours = await chrono.mesure("sans-texte", choisirSansTexte(facts.textlessBackdrops, fetchImpl));
           facts = { ...facts, textlessBackdrop: secours.chemin };
           imageIncertaine = imageIncertaine || secours.incertain;

@@ -730,3 +730,21 @@ test("logo noir : passé en clair sur une affiche à fondu, un logo à cadre bla
   assert.ok(await plein(svg(`<rect width="600" height="200" fill="#c01020"/>`)) < 220, "rouge : gardé");
   assert.ok(await plein(svg(`<rect width="600" height="200" fill="#fff"/><rect x="150" width="300" height="200" fill="#000"/>`)) < 140, "noir dans un cadre blanc : gardé");
 });
+
+// La vraie affiche (Le Petit Nicolas : titre tout en bas) : rien de son titre sous la barre d'infos, et un texte foncé sur une barre claire.
+test("vraie_affiche_titre_jamais_sous_la_barre", async () => {
+  const titre = (y) => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="600"><rect width="400" height="600" fill="#fff"/>${Array.from({ length: 18 }, (_, i) => `<rect x="${20 + i * 20}" y="${y}" width="9" height="36" fill="#d00"/>`).join("")}</svg>`)).png().toBuffer();
+  const rouges = async (y, line) => {
+    const affiche = await titre(y);
+    const jpg = await draw({ ...base, image: "/v.jpg", logo: null, full: true, vraieAffiche: true, statut: null, rank: null, quality: null, line, styles: { ...base.styles, fondu: null } }, async () => new Response(affiche));
+    const { data, info } = await sharp(jpg).raw().toBuffer({ resolveWithObject: true });
+    const lignes = [];
+    for (let l = 0; l < info.height; l++) { let n = 0; for (let x = 0; x < info.width; x++) { const i = (l * info.width + x) * 3; if (data[i] > 150 && data[i + 1] < 70 && data[i + 2] < 70) n++; } if (n > 60) lignes.push(l); }
+    return lignes;
+  };
+  const l = await rouges(545, { genre: "Comédie", note: "6,1", annee: "2009" });
+  assert.ok(l.length >= 33, `titre entier (${l.length})`);
+  assert.ok(Math.max(...l) < 548, `au-dessus de la barre (${Math.max(...l)})`);
+  // Sans ligne du bas : l'affiche entière, pas décalée.
+  assert.ok(Math.min(...(await rouges(545, null))) >= 544);
+});

@@ -20,12 +20,20 @@ export const EMPREINTE_CODE = (() => {
   return h.digest("hex").slice(0, 16);
 })();
 
+/**
+ * Un nouveau code qui dessine pareil presque toutes les affiches garde le dossier de l'ancien, au lieu de tout redessiner ;
+ * les quelques affiches qui changent se refont la nuit, ou en fond après 3 jours. { nouvelle empreinte : ancienne }.
+ * 1er janvier 2027 : les vraies affiches, pour les seuls titres sans affiche sans texte.
+ */
+export const MEMES_DESSINS = { "3280fbe74e36f8bb": "70a340ea01767591" };
+export const DOSSIER_CODE = MEMES_DESSINS[EMPREINTE_CODE] || EMPREINTE_CODE;
+
 /** Un dessin sans rien qui suive le jour : ni date, ni statut, ni N° de tendances, ni VF attendue (une semaine de garde). */
 export const estCalme = ({ jpg, retard, revoir, duree }) => !!jpg && !retard && !revoir && duree >= STABLE_S;
 
 /** dossier null : pas de réserve, tout se dessine comme avant. Aucune de ces fonctions ne rejette. */
 export function creerReserveDisque({ dossier, horloge = Date.now, octetsMax = 20e9, longs = ["/signature/"] }) {
-  const racine = dossier && join(dossier, EMPREINTE_CODE);
+  const racine = dossier && join(dossier, DOSSIER_CODE);
   const duTitre = (type, id) => join(racine, type, id.replace(":", "_"));
   const fichier = (chemin) => {
     const a = cheminValable(chemin);
@@ -79,7 +87,7 @@ export function creerReserveDisque({ dossier, horloge = Date.now, octetsMax = 20
       const vivants = [];
       let total = 0;
       try {
-        for (const d of await readdir(dossier).catch(() => [])) if (d !== EMPREINTE_CODE) await rm(join(dossier, d), { recursive: true, force: true });
+        for (const d of await readdir(dossier).catch(() => [])) if (d !== DOSSIER_CODE) await rm(join(dossier, d), { recursive: true, force: true });
         for (const type of await readdir(racine).catch(() => [])) {
           for (const id of await readdir(join(racine, type))) {
             const dir = join(racine, type, id);

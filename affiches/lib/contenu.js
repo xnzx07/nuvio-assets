@@ -232,11 +232,14 @@ export function posterContent(facts, { imdbRating, rank, quality, notes, saga, s
   const source = r.titre.on && !paysage ? r.image.source : "sanstexte";
   const normale = paysage ? facts.backdrop : facts.poster;
   let image, full, logo = null, titreTexte = null, titreInter = false;
-  if (source === "officielle") {
-    image = normale || null;
+  // Aucune affiche sans texte : la vraie affiche française (facts.affiche, api/affiche.js), son titre déjà dessus. Pas de
+  // logo ; la ligne du bas a sa propre barre, sous l'affiche (lib/dessin.js).
+  const vraieAffiche = source === "sanstexte" && !paysage && r.titre.on && !facts.textlessPoster && !!facts.affiche;
+  if (source === "officielle" || vraieAffiche) {
+    image = vraieAffiche ? facts.affiche : normale || null;
     full = !!image;
   } else {
-    // Aucune affiche sans texte (Brice de Nice, beaucoup de films français) : le fond sans texte recadré en portrait.
+    // Ni affiche sans texte, ni affiche française : le fond sans texte recadré en portrait.
     const parLeFond = source === "fond" || (!paysage && !facts.textlessPoster && !!facts.textlessBackdrop);
     const sansTexte = paysage || parLeFond ? facts.textlessBackdrop : facts.textlessPoster;
     logo = r.titre.on ? logoDe(facts, r.titre.langue) : null;
@@ -377,7 +380,7 @@ export function posterContent(facts, { imdbRating, rank, quality, notes, saga, s
     styles: {
       statut: r.statut.style, tendance: r.tendance.style, qualite: r.qualite.style, titre: r.titre.taille,
       note: r.note.style, texte: r.texte.taille, sep: r.texte.sep, haut: r.texte.haut,
-      fondu: full && r.fondu.on
+      fondu: full && r.fondu.on && !vraieAffiche
         ? { couleur: r.fondu.couleur, force: r.fondu.force, ...(r.fondu.flou ? { flou: true } : {}), ...(r.fondu.hauteur !== "normal" ? { hauteur: r.fondu.hauteur } : {}) }
         : null,
       // Réglages ajoutés ensuite : écrits seulement hors défaut, pour ne pas changer l'ETag des affiches déjà vues.
@@ -414,6 +417,7 @@ export function posterContent(facts, { imdbRating, rank, quality, notes, saga, s
   if (t.ombre !== "normale") st.ombre = t.ombre;
   if (full && logo && r.titre.effet !== "aucun") st.effet = r.titre.effet;
   if (b.coinStatut !== "auto" || b.coinQualite !== "auto") st.coins = { statut: b.coinStatut, qualite: b.coinQualite };
+  if (vraieAffiche && r.fondu.on && r.fondu.teinte) st.teinteBarre = PALETTE[r.fondu.teinte];
   // Petite ligne sous la ligne du bas : réalisateur (ou créateurs), accroche, ou studio.
   if (full && r.infos.ligne2 !== "aucune") {
     const l2 = r.infos.ligne2 === "realisateur" ? (facts.director ? (facts.type === "series" ? "Créée par " : "Un film de ") + facts.director : null)
@@ -441,7 +445,12 @@ export function posterContent(facts, { imdbRating, rank, quality, notes, saga, s
   if (bandeau) content.bandeau = bandeau;
   if (libelle && libelle2) content.statut2 = libelle2;
   if (plateforme && r.plateforme.place === "coin") content.coin = plateforme;
-  if (!paysage && full && image && image === facts.textlessBackdrop && source !== "officielle") content.fondLarge = true;
+  if (!paysage && full && image && image === facts.textlessBackdrop && source !== "officielle" && !vraieAffiche) {
+    content.fondLarge = true;
+    // Pris faute d'affiche : la photo est moins recadrée. Choisi dans les réglages (« image du film ») : plein cadre.
+    if (source === "sanstexte") content.photoHaute = true;
+  }
+  if (vraieAffiche) content.vraieAffiche = true;
   if (fondUni) content.fondUni = true;
   if (fondAffiche) content.fondAffiche = true;
   if (fondSaga && !paysage) content.fondLarge = true;

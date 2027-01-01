@@ -120,7 +120,7 @@ const IMG = "https://image.tmdb.org/t/p/w342";
 // mémoires assez grandes pour tout le stock (~10 000 titres, jusqu'à 6 images chacun) : plus rien recalculé chaque nuit
 const DELAI_MS = 2500, MAX_MEMO = Number(process.env.MEMO_MAX) || 60000;
 let memo = new Map();   // chemin TMDB → promesse de « a du texte » (true aussi pour une image absente ou illisible)
-export function resetMemo() { memo = new Map(); }
+export function resetMemo() { memo = new Map(); memoLignes = new Map(); }
 
 /**
  * Promesse de « a du texte » : true (aussi pour une image absente ou illisible : écartée), false, "bande" (sans texte,
@@ -152,6 +152,23 @@ export async function choisirSansTexte(chemins, fetchImpl = fetch) {
   const verdicts = await Promise.all((chemins || []).map((c) => aDuTexte(c, fetchImpl)));
   const i = verdicts.includes(false) ? verdicts.indexOf(false) : verdicts.indexOf("bande");
   return { chemin: i < 0 ? null : chemins[i], incertain: verdicts.slice(0, i < 0 ? verdicts.length : i).includes(null) };
+}
+
+let memoLignes = new Map();   // chemin TMDB → promesse du nombre de lignes de texte (null : pas lue)
+/** { chemin : l'affiche qui a le moins de texte (à égalité, la première), ou null ; incertain : une n'a pas pu être lue }. */
+export async function moinsDeTexte(chemins, fetchImpl = fetch) {
+  const comptes = await Promise.all((chemins || []).map((c) => {
+    if (!memoLignes.has(c)) {
+      const compte = fetchImpl(IMG + c, { signal: AbortSignal.timeout(DELAI_MS) })
+        .then(async (r) => (r.ok ? lignesDeTexte(Buffer.from(await r.arrayBuffer())) : null)).catch(() => null);
+      memoLignes.set(c, compte);
+      compte.then((n) => { if (n === null && memoLignes.get(c) === compte) memoLignes.delete(c); });
+      while (memoLignes.size > MAX_MEMO) memoLignes.delete(memoLignes.keys().next().value);
+    }
+    return memoLignes.get(c);
+  }));
+  const lus = comptes.filter((n) => n !== null);
+  return { chemin: lus.length ? chemins[comptes.indexOf(Math.min(...lus))] : null, incertain: lus.length < comptes.length };
 }
 
 /** La première image vraiment sans texte parmi les candidates (dans l'ordre de TMDB), ou null. */

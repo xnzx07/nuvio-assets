@@ -92,6 +92,14 @@ const sansLangue = (list, ratio) => (list || [])
   .filter((x) => x.iso_639_1 === null && (!x.width || !x.height || Math.abs(x.width / x.height - ratio) / ratio <= 0.02))
   .slice(0, 3).map((x) => x.file_path);
 
+/**
+ * Les affiches françaises (titre écrit dessus), pour un titre sans aucune affiche sans texte (Angèle et Tony) : celle que
+ * TMDB montre d'abord, 6 au plus, au bon format, jamais une du Québec. lib/texte.js prend celle qui a le moins de texte.
+ */
+const affichesFr = (list, choisie) => (list || [])
+  .filter((x) => x.iso_639_1 === "fr" && (!x.iso_3166_1 || x.iso_3166_1 === "FR") && (!x.width || !x.height || Math.abs(x.width / x.height - 2 / 3) * 1.5 <= 0.02))
+  .map((x) => x.file_path).sort((a, b) => (b === choisie) - (a === choisie)).slice(0, 6);
+
 // Langues demandées pour les images : français, anglais, sans langue, et les langues d'origine les plus courantes
 // (pour le logo « langue d'origine »).
 const LANGUES_IMAGES = "fr,en,null,ja,ko,es,it,de,zh,hi,pt,ru,sv,da,no,tr,th,nl,pl";
@@ -219,6 +227,7 @@ export async function titleFacts(env, { type, id, imdb }, fetchImpl = fetch, opt
     poster: afficheDeFrance(images.posters, d.poster_path),
     textlessPosters: sansLangue(images.posters, 2 / 3),
     textlessPoster: sansLangue(images.posters, 2 / 3)[0] || null,
+    affichesFr: affichesFr(images.posters, d.poster_path),
     backdrop: d.backdrop_path || null,
     textlessBackdrops: sansLangue(images.backdrops, 16 / 9),
     textlessBackdrop: sansLangue(images.backdrops, 16 / 9)[0] || null,

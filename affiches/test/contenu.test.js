@@ -607,6 +607,21 @@ test("sans_affiche_sans_texte_le_fond_recadre", () => {
   assert.equal(contenu({ ...facts, textlessPoster: null }, plein, "poster", reglages("Uo")).image, "/fr.jpg");
 });
 
+// La vraie affiche française : pas de logo ni de fondu, la ligne du bas gardée ; une affiche sans texte passe toujours avant.
+test("vraie_affiche_et_sa_barre", () => {
+  const f = { ...facts, textlessPoster: null, affiche: "/vraie.jpg" };
+  const c = contenu(f, plein);
+  assert.deepEqual([c.vraieAffiche, c.full, c.image, c.logo, c.styles.fondu, c.fondLarge], [true, true, "/vraie.jpg", null, null, undefined]);
+  assert.deepEqual(c.line, { genre: "SF", note: "8,4", annee: "2024" });
+  assert.equal(contenu({ ...f, textlessPoster: "/nu.jpg" }, plein).vraieAffiche, undefined);
+  assert.equal(contenu(f, plein, "landscape").vraieAffiche, undefined);
+  // « Image du film » choisie dans la régie : respectée, plein cadre.
+  const photo = contenu(f, plein, "poster", reglages("Uf"));
+  assert.deepEqual([photo.vraieAffiche, photo.photoHaute, photo.image], [undefined, undefined, "/bdnu.jpg"]);
+  // Aucune affiche française : la photo, moins recadrée.
+  assert.equal(contenu({ ...facts, textlessPoster: null }, plein).photoHaute, true);
+});
+
 // Film annoncé que TMDB connaît sans aucune image (Gladiator III, Top Gun 3, Sherlock Holmes 3 : ni affiche, ni fond,
 // ni logo) : une carte « annoncée » (fond uni, titre écrit, badges), au lieu d'une carte vide dans Nuvio. Sans titre
 // écrivable, ou titre éteint : rien, comme avant.

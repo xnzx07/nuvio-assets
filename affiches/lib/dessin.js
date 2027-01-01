@@ -6,6 +6,7 @@
  * est celui de la maquette « Gras + léger » validée, en pixels d'une affiche de 400 px de large.
  */
 import sharp from "sharp";
+import { lignesDeTexte } from "./texte.js";
 
 // Un seul fil de calcul par image : sur une instance Vercel (1 processeur), plusieurs fils se gênent. Mesuré : ~10 %
 // de CPU en moins par dessin, pour quelques millisecondes de plus.
@@ -168,7 +169,7 @@ function ligneDuBas(content, m, accent, images, [w]) {
   const morceaux = [];
   // L'âge conseillé, dans un petit cadre au bout de la ligne (sans séparateur).
   const age = l.age
-    ? h("div", { display: "flex", border: `${Math.max(1.5, t * 0.07)}px solid rgba(255,255,255,0.85)`, borderRadius: t * 0.15, padding: `0 ${t * 0.2}px`, marginLeft: t * 0.4, fontSize: t * 0.72, fontWeight: 800, lineHeight: 1.3 }, "-" + l.age)
+    ? h("div", { display: "flex", border: `${Math.max(1.5, t * 0.07)}px solid ${m.encre || "rgba(255,255,255,0.85)"}`, borderRadius: t * 0.15, padding: `0 ${t * 0.2}px`, marginLeft: t * 0.4, fontSize: t * 0.72, fontWeight: 800, lineHeight: 1.3 }, "-" + l.age)
     : null;
   const plateforme = l.plateforme && images[l.plateforme] ? img(images[l.plateforme], t * 1.1, { borderRadius: t * 0.22, marginLeft: t * 0.45 }) : null;
   if (grand) {
@@ -199,7 +200,7 @@ function ligneDuBas(content, m, accent, images, [w]) {
   }[m.disposition];
   return h("div", {
     position: "absolute", bottom: m.ligneBas, display: "flex", ...place, whiteSpace: "nowrap",
-    fontSize: t, fontWeight: 600, color: st.texteC || "rgba(255,255,255,0.9)", textShadow: m.ombre, ...casseEtEspace(st, t),
+    fontSize: t, fontWeight: 600, color: st.texteC || m.encre || "rgba(255,255,255,0.9)", textShadow: m.encre ? SANS_OMBRE : m.ombre, ...casseEtEspace(st, t),
   }, morceaux);
 }
 
@@ -214,7 +215,7 @@ function ligne2(content, m, [w]) {
   const texte = content.line2.length > max ? content.line2.slice(0, max - 1).trimEnd() + "…" : content.line2;
   // ligne2Inter : la police choisie n'a pas toutes ses lettres, la ligne entière est écrite en Inter (lib/contenu.js).
   return h("div", { position: "absolute", bottom: m.ligneBas2, display: "flex", ...place, whiteSpace: "nowrap", fontSize: t, fontWeight: 500,
-    color: st.texteC || "rgba(255,255,255,0.78)", textShadow: m.ombre, ...casseEtEspace(st, t), ...(content.ligne2Inter ? { fontFamily: "Inter" } : {}) }, texte);
+    color: st.texteC || m.encre || "rgba(255,255,255,0.78)", textShadow: m.encre ? SANS_OMBRE : m.ombre, ...casseEtEspace(st, t), ...(content.ligne2Inter ? { fontFamily: "Inter" } : {}) }, texte);
 }
 
 /** Badge « Incontournable » : une étoile et le mot, à la couleur d'accent. */
@@ -403,7 +404,7 @@ function coinsHautLibres(content, m) {
 /** Calque des textes et badges, en SVG transparent de la taille de l'affiche. */
 async function calqueTexte(content, taille, m, accent, images) {
   const [w, hgt] = taille, st = content.styles, enfants = [];
-  if (content.line) enfants.push(ligneDuBas(content, m, accent, images, taille));
+  if (content.line) enfants.push(ligneDuBas(content, m, m.encre ? OR_SUR_CLAIR : accent, images, taille));
   if (content.line && st.barre === "fine" && content.full) enfants.push(barreFine(content, m, taille, accent));
   if (content.line2) enfants.push(ligne2(content, m, taille));
   const { pStatut, pQualite } = placesDesBlocs(st);
@@ -759,7 +760,13 @@ function mesures(content) {
   m.ombre = OMBRES[st.ombre] || OMBRES.normale;
   // Petite ligne sous la ligne du bas : la ligne (et le logo au-dessus) remontent d'autant.
   m.texte2 = m.texte * (m.ligne || 1) * 0.62 * (Number(st.texte) || 1);
+  // Vraie affiche : la barre d'infos est à part, sous l'affiche, plus serrée.
+  if (content.vraieAffiche) m.ligneBas = BARRE_BAS;
   if (content.line2) { m.ligneBas2 = m.ligneBas; m.ligneBas += Math.round(m.texte2 * 1.4); }
+  if (content.vraieAffiche) {
+    const t = m.texte * (Number(st.texte) || 1);
+    m.barre = content.line || content.line2 ? Math.round(m.ligneBas + hauteurLigne(content, m) + t * (st.barre === "fine" ? 0.8 : 0.35)) : 0;
+  }
   return m;
 }
 const coinsBas = (st) => !!st.coins && [st.coins.statut, st.coins.qualite].some((c) => c && c[0] === "b");
@@ -782,6 +789,94 @@ async function fondDeLAffiche(affiche, w, h) {
   const nette = await sharp(affiche).resize(pw, h, { fit: "cover" }).toBuffer();
   const ombre = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><defs><filter id="f" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="14"/></filter></defs><rect x="${left - 6}" y="-20" width="${pw + 12}" height="${h + 40}" fill="#000" opacity="0.7" filter="url(#f)"/></svg>`);
   return sharp(flou).composite([{ input: ombre, left: 0, top: 0 }, { input: nette, left, top: 0 }]).toBuffer();
+}
+
+// ---------- La vraie affiche et sa barre d'infos ----------
+
+const BARRE_BAS = 14, BARRE_FONDU = 22, OR_SUR_CLAIR = "#8f5600";
+/** Un point sur un bord net (lettre, contour) : l'écart de gris avec son voisin de gauche. */
+const BORD_NET = 28;
+const bordsNets = ({ data, info }, { left, top, width, height }) => {
+  let n = 0, total = 0;
+  for (let y = Math.max(0, top); y < Math.min(info.height, top + height); y++) for (let x = Math.max(1, left); x < Math.min(info.width, left + width); x++) {
+    const i = y * info.width + x;
+    total++; if (Math.abs(data[i] - data[i - 1]) > BORD_NET) n++;
+  }
+  return total ? n / total : 0;
+};
+const gris = (image) => sharp(image).grayscale().raw().toBuffer({ resolveWithObject: true });
+
+/**
+ * L'affiche officielle entière, moins la hauteur de la barre : jamais rien d'écrit sur son titre. On coupe en bas (souvent
+ * le générique), ou un peu en haut quand le titre est tout en bas (Les Petits Mouchoirs) : là où la coupe traverse le
+ * moins de bords nets, donc pas les lettres. La barre prolonge la couleur du bas ; claire, son texte est foncé.
+ */
+async function afficheEtBarre(affiche, [w, hgt], m, st) {
+  const entiere = await sharp(affiche).resize(w, hgt, { fit: "cover" }).removeAlpha().toColourspace("srgb").png({ compressionLevel: 0 }).toBuffer();
+  const B = m.barre;
+  if (!B) return entiere;
+  const V = hgt - B, g = await gris(entiere);
+  // Ce qu'on enlève en haut compte aussi : le titre y est souvent (Rien à déclarer).
+  let choix = 0, moins = Infinity, enleve = 0;
+  for (let o = 0; o <= B; o += 2) {
+    if (o) enleve += 2 * bordsNets(g, { left: 0, top: o - 2, width: w, height: 2 });
+    const bas = bordsNets(g, { left: 0, top: o + V - 10, width: w, height: 12 }), haut = o ? bordsNets(g, { left: 0, top: o - 2, width: w, height: 5 }) : 0;
+    const cout = bas + haut * 1.2 + enleve * 0.1 + o * 0.0003;
+    if (cout < moins) { moins = cout; choix = o; }
+  }
+  const vue = await sharp(entiere).extract({ left: 0, top: choix, width: w, height: V }).png({ compressionLevel: 0 }).toBuffer();
+  const H = B + BARRE_FONDU;
+  const bande = await sharp(vue).extract({ left: 0, top: V - 26, width: w, height: 26 }).resize(w, H, { fit: "fill" }).blur(22).png({ compressionLevel: 0 }).toBuffer();
+  const c = (await sharp(bande).stats()).channels.map((x) => x.mean), lum = luminance(...c);
+  // Une couleur de texte choisie dans la régie est gardée : c'est la barre qui s'adapte à elle.
+  const voulu = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(st.texteC || "");
+  const foncee = voulu ? luminance(...voulu.slice(1).map((x) => parseInt(x, 16))) < 0.18 : false;
+  // Notes en couleur ou en grand, barre teintée : toujours sur du sombre.
+  const claire = voulu ? foncee : lum > 0.42 && !st.couleurNote && st.note !== "grand" && !st.teinteBarre;
+  if (claire && !voulu) m.encre = ENCRE;
+  const [teinte, force] = claire ? ["#fff", voulu ? 0.6 : 0.3] : st.teinteBarre ? [st.teinteBarre, 0.8] : ["#000", 0.5];
+  const pente = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${H}"><defs><linearGradient id="p" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="${(BARRE_FONDU / H).toFixed(3)}" stop-color="#fff"/></linearGradient></defs><rect width="${w}" height="${H}" fill="url(#p)"/></svg>`);
+  const voile = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${H}"><rect width="${w}" height="${H}" fill="${teinte}" fill-opacity="${force}"/></svg>`);
+  const barre = await sharp(await sharp(bande).ensureAlpha().composite([{ input: voile }]).png({ compressionLevel: 0 }).toBuffer())
+    .composite([{ input: pente, blend: "dest-in" }]).png({ compressionLevel: 0 }).toBuffer();
+  return sharp({ create: { width: w, height: hgt, channels: 3, background: "#000" } })
+    .composite([{ input: vue, left: 0, top: 0 }, { input: barre, left: 0, top: hgt - H }]).png({ compressionLevel: 0 }).toBuffer();
+}
+
+/**
+ * Les badges du haut tomberaient sur le titre de l'affiche (Rien à déclarer) : ils descendent au-dessus de la barre, s'il n'y
+ * a pas de texte là non plus. Les coins choisis dans la régie ne bougent pas.
+ * En bas, ou sur un haut clair (Le Petit Nicolas) : sur une pastille sombre, sans griser l'affiche. Un style de badge
+ * choisi dans la régie est gardé.
+ */
+async function badgesDeLAffiche(image, content, taille, m) {
+  const [w, hgt] = taille;
+  let st = content.styles;
+  const aGauche = content.statut || content.rank || content.culte || content.saga || content.avance, aDroite = content.quality || content.langue || content.coin;
+  if (!aGauche && !aDroite) return st;
+  const haute = Math.round(hgt * 0.16);
+  // Le texte du côté des badges seulement, l'autre moitié remplie de gris (même échelle pour la détection).
+  const moitie = Math.round(w / 2), gauche = placesDesBlocs(st).pStatut.cote === "left";
+  const cotes = [...(aGauche ? [gauche ? 0 : moitie] : []), ...(aDroite ? [gauche ? moitie : 0] : [])];
+  const ecrit = async (top) => (await Promise.all(cotes.map(async (left) => lignesDeTexte(await sharp(image).extract({ left, top, width: moitie, height: haute })
+    .extend({ right: w - moitie, background: "#808080" }).png({ compressionLevel: 0 }).toBuffer())))).reduce((a, b) => a + b, 0);
+  if (!st.coins && m.basOk && (await ecrit(0)) > (await ecrit(hgt - m.barre - haute))) {
+    st = { ...st, coins: st.inverse ? { statut: "bd", qualite: "bg" } : { statut: "bg", qualite: "bd" } };
+  }
+  const auto = !st.badges && st.statut === "texte" && st.tendance === "fleche" && st.qualite === "texte";
+  const brut = await sharp(image).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  if (auto && (coinsBas(st) || calqueHautLisible(brut, { ...content, styles: st }, taille))) {
+    st = { ...st, badges: { style: "plein", forme: "arrondi", opacite: "m", couleur: "blanc" }, voile: "0" };
+  }
+  return st;
+}
+
+/** Une photo du film faute d'affiche : carrée en haut (les gens entiers), prolongée par son propre flou sous le titre. */
+async function photoEnHaut(photo, [w, hgt]) {
+  const masque = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${w}"><defs><linearGradient id="p" x1="0" y1="0" x2="0" y2="1"><stop offset="0.68" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs><rect width="${w}" height="${w}" fill="url(#p)"/></svg>`);
+  const nette = await sharp(photo).resize(w, w, { fit: "cover", position: "attention" }).ensureAlpha().composite([{ input: masque, blend: "dest-in" }]).png({ compressionLevel: 0 }).toBuffer();
+  const floue = await sharp(photo).resize(w, hgt, { fit: "cover" }).removeAlpha().blur(w / 10).modulate({ brightness: 0.55 }).toBuffer();
+  return sharp(floue).composite([{ input: nette, left: 0, top: 0 }]).png({ compressionLevel: 0 }).toBuffer();
 }
 
 /**
@@ -820,13 +915,15 @@ export async function basDesBadges(calque, w, hgt) {
 /** JPEG d'une affiche (400×600 en portrait, 800×450 en paysage). Lève une erreur si l'image de base manque. */
 export async function draw(content, fetchImpl = fetch) {
   content = { ...content, styles: { ...STYLES_DEFAUT, ...(content.styles || {}) } };
-  const st = content.styles, taille = SIZES[content.shape], m = mesures(content);
+  let st = content.styles;
+  const taille = SIZES[content.shape], m = mesures(content);
   const [w, hgt] = taille;
   const imagesP = imagesPlateforme(content, fetchImpl);
   // Le texte se dessine pendant les téléchargements, sauf avec l'accent « couleur de l'affiche », qui attend l'image,
   // et avec des badges en bas, qui se posent au-dessus du logo (il faut connaître sa place).
   const accentFixe = st.accent !== "affiche" || !!st.accentC, accentHex = st.accentC || ACCENTS[st.accent] || OR;
-  const enParallele = accentFixe && !coinsBas(st);
+  // Ni sur une vraie affiche : la couleur du texte et la place des badges dépendent d'elle.
+  const enParallele = accentFixe && !coinsBas(st) && !content.vraieAffiche;
   const [fond, logoLu, images, texteFixe] = await Promise.all([
     content.fondUni ? fondAnnonce(w, hgt) : telecharger(urlFond(content), fetchImpl),
     // Pas de repli sans logo : sur l'image sans texte, il porte le titre. Une erreur ici fait répondre
@@ -837,16 +934,18 @@ export async function draw(content, fetchImpl = fetch) {
   ]);
   const logo = logoLu && content.full && st.fondu ? await eclaircirLogo(logoLu) : logoLu;
   // Badges en bas : juste au-dessus du logo (ou de la ligne du bas sans logo).
-  m.basBlocs = Math.round(logo ? hgt - logo.top + m.texte * 0.35 : m.ligneBas + hauteurLigne(content, m) + m.texte * 0.65);
+  m.basBlocs = Math.round(logo ? hgt - logo.top + m.texte * 0.35 : content.vraieAffiche ? m.barre + m.texte * 0.6 : m.ligneBas + hauteurLigne(content, m) + m.texte * 0.65);
   // Place pour un bloc de trois badges au-dessus du titre ? (sinon les blocs du bas restent en haut)
   m.basOk = hgt - m.basBlocs - m.haut >= 3.6 * m.texte * (Number(st.haut) || 1);
   // Pas encore sorti : l'image en noir et blanc ; les badges, posés ensuite, gardent leurs couleurs.
-  let image = content.fondAffiche ? sharp(await fondDeLAffiche(fond, w, hgt)) : sharp(fond).resize(w, hgt, { fit: "cover", position: "attention" });
+  let image = content.fondAffiche ? sharp(await fondDeLAffiche(fond, w, hgt)) : content.vraieAffiche ? sharp(await afficheEtBarre(fond, taille, m, st))
+    : content.photoHaute ? sharp(await photoEnHaut(fond, taille)) : sharp(fond).resize(w, hgt, { fit: "cover", position: "attention" });
+  if (content.vraieAffiche) { st = await badgesDeLAffiche(await image.clone().toBuffer(), content, taille, m); content = { ...content, styles: st }; }
   if (content.gris) image = image.grayscale().toColourspace("srgb");
   const fondu = content.full && st.fondu;
   const besoinHsl = (fondu && fondu.couleur === "affiche") || (st.accent === "affiche" && !st.accentC);
-  const besoinFlou = (fondu && fondu.flou) || (content.line && content.full && st.barre === "verre");
-  const besoinBase = !!(content.moitie || st.retouche || besoinHsl || besoinFlou);
+  const besoinFlou = (fondu && fondu.flou) || (content.line && content.full && st.barre === "verre" && !content.vraieAffiche);
+  const besoinBase = !!(content.vraieAffiche || content.moitie || st.retouche || besoinHsl || besoinFlou);
   let base = besoinBase ? await image.toBuffer() : null;
   // Le doute (VFQ possible) : une moitié de l'image en noir et blanc ; les badges, posés ensuite, gardent leurs couleurs.
   if (content.moitie) base = await moitieEnGris(base, w, hgt);
@@ -862,13 +961,17 @@ export async function draw(content, fetchImpl = fetch) {
   if (fondu && fondu.flou) calques.push(await calqueFlou(flouDe, taille, fondu.taille || HAUTEUR_FONDU[fondu.hauteur || "normal"]));
   const degrades = calqueDegrades(content, taille, fondu && fondu.couleur === "affiche" && hsl ? teinteSombre(hsl) : null);
   if (degrades) calques.push({ input: degrades, left: 0, top: 0 });
-  if (content.line && content.full && st.barre === "verre") calques.push(...(await calquesBarreVerre(flouDe, content, taille, m)));
+  if (content.line && content.full && st.barre === "verre" && !content.vraieAffiche) calques.push(...(await calquesBarreVerre(flouDe, content, taille, m)));
   // Un fondu choisi (le réglage par défaut) mais trop léger pour cette image : renforcé sous le titre.
   if (fondu && base) {
     const vue = await sharp(base).composite(calques).removeAlpha().raw().toBuffer({ resolveWithObject: true });
     const lisible = await calqueLisible(vue, logo, content, taille, m, hsl);
     if (lisible) calques.push({ input: lisible, left: 0, top: 0 });
     const haut = calqueHautLisible(vue, content, taille);
+    if (haut) calques.push({ input: haut, left: 0, top: 0 });
+  }
+  if (content.vraieAffiche && !st.badges) {
+    const haut = calqueHautLisible(await sharp(base).composite(calques).removeAlpha().raw().toBuffer({ resolveWithObject: true }), content, taille);
     if (haut) calques.push({ input: haut, left: 0, top: 0 });
   }
   // Habillage de la saison (film de la rangée « Spécial … ») : sur l'image, sous le logo et les textes.
