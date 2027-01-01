@@ -2,6 +2,7 @@
 
 Pillow est nécessaire (scripts/make_assets.py, importé par update_addon.py) : pip install pillow.
 """
+import contextlib
 import datetime as dt
 import gzip
 import io
@@ -128,8 +129,59 @@ class SansVf(unittest.TestCase):
             self.assertEqual(json.loads(lire.call_args[0][0].data), {"imdb": "tt1", "torrentio": {"vf": False, "sources": 22}})
             sansvf.avis_addon("tt1")
             self.assertEqual(json.loads(lire.call_args[0][0].data), {"imdb": "tt1"})
-            sansvf.avis_addon("tt1", confirmer=True)
-            self.assertEqual(json.loads(lire.call_args[0][0].data), {"imdb": "tt1", "confirmer": True})
+
+    NON = {"id": 1, "e": "non", "j": "2026-12-30", "n": 2, "a": 2010}
+
+    def final(self, reponses, suivi=None, avant=(), final=None):
+        """passer_final avec des réponses données par film ; les témoins répondent par « temoins », une par demande."""
+        suivi, final = suivi or {t: dict(self.NON) for t in reponses if t != "temoins"}, final if final is not None else {}
+        temoins, demandes = list(reponses.get("temoins", [])), []
+
+        def avis(imdb, toutes):
+            if imdb in sansvf.TEMOINS:
+                return temoins.pop(0) if temoins else "vf"
+            demandes.append((imdb, toutes))
+            return reponses[imdb]
+        with mock.patch.object(sansvf, "avis_final", side_effect=avis), contextlib.redirect_stdout(io.StringIO()):
+            sansvf.passer_final(suivi, final, set(avant), "2027-01-01")
+        return {t: x["e"] for t, x in final.items()}, demandes
+
+    def test_sans_le_dernier_mot_un_film_n_est_jamais_marque(self):
+        suivi = {t: dict(self.NON) for t in ("tt1", "tt2", "tt3", "tt4")}
+        final = {"tt2": {"e": "non", "j": "2027-01-01"}, "tt3": {"e": "vf", "j": "2027-01-01"}}
+        self.assertEqual(sansvf.films_marques(suivi, final, {"tt3", "tt4"}), ["tt2", "tt4"])
+
+    def test_aiosources_eteint_rien_n_est_demande_ni_note(self):
+        self.assertEqual(self.final({"tt1": "non", "temoins": [None]}), ({}, []))
+
+    def test_aiosources_eteint_en_route_le_lot_non_confirme_est_jete(self):
+        films = {f"tt{i:02}": "non" for i in range(1, 16)}
+        # témoin du départ et du premier lot bons, puis plus rien
+        notes, demandes = self.final({**films, "temoins": ["vf", "vf", None]})
+        self.assertEqual((len(notes), len(demandes)), (10, 15))
+
+    def test_trois_silences_d_affilee_arretent(self):
+        notes, demandes = self.final({**{f"tt{i}": None for i in range(1, 8)}})
+        self.assertEqual((notes, len(demandes)), ({}, sansvf.FINAL_ABSENTS_MAX))
+
+    def test_plafond_les_films_deja_marques_continuent_sans_debrideur(self):
+        notes, demandes = self.final({"tt1": "plafond", "tt2": "non", "tt3": "vf"}, avant=["tt3"])
+        self.assertEqual(notes, {"tt3": "vf"})
+        self.assertEqual(demandes, [("tt1", True), ("tt3", False)])
+
+    def test_dernier_mot_l_ordre_et_ceux_a_redemander(self):
+        suivi = {"ttpremier": {**self.NON, "n": 1}, "ttmarque": dict(self.NON), "ttpret": dict(self.NON), "ttserie": {**self.NON, "s": 1},
+                 "ttvf": {**self.NON, "e": "vf", "n": 0}, "ttfrais": dict(self.NON), "ttvieux": dict(self.NON)}
+        final = {"ttfrais": {"e": "non", "j": "2026-12-01"}, "ttvieux": {"e": "non", "j": "2026-06-01"}}
+        self.assertEqual(sansvf.a_verifier(suivi, final, {"ttmarque"}, "2027-01-01"), ["ttpret", "ttmarque", "ttpremier", "ttvieux"])
+
+    def test_dernier_mot_ce_que_dit_l_addon(self):
+        for rendu, attendu in (({"etat": "non"}, "non"), ({"etat": "absent"}, None), ({"plafond": True}, "plafond"), ({}, None)):
+            with mock.patch.object(sansvf, "demander_avis", return_value=rendu) as d:
+                self.assertEqual(sansvf.avis_final("tt1", True), attendu)
+                self.assertEqual(d.call_args[0][0], {"imdb": "tt1", "final": "toutes"})
+        with mock.patch.object(sansvf, "demander_avis", side_effect=TimeoutError), contextlib.redirect_stderr(io.StringIO()):
+            self.assertIsNone(sansvf.avis_final("tt1", False))
 
     def test_plafond_atteint_rien_de_note(self):
         suivi = {}

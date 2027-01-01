@@ -2028,15 +2028,21 @@ test("avis_sans_vf_les_trackers_d_abord", async () => {
   assert.deepEqual(await juger([vide, { ok: true, results: [{ title: "Film.2024.MULTi.VFF.1080p", tmdbId: "900" }] }]), ["vf", true]);
   assert.deepEqual(await juger([vide, { ok: false }]), ["panne", true]);
 });
-// Deuxième « non » : AIOSources, puis Lumio s'il n'a rien, puis StreamFusion si Lumio n'est pas clair. Une VF chez l'un d'eux gagne.
+// Le dernier mot : AIOSources, puis Lumio s'il n'a rien, puis StreamFusion si Lumio n'est pas clair. Une VF chez l'un d'eux gagne. AIOSources
+// muet : « absent », personne d'autre n'est demandé, le film attend.
 test("avis_sans_vf_dernier_regard_avant_de_marquer", async () => {
-  const PANNE = null, VIDE = [], VF_AIO = [1, 2].map((n) => ({ infoHash: String(n).repeat(40), behaviorHints: { folderName: `Film.2024.MULTI.VFF.1080p.WEB-DL.H264-EQUIPE${n}` } }));
-  const juger = async ({ aio = PANNE, lumio = PANNE, sf = PANNE }, confirmer = true, plus = {}) => {
+  const PANNE = null, VIDE = [], VF_AIO = [1, 2].map((n) => `Film.2024.MULTI.VFF.1080p.WEB-DL.H264-EQUIPE${n}`);
+  const juger = async ({ aio = PANNE, lumio = PANNE, sf = PANNE }, final = "toutes", plus = {}) => {
     oublierAvis(); store.clear();
     const lus = [];
     globalThis.fetch = async (url) => {
       const u = String(url), flux = (nom, streams) => { lus.push(nom); return streams ? Response.json({ streams }) : new Response("", { status: 500 }); };
-      if (u.startsWith("https://aio.test")) return flux("aio", aio);
+      if (u.startsWith("https://aio.test")) {
+        assert.equal(u, "https://aio.test/torznab/1/api?apikey=cle&t=movie&imdbid=tt1&limit=200");
+        lus.push("aio");
+        if (typeof aio === "string") return new Response(aio);
+        return aio ? new Response(`<?xml version="1.0"?><rss version="2.0"><channel><title>AIOSources</title>${aio.map((n) => `<item><title>${n}</title><guid>1</guid></item>`).join("")}</channel></rss>`) : new Response("", { status: 502 });
+      }
       if (u.startsWith("https://lumio.test")) return flux("lumio", lumio);
       if (u.startsWith("https://sf.test")) return flux("sf", sf);
       if (u.includes("/find/tt1")) return Response.json({ movie_results: [{ id: 900, title: "Film", release_date: "2024-01-01" }] });
@@ -2044,18 +2050,24 @@ test("avis_sans_vf_dernier_regard_avant_de_marquer", async () => {
       if (u.includes("/api/streams/movie")) return Response.json({ trackers: [{ ok: true, results: [] }, { ok: true, results: [] }] });
       return new Response("{}");
     };
-    const e = { ...env, LIENS: fakeD1(), AIOSOURCES_URL: "https://aio.test", LUMIO_URL: "https://lumio.test", STREAMFUSION_URL: "https://sf.test", TRACKERS_URL: "https://trackers.test", TRACKERS_PSEUDO: "a", TRACKERS_MDP: "b", ...plus };
-    const res = await worker.fetch(new Request("https://x/sans-vf/avis", { method: "POST", headers: { "x-tri": cleInterne(env.TMDB_API_KEY) }, body: JSON.stringify({ imdb: "tt1", torrentio: TORRENTIO_NON, confirmer }) }), e, ctx);
-    return [(await res.json()).etat, lus.join(" ")];
+    const e = { ...env, LIENS: fakeD1(), AIOSOURCES_TORZNAB: "https://aio.test/torznab/1/api?apikey=cle", LUMIO_URL: "https://lumio.test", STREAMFUSION_URL: "https://sf.test", TRACKERS_URL: "https://trackers.test", TRACKERS_PSEUDO: "a", TRACKERS_MDP: "b", ...plus };
+    const res = await worker.fetch(new Request("https://x/sans-vf/avis", { method: "POST", headers: { "x-tri": cleInterne(env.TMDB_API_KEY) }, body: JSON.stringify({ imdb: "tt1", torrentio: TORRENTIO_NON, ...(final ? { final } : {}) }) }), e, ctx);
+    const r = await res.json();
+    return [r.plafond ? "plafond" : r.etat, lus.join(" ")];
   };
   assert.deepEqual(await juger({ aio: VF_AIO, lumio: SOURCE }), ["vf", "aio"]);
   assert.deepEqual(await juger({ aio: VIDE, lumio: SOURCE }), ["vf", "aio lumio"]);
-  assert.deepEqual(await juger({ lumio: SOURCE }), ["vf", "aio lumio"], "AIOSources éteint");
+  assert.deepEqual(await juger({ lumio: SOURCE }), ["absent", "aio"], "AIOSources éteint");
   assert.deepEqual(await juger({ aio: VIDE, sf: SOURCE }), ["vf", "aio lumio sf"]);
   assert.deepEqual(await juger({ aio: VIDE, lumio: REFUS_LUMIO, sf: SOURCE }), ["non", "aio lumio"]);
-  assert.deepEqual(await juger({}), ["non", "aio lumio sf"], "tous en panne : l'avis des autres reste");
-  assert.deepEqual(await juger({ aio: VIDE, lumio: SOURCE }, true, { LIENS: null }), ["non", "aio"], "pas de plafond tenu : pas de débrideur");
-  assert.deepEqual(await juger({ aio: VF_AIO }, false), ["non", ""], "premier « non » : personne n'est demandé");
+  assert.deepEqual(await juger({ aio: VIDE }), ["non", "aio lumio sf"], "Lumio et StreamFusion en panne : l'avis des autres reste");
+  assert.deepEqual(await juger({ aio: VIDE, lumio: SOURCE }, "toutes", { LIENS: null }), ["plafond", "aio"], "pas de plafond tenu : pas de débrideur");
+  assert.deepEqual(await juger({ aio: VIDE, lumio: SOURCE }, "aio"), ["non", "aio"], "film déjà marqué : AIOSources seul");
+  assert.deepEqual(await juger({ aio: VIDE }, "toutes", { AIOSOURCES_TORZNAB: undefined }), ["absent", ""], "AIOSources pas réglé");
+  assert.deepEqual(await juger({ aio: "<html>une page</html>" }), ["absent", "aio"], "une autre page que son catalogue");
+  assert.deepEqual(await juger({ aio: ["Film.2024.VOSTFR.1080p.WEB.H264-A", "[B] Film (2024) &#40;Multi-Subs&#41;", "Film.2024.1080p.BluRay.x264-C"] }, "aio"), ["non", "aio"], "des sous-titres, pas de son en français");
+  assert.deepEqual(await juger({ aio: ["Film &amp; Co 2024 FRENCH 1080p WEB H264-D", "Film.2024.VFF.1080p.BluRay.x264-E"] }, "aio"), ["vf", "aio"]);
+  assert.deepEqual(await juger({ aio: VF_AIO }, ""), ["non", ""], "la tournée : personne d'autre n'est demandé");
 });
 // Un vieux film ouvert, sans plateforme en France : noté pour la nuit ; pas un film français, ni disponible, ni récent.
 test("sans_vf_les_films_ouverts_sont_demandes", async () => {

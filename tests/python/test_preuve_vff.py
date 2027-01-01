@@ -289,15 +289,19 @@ class RegleDesFilms(unittest.TestCase):
         import json
         import tempfile
         with tempfile.TemporaryDirectory() as d, mock.patch.object(sansvf, "OUT", Path(d) / "o.json"), mock.patch.object(sansvf, "SUIVI", Path(d) / "s.json"), \
+                mock.patch.object(sansvf, "FINAL", Path(d) / "f.json"), mock.patch.object(sansvf, "avis_final", return_value="non") as dernier, \
                 mock.patch.dict("os.environ", {"SANSVF_CORRECTIONS_URL": ""}), mock.patch.object(pv, "ATTENTES_429", (0,)), \
                 mock.patch.object(sansvf, "passer_series"), mock.patch.object(sansvf, "demandes", return_value=[{"imdb": "tt1", "tmdb": 1}]), \
                 mock.patch.object(sansvf, "nouveaux_films", side_effect=lambda *_: iter([])), mock.patch.object(sansvf, "fiche_de", return_value=film()), \
                 mock.patch.object(sansvf, "avis_addon", return_value={"etat": "non", "lent": True}), mock.patch.object(sansvf, "preuve_vff", return_value=None), \
                 mock.patch.object(sansvf, "dt", mock.Mock(wraps=sansvf.dt)) as horloge:
-            for jour, films in (("2026-12-24", []), ("2026-12-25", []), ("2026-12-26", ["tt1"])):
+            # le dernier mot (AIOSources) : muet, puis « non » le 27 ; le film n'est marqué qu'à la tournée d'après
+            for jour, films in (("2026-12-24", []), ("2026-12-25", []), ("2026-12-26", []), ("2026-12-27", []), ("2026-12-28", ["tt1"])):
                 horloge.date = mock.Mock(wraps=dt.date)
                 horloge.date.today.return_value = dt.date.fromisoformat(jour)
                 self.assertEqual(sansvf.main(), 0)
+                dernier.side_effect = lambda imdb, toutes: None if jour < "2026-12-27" else "vf" if imdb in sansvf.TEMOINS else "non"
+                self.assertEqual(sansvf.main_final(), 0)
                 self.assertEqual(json.loads(sansvf.OUT.read_text(encoding="utf-8"))["films"] if sansvf.OUT.exists() else [], films)
             self.assertEqual(json.loads(sansvf.OUT.read_text(encoding="utf-8"))["noms"], {"tt1": "Baton Baton Mein (1979)"})
 

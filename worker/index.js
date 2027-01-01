@@ -102,7 +102,7 @@ import { parisToday, decorSaison, filmsDeSaison } from "./addon/saisons.js";
 import { allRows, homeDefs, dossierDefs, pageSizeOf, discoverDefs } from "./addon/definitions.js";
 import { tmdb } from "./addon/tmdb.js";
 import { dossierSource } from "./addon/infos.js";
-import { CLE_AVIS, SF_MAX, avisDuJour, avisSansVf, sansVfDemandes, historiqueVff } from "./addon/avis.js";
+import { CLE_AVIS, SF_MAX, avisDuJour, avisSansVf, avisSansVfFinal, sansVfDemandes, historiqueVff } from "./addon/avis.js";
 import { routeStreamFusion, tourneeVfq, tourneeVeille, nouvellesVff, tourneeTrackers } from "./addon/tournees.js";
 import { toMetas } from "./addon/cartes.js";
 import {
@@ -485,11 +485,12 @@ const app = {
       }
       const body = await request.json().catch(() => ({}));
       if (!/^tt\d{1,10}$/.test(body.imdb || "")) return new Response(JSON.stringify({ etat: "doute" }), { headers: entete });
+      if (body.final) return new Response(JSON.stringify(await avisSansVfFinal(env, body.imdb, body.final === "toutes")), { headers: entete });
       // type « series » renvoyé tel quel : le script sait que cette version de l'addon juge bien les séries.
       const serie = body.type === "series";
       const t = body.torrentio;
       const lu = !serie && t && typeof t.vf === "boolean" && Number.isInteger(t.sources) ? { vf: t.vf, sources: t.sources } : null;
-      return new Response(JSON.stringify({ ...(await avisSansVf(env, body.imdb, serie, lu, body.confirmer === true)), type: serie ? "series" : "movie" }), { headers: entete });
+      return new Response(JSON.stringify({ ...(await avisSansVf(env, body.imdb, serie, lu)), type: serie ? "series" : "movie" }), { headers: entete });
     }
     // La tournée de nuit des films « VFQ possible » (tourneeVfq), lancée par la tâche de 4 h : appel de l'addon à
     // lui-même (son propre budget d'appels sortants). La rangée vient du serveur qui la sert (Oracle quand il est actif).

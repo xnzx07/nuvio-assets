@@ -331,24 +331,49 @@ const VOSTFR_NOM = /\bVOSTFR\b/i;
 async function lireVfAioSources(env, cles) {
   const base = String(env.AIOSOURCES_URL || "").trim().replace(/\/manifest\.json$/, "");
   if (!/^https:\/\//.test(base)) return new Map();
-  const nom = (s) => `${(s.behaviorHints && s.behaviorHints.folderName) || ""} ${(s.behaviorHints && s.behaviorHints.filename) || ""}`.trim();
-  const texte = (s) => `${nom(s)} ${s.name || ""} ${s.title || ""} ${s.description || ""}`.trim();
   const lus = await Promise.all(cles.slice(0, SF_MAX).map(async (cle) => {
     try {
       const res = await fetch(`${base}/stream/${cle}.json`, { signal: AbortSignal.timeout(AIO_ATTENTE_MS) });
       if (!res.ok) return null;
-      const streams = ((await res.json()) || {}).streams || [];
-      const candidats = streams.filter((s) => (s.url || s.infoHash) && !filmeEnSalle(s) && !SALLE_FICHIER.test(nom(s)));
-      if (!candidats.length) return null;
-      const fichiers = await duBonFilm(env, cle, candidats, texte);
-      const sansFrancais = (s) => !texte(s).includes("🇫🇷") && !NOM_FRANCAIS.test(nom(s) || texte(s));
-      const vostfrSeul = (s) => VOSTFR_NOM.test(nom(s)) && !VFF_NOM.test(nom(s)) && !/\b(FRENCH|MULTI|VFQ)\b/i.test(nom(s));
-      const vraies = fichiers.filter((s) => !sansFrancais(s) && !autreLangue(texte(s)) && !vostfrSeul(s));
-      if (!vraies.length) return null;
-      return [cle, await siMince(env, cle, avisDesFichiers(vraies, texte, true))];
+      return [cle, await avisAioSources(env, cle, ((await res.json()) || {}).streams || [])];
     } catch (e) { return null; }
   }));
-  return new Map(lus.filter(Boolean));
+  return new Map(lus.filter((l) => l && l[1]));
+}
+
+/** L'avis « VF » d'après des fichiers d'AIOSources, ou null : aucun n'est en français. */
+async function avisAioSources(env, cle, streams) {
+  const nom = (s) => `${(s.behaviorHints && s.behaviorHints.folderName) || ""} ${(s.behaviorHints && s.behaviorHints.filename) || ""}`.trim();
+  const texte = (s) => `${nom(s)} ${s.name || ""} ${s.title || ""} ${s.description || ""}`.trim();
+  const candidats = streams.filter((s) => (s.url || s.infoHash) && !filmeEnSalle(s) && !SALLE_FICHIER.test(nom(s)));
+  if (!candidats.length) return null;
+  const fichiers = await duBonFilm(env, cle, candidats, texte);
+  const sansFrancais = (s) => !texte(s).includes("🇫🇷") && !NOM_FRANCAIS.test(nom(s) || texte(s));
+  const vostfrSeul = (s) => VOSTFR_NOM.test(nom(s)) && !VFF_NOM.test(nom(s)) && !/\b(FRENCH|MULTI|VFQ)\b/i.test(nom(s));
+  const vraies = fichiers.filter((s) => !sansFrancais(s) && !autreLangue(texte(s)) && !vostfrSeul(s));
+  return vraies.length ? siMince(env, cle, avisDesFichiers(vraies, texte, true)) : null;
+}
+
+const AIO_FINAL_MS = 20000;
+const XML = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+const sansXml = (t) => t.replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/gi, (tout, d, h, n) => (n ? XML[n] || tout : String.fromCodePoint(d ? Number(d) : parseInt(h, 16))));
+/**
+ * Les fichiers d'un film dans le catalogue d'AIOSources (secret AIOSOURCES_TORZNAB : l'adresse d'un accès Torznab, sa clé
+ * dans ?apikey=), ou null quand il ne répond pas. Pas son accès Stremio : il retient les fichiers des trackers privés tant
+ * qu'aucun débrideur n'y est réglé, et répond alors « rien » pour tous les films (10 000 lectures vides le 31 décembre
+ * 2026). Ici, seuls les noms comptent. « Multi-Subs » : des sous-titres, pas le son.
+ */
+async function catalogueAioSources(env, imdb) {
+  try {
+    const url = new URL(String(env.AIOSOURCES_TORZNAB || "").trim());
+    if (url.protocol !== "https:") return null;
+    for (const [k, v] of Object.entries({ t: "movie", imdbid: imdb, limit: "200" })) url.searchParams.set(k, v);
+    const res = await fetch(url, { signal: AbortSignal.timeout(AIO_FINAL_MS) });
+    const xml = res.ok ? await res.text() : "";
+    if (!/<rss[\s>]/.test(xml) || !xml.includes("</rss>")) return null;
+    return [...xml.matchAll(/<item>[\s\S]*?<title>([\s\S]*?)<\/title>/g)].map((m) => sansXml(m[1]))
+      .filter((n) => !/\bmulti(?:ple)?[ ._-]*sub/i.test(n)).map((filename) => ({ infoHash: "torznab", behaviorHints: { filename } }));
+  } catch (e) { return null; }
 }
 
 /**
@@ -642,10 +667,10 @@ export async function avisDuJour(env, cles, origine = "affiches", opts = {}) {
  * Films, quand les trackers français sont réglés : Torrentio puis eux (vfDesTrackers), sans débrideur ni plafond. Entre
  * le 8 novembre et le 23 décembre 2026, Lumio et StreamFusion n'avaient plus dit un seul « non » net : la liste restait à
  * 8 films. Il faut SANSVF_SOURCES sources : un film qui ne circule pas ne prouve rien. « panne » : une source n'a pas
- * répondu, le film est à relire. confirmer : deuxième « non » de suite, vfAilleurs a le dernier mot. lu : { vf, sources }, Torrentio déjà lu par le script (machine GitHub). lent : les trackers ont été lus, le script attend avant le suivant (sinon ils se ferment).
+ * répondu, le film est à relire. Le dernier mot, avant de marquer un film : avisSansVfFinal. lu : { vf, sources }, Torrentio déjà lu par le script (machine GitHub). lent : les trackers ont été lus, le script attend avant le suivant (sinon ils se ferment).
  */
 const SANSVF_SOURCES = 5;
-export async function avisSansVf(env, imdb, serie = false, lu = null, confirmer = false) {
+export async function avisSansVf(env, imdb, serie = false, lu = null) {
   // Série : son premier épisode (S1 É1), comme les affiches jugent une série.
   const cle = serie ? `series/${imdb}:1:1` : `movie/${imdb}`;
   const torrentio = lu || (await lireVf(env, [cle])).get(cle);
@@ -655,8 +680,7 @@ export async function avisSansVf(env, imdb, serie = false, lu = null, confirmer 
   if (torrentio.vf) return { etat: "vf" };
   if (parTrackers) {
     if (torrentio.sources < SANSVF_SOURCES) return { etat: "doute" };
-    const etat = (await avisTrackers(env, imdb)) || "panne";
-    return { etat: etat === "non" && confirmer && await vfAilleurs(env, cle) ? "vf" : etat, lent: true };
+    return { etat: (await avisTrackers(env, imdb)) || "panne", lent: true };
   }
   if (!env.LIENS || !(await reserver(env, "sansvf", 1, "sansvf"))) return { plafond: true };
   const lumio = await refusLumio(env, cle);
@@ -666,16 +690,21 @@ export async function avisSansVf(env, imdb, serie = false, lu = null, confirmer 
 }
 
 /**
- * Dernier regard avant de marquer un film « SANS VF » : AIOSources (sans débrideur) ; s'il ne trouve pas de VF, Lumio ; si
- * Lumio ne dit rien de clair, StreamFusion. Vrai si l'un d'eux a une VF. Une panne, un doute ou le plafond du jour (sansvf,
- * par le compte AllDebrid) ne change rien : Torrentio, les trackers et les preuves de doublage ont déjà dit non.
+ * Dernier regard avant de marquer un film « SANS VF », demandé par une tâche à part (build_sans_vf.py --final) parce
+ * qu'AIOSources ne tourne pas toute la journée : « absent » quand il ne répond pas, et le film attend la fois suivante.
+ * Avant le 1er janvier 2027, la tournée de nuit prenait son silence pour un « pas de VF ». AIOSources (sans débrideur)
+ * d'abord ; toutes : s'il n'a pas de VF, Lumio, puis StreamFusion si Lumio ne dit rien de clair, dans le plafond du jour
+ * (sansvf, par le compte AllDebrid) ; une panne de ces deux-là ne change rien.
  */
-async function vfAilleurs(env, cle) {
-  const aio = (await lireVfAioSources(env, [cle])).get(cle);
-  if (aio && aio.vf) return true;
-  if (!env.LUMIO_URL && !env.STREAMFUSION_URL) return false;
-  if (!env.LIENS || !(await reserver(env, "sansvf", 1, "sansvf"))) return false;
-  return ((await refusLumio(env, cle)) || (await refusStreamFusion(env, cle))) === "vf";
+export async function avisSansVfFinal(env, imdb, toutes = false) {
+  const cle = `movie/${imdb}`;
+  const fichiers = await catalogueAioSources(env, imdb);
+  if (!fichiers) return { etat: "absent" };
+  const aio = await avisAioSources(env, cle, fichiers);
+  if (aio) return { etat: aio.vf ? "vf" : "doute" };
+  if (!toutes || (!env.LUMIO_URL && !env.STREAMFUSION_URL)) return { etat: "non" };
+  if (!env.LIENS || !(await reserver(env, "sansvf", 1, "sansvf"))) return { plafond: true };
+  return { etat: ((await refusLumio(env, cle)) || (await refusStreamFusion(env, cle))) === "vf" ? "vf" : "non" };
 }
 
 /** « vf », « non », « doute » ou null (en panne) d'après les trackers. Une session sert 20 minutes. */

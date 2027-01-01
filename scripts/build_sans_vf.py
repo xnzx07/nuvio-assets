@@ -14,9 +14,12 @@ un film n'entre dans la liste que si tout le dit, deux fois. Règle des films, d
    défaut par le serveur des affiches, souvent refusé), aucune en VF, et les trackers
    français, tous en marche, n'ont rien en VF. Eux seuls ne prouvent rien : ils ne gardent presque aucun vieux film.
 4. Aucune preuve de doublage (scripts/preuve_vff.py : RS Doublage, Wikipédia, BnF), toutes en état de répondre.
-5. « non » deux fois, à CONFIRMER_JOURS jours d'écart au moins : le film entre dans la liste. La deuxième fois, AIOSources,
-   puis Lumio, puis StreamFusion sont demandés aussi (vfAilleurs) : une VF chez l'un d'eux, et il n'y entre pas. Relu tous les 30 jours
-   jusqu'à ses 3 ans, puis tous les 180 : une VF ou un doute l'en retire.
+5. « non » deux fois, à CONFIRMER_JOURS jours d'écart au moins. Relu tous les 30 jours jusqu'à ses 3 ans, puis tous les
+   180 : une VF ou un doute le retire de la liste.
+6. Le dernier mot (--final, sans-vf-final.yml) : AIOSources, puis Lumio, puis StreamFusion n'ont pas de VF non plus.
+   AIOSources ne tourne pas toute la journée : cette vérification passe plusieurs fois par jour, et ne fait rien quand il
+   ne répond pas. Sans ce dernier mot, un film n'entre jamais dans la liste. Il est écrit à part (data/sans-vf-final.json)
+   et lu par la tournée suivante : deux tâches n'écrivent jamais le même fichier.
 Une source en panne ne note rien : le film repassera la nuit suivante.
 
 Corrections à la main (page « Titres sans VF » de l'admin de l'appli) : le secret facultatif SANSVF_CORRECTIONS_URL donne
@@ -50,6 +53,7 @@ from preuve_vff import preuve_vff  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "data" / "sans-vf.json"
 SUIVI = ROOT / "data" / "sans-vf-suivi.json"
+FINAL = ROOT / "data" / "sans-vf-final.json"   # { tt…: { "e": vf, non ou doute, "j": jour } }
 ADDON = "https://nuvio-assets.xnzxflix.workers.dev"
 AGENT = "catalogue-fr-nuit"
 TMDB = "https://api.themoviedb.org/3"
@@ -72,6 +76,10 @@ CONFIRMER_JOURS = 2
 REVOIR_DOUTE = 30
 REVOIR_NON = 60
 REVOIR_JEUNE, REVOIR_VIEUX, JEUNE_ANS = 30, 180, 3
+FINAL_BUDGET_S = 15 * 60
+FINAL_LOT = 10           # réponses gardées seulement si un film témoin est encore vu en VF juste après
+FINAL_ABSENTS_MAX = 3    # d'affilée : AIOSources est parti
+TEMOINS = ("tt1375666", "tt0133093", "tt0816692", "tt0172495", "tt0120737", "tt0109830")   # leur VF ne fait aucun doute
 MOTS_HORS = ("silent film", "silent movie", "concert", "live concert", "stand-up comedy")
 # Entrés avec l'ancienne règle (trois sources, deux fois) : une sortie ou un titre français ne suffit pas à les retirer
 # (Stalker, Bad Genius), une plateforme, une preuve ou une VF si.
@@ -121,18 +129,21 @@ def lire_torrentio(imdb):
     return lu
 
 
-def avis_addon(imdb, serie=False, torrentio=None, confirmer=False):
+def avis_addon(imdb, serie=False, torrentio=None):
     """L'avis de l'addon. Série : seulement si l'addon dit l'avoir jugée comme une série (type renvoyé) ; une version de
     l'addon qui ne connaît pas encore les séries l'aurait jugée comme un film : « doute »."""
-    corps = {"imdb": imdb, **({"type": "series"} if serie else {}), **({"torrentio": torrentio} if torrentio else {}),
-             **({"confirmer": True} if confirmer else {})}
-    req = urllib.request.Request(f"{ADDON}/sans-vf/avis", data=json.dumps(corps).encode(), method="POST",
-                                 # Sans lui, Cloudflare répond 403 (erreur 1010) à l'en-tête par défaut de Python-urllib.
-                                 headers={"Content-Type": "application/json", "x-tri": cle_interne(), "User-Agent": AGENT})
-    avis = _json(req, essais=1)
+    corps = {"imdb": imdb, **({"type": "series"} if serie else {}), **({"torrentio": torrentio} if torrentio else {})}
+    avis = demander_avis(corps)
     if serie and avis.get("type") != "series" and not avis.get("plafond"):
         return {"etat": "doute"}
     return avis
+
+
+def demander_avis(corps):
+    req = urllib.request.Request(f"{ADDON}/sans-vf/avis", data=json.dumps(corps).encode(), method="POST",
+                                 # Sans lui, Cloudflare répond 403 (erreur 1010) à l'en-tête par défaut de Python-urllib.
+                                 headers={"Content-Type": "application/json", "x-tri": cle_interne(), "User-Agent": AGENT})
+    return _json(req, essais=1)
 
 
 def demandes():
@@ -170,16 +181,24 @@ def corriger(suivi, ids, jour):
             noter(suivi, t, suivi.get(t, {}).get("id", 0), "vf", jour, "main")
 
 
+def jours_depuis(j, jour):
+    return (dt.date.fromisoformat(jour) - dt.date.fromisoformat(j)).days
+
+
+def delai_revoir(x, jour, defaut):
+    if not x.get("a"):
+        return defaut
+    return REVOIR_JEUNE if int(jour[:4]) - x["a"] < JEUNE_ANS else REVOIR_VIEUX
+
+
 def a_revoir(suivi, jour, serie=None):
     """Les titres déjà suivis dont le prochain examen est arrivé, les confirmations d'abord. Jamais un titre en VF, ni un
     film écarté par sa fiche. serie : les séries seulement (True), les films seulement (False)."""
     def ecart(x):
-        return (dt.date.fromisoformat(jour) - dt.date.fromisoformat(x["j"])).days
+        return jours_depuis(x["j"], jour)
 
     def delai(x, defaut):
-        if not x.get("a"):
-            return defaut
-        return REVOIR_JEUNE if int(jour[:4]) - x["a"] < JEUNE_ANS else REVOIR_VIEUX
+        return delai_revoir(x, jour, defaut)
 
     lus = [(t, x) for t, x in suivi.items() if serie is None or bool(x.get("s")) == serie]
     confirmer = [t for t, x in lus if x["e"] == "non" and x["n"] == 1 and ecart(x) >= CONFIRMER_JOURS]
@@ -204,6 +223,75 @@ def noter(suivi, imdb, tmdb_id, etat, jour, preuve=None, serie=False, annee=None
 def films_de(suivi, series=False):
     """La liste : deux « non » d'affilée, rien d'autre. series : les séries, sinon les films."""
     return sorted(t for t, x in suivi.items() if x["e"] == "non" and x["n"] >= 2 and bool(x.get("s")) == series)
+
+
+def films_marques(suivi, final, avant):
+    """Les films à marquer : deux « non » d'affilée, et le dernier mot les confirme. avant : ceux déjà marqués, qui le
+    restent tant que le dernier mot n'a pas été demandé (ils l'ont été avant qu'il existe)."""
+    return [t for t in films_de(suivi) if (final[t]["e"] == "non" if t in final else t in avant)]
+
+
+def a_verifier(suivi, final, avant, jour):
+    """Les films qui attendent le dernier mot : ceux qui n'ont plus que lui à passer, puis ceux marqués sans lui, puis ceux
+    à leur premier « non », et enfin ceux dont le dernier mot a vieilli."""
+    films = {t: x for t, x in suivi.items() if x["e"] == "non" and not x.get("s")}
+    vieux = [t for t, x in films.items() if t in final and jours_depuis(final[t]["j"], jour) >= delai_revoir(x, jour, REVOIR_NON)]
+    return sorted((t for t in films if t not in final),
+                  key=lambda t: (films[t]["n"] < 2, t in avant, films[t]["j"], t)) + sorted(vieux, key=lambda t: final[t]["j"])
+
+
+def avis_final(imdb, toutes):
+    """« vf », « non », « doute », « plafond » (Lumio et StreamFusion : la suite demain), ou None : AIOSources n'a pas répondu."""
+    try:
+        avis = demander_avis({"imdb": imdb, "final": "toutes" if toutes else "aio"})
+    except (urllib.error.URLError, TimeoutError, ValueError) as e:
+        print(f"Dernier mot pas lu pour {imdb} : {type(e).__name__}", file=sys.stderr)
+        return None
+    if avis.get("plafond"):
+        return "plafond"
+    return avis.get("etat") if avis.get("etat") in ("vf", "non", "doute") else None
+
+
+def passer_final(suivi, final, avant, jour):
+    """Le dernier mot pour les films qui l'attendent. Une machine qui s'éteint, ou une base vide, répond « rien en français »
+    avant de ne plus répondre : un lot n'est gardé que si un film témoin est encore vu en VF après lui."""
+    films = a_verifier(suivi, final, avant, jour)
+    if not films:
+        print("Dernier mot : aucun film ne l'attend.")
+        return
+    rang = 0
+
+    def temoin():
+        nonlocal rang
+        rang += 1
+        return avis_final(TEMOINS[rang % len(TEMOINS)], False) == "vf"
+
+    if not temoin():
+        print(f"AIOSources ne répond pas : {len(films)} films attendent la prochaine fois.")
+        return
+    fin, lot, absents, plafond, gardes = time.monotonic() + FINAL_BUDGET_S, {}, 0, False, 0
+    for imdb in films:
+        if time.monotonic() > fin or absents >= FINAL_ABSENTS_MAX:
+            break
+        toutes = imdb not in avant   # un film déjà marqué n'use pas le plafond des nouveaux
+        if toutes and plafond:
+            continue
+        etat = avis_final(imdb, toutes)
+        absents = absents + 1 if etat is None else 0
+        plafond = plafond or etat == "plafond"
+        if etat in ("vf", "non", "doute"):
+            lot[imdb] = {"e": etat, "j": jour}
+        if len(lot) >= FINAL_LOT:
+            if not temoin():
+                lot = {}
+                break
+            final.update(lot)
+            gardes, lot = gardes + len(lot), {}
+    if lot and temoin():
+        final.update(lot)
+        gardes += len(lot)
+    vf = sum(final[t]["e"] == "vf" for t in films if t in final and final[t]["j"] == jour)
+    print(f"Dernier mot : {gardes} films vérifiés sur {len(films)}, {vf} avec une VF.")
 
 
 def plateforme_en_france(fiche):
@@ -308,7 +396,7 @@ def examiner_film(suivi, imdb, tmdb_id, fiche, jour):
     annee = int((fiche.get("release_date") or "0")[:4] or 0)
     titre = fiche.get("title") or fiche.get("original_title") or imdb
     try:
-        avis = avis_addon(imdb, torrentio=lire_torrentio(imdb), confirmer=suivi.get(imdb, {}).get("e") == "non")
+        avis = avis_addon(imdb, torrentio=lire_torrentio(imdb))
     except (urllib.error.URLError, TimeoutError, ValueError) as e:
         print(f"Avis pas lu pour {imdb} : {e}", file=sys.stderr)
         time.sleep(PAUSE_AVIS_S)
@@ -397,19 +485,37 @@ def passer_films(suivi, jour):
     print(f"Films : {bilan['fiche']} écartés par leur fiche, {bilan['avis']} examinés, {bilan['panne']} en panne.")
 
 
-def ecrire_suivi(suivi):
+def ecrire_suivi(suivi, fichier=None):
     """Une ligne par titre : des dizaines de milliers à terme, et une nuit ne change que les siennes."""
     lignes = [f"{json.dumps(t)}: {json.dumps(suivi[t], ensure_ascii=False, sort_keys=True)}" for t in sorted(suivi)]
-    SUIVI.write_text("{\n" + ",\n".join(lignes) + "\n}\n", encoding="utf-8")
+    (fichier or SUIVI).write_text("{\n" + ",\n".join(lignes) + "\n}\n", encoding="utf-8")
+
+
+def lire(fichier):
+    return json.loads(fichier.read_text(encoding="utf-8")) if fichier.exists() else {}
+
+
+def main_final():
+    jour = dt.date.today().isoformat()
+    suivi, final, avant = lire(SUIVI), lire(FINAL), set(lire(OUT).get("films", []))
+    deja = dict(final)
+    passer_final(suivi, final, avant, jour)
+    if final != deja:
+        ecrire_suivi(final, FINAL)
+    return 0
 
 
 def main():
     jour = dt.date.today().isoformat()
-    suivi = json.loads(SUIVI.read_text(encoding="utf-8")) if SUIVI.exists() else {}
+    suivi, final = lire(SUIVI), lire(FINAL)
     code = 0
     preuves.ATTENTES_429 = (3, 20, 60)
     corriges = corrections()
     corriger(suivi, corriges, jour)
+    # une VF trouvée au dernier mot est une VF, pour toujours
+    for t, x in final.items():
+        if x["e"] == "vf" and suivi.get(t, {}).get("e") == "non":
+            noter(suivi, t, suivi[t]["id"], "vf", jour, "sources")
     for passer in (passer_series, passer_films):
         try:
             passer(suivi, jour)
@@ -417,9 +523,9 @@ def main():
             print(f"Panne, le reste attendra demain : {e}", file=sys.stderr)
             code = 1
     ecrire_suivi(suivi)
-    films, series = films_de(suivi), films_de(suivi, series=True)
+    avant = lire(OUT)
+    films, series = films_marques(suivi, final, set(avant.get("films", []))), films_de(suivi, series=True)
     noms = {t: suivi[t]["t"] for t in films + series if suivi[t].get("t")}
-    avant = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {}
     if films != avant.get("films") or series != avant.get("series", []) or noms != avant.get("noms", {}):
         OUT.write_text(json.dumps({"maj": jour, "films": films, "series": series, "noms": noms}, indent=0, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"{len(suivi)} titres suivis, {len(films)} films et {len(series)} séries sans VF.")
@@ -427,4 +533,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main_final() if "--final" in sys.argv[1:] else main())

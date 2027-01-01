@@ -1,0 +1,46 @@
+name: Sans VF, le dernier mot
+
+# Avant de marquer un film « SANS VF », AIOSources, puis Lumio, puis StreamFusion sont demandés (scripts/build_sans_vf.py
+# --final). AIOSources ne tourne pas toute la journée : cette tâche passe souvent, ne fait rien quand il ne répond pas, et
+# les films attendent la fois suivante. Elle n'écrit que data/sans-vf-final.json, lu par la tournée de la nuit (addon.yml).
+on:
+  schedule:
+    # GitHub en saute beaucoup (4 ou 5 passages par jour pour une tâche toutes les 30 minutes) : deux horaires.
+    - cron: "13,43 * * * *"
+    - cron: "28,58 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sans-vf-final
+  cancel-in-progress: false
+
+jobs:
+  final:
+    if: github.repository == 'xnzx07/nuvio-assets'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+      - name: Demander le dernier mot
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+        run: python scripts/build_sans_vf.py --final
+      - name: Enregistrer
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Films sans VF vérifiés du $(date +%F)"
+          for essai in 1 2 3; do
+            git pull --rebase && git push && exit 0
+            git rebase --abort 2>/dev/null || true
+            [ "$essai" = 3 ] || sleep $((essai * 15))
+          done
+          exit 1
