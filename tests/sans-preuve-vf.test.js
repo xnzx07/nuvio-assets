@@ -74,6 +74,14 @@ test("une date à plus de dix mois porte son année, même dans l'année en cour
   assert.equal(note("2026-12-20"), "Au cinéma le 24 nov. 2027 · Dispo vers le 26 déc. 2027");
 });
 
+// La fiche a sa propre phrase (releaseNote), oubliée par la première correction.
+test("la fiche écrit aussi l'année d'une date à plus de dix mois", () => {
+  const sorties = [{ iso_3166_1: "US", release_dates: [{ type: 3, release_date: "2027-11-24" }] }, { iso_3166_1: "FR", release_dates: [{ type: 3, release_date: "2027-11-24" }] }];
+  const note = (t) => releaseNote(sorties, "en", t, {});
+  assert.match(note("2027-01-02"), /^Dispo vers le \d+ (déc|janv)\.? 202[78]$/u);
+  assert.match(note("2027-06-01"), /^Dispo vers le \d+ (déc|janv)\.?$/u);
+});
+
 // Lilo & Scratch, le 2 janvier 2027 : VFF vue arriver la veille, 18 votes. Sorti de « Bientôt dispo », jamais entré dans
 // « Dispo depuis peu » : disparu de l'Agenda.
 test("une VF qui vient d'arriver reste dans « Dispo depuis peu », même avec peu de votes", async () => {

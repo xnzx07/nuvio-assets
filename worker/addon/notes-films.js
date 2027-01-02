@@ -50,11 +50,11 @@ function noteDeSortie(releases, langue, today, etat = {}, vod = null) {
   // Le doute : VFF ou VFQ (affiches/lib/qualite.js, avecDatesVff), et la sortie française annoncée, avec laquelle la VFF arrive.
   // vffVers : une estimation (salle en France + 4 mois), pas une date annoncée.
   if (etat.vfq) {
-    const doute = etat.vffLe ? `VFQ possible · VFF ${etat.vffVers ? "vers le" : "le"} ${shortDate(etat.vffLe)}` : "VFQ possible";
+    const doute = etat.vffLe ? `VFQ possible · VFF ${etat.vffVers ? "vers le" : "le"} ${loin(etat.vffLe, today)}` : "VFQ possible";
     // Pas encore sorti chez soi, à une date annoncée : elle reste écrite (Clayface, le 8 décembre).
     const chezSoi = dispoChezSoi(releases || [], langue, vod);
     const annonce = chezSoi.date && !chezSoi.vers ? chezSoi.date : "";
-    if (annonce >= today) return `${doute} · Dispo le ${shortDate(annonce)}`;
+    if (annonce >= today) return `${doute} · Dispo le ${loin(annonce, today)}`;
     // Sorti : le jour reste écrit 60 jours, sinon l'Agenda d'AppTV perdait le film le lendemain de sa sortie (Club Kid,
     // I Play Rocky et Paper Tiger, le 23 décembre 2026). La VF vue arriver plus tard (vfDepuis) : ce jour-là.
     const depuis = etat.vfDepuis && etat.vfDepuis <= today && etat.vfDepuis > annonce ? etat.vfDepuis : annonce;
@@ -94,7 +94,7 @@ function noteDeSortie(releases, langue, today, etat = {}, vod = null) {
   // VO (seule la VF compte).
   if (etat.vo && !etat.vf && !(date > today)) {
     const vff = vffApresVo(releases, today);
-    return vff ? `Dispo ${vff.vers ? "vers le" : "le"} ${shortDate(vff.date)}` : "Aucune date";
+    return vff ? `Dispo ${vff.vers ? "vers le" : "le"} ${loin(vff.date, today)}` : "Aucune date";
   }
   // Sur une plateforme en France, sans savoir si c'est en VF : pas de date qui ne voudrait plus rien dire.
   if (!connuPasse && etat.surPlateforme) return "";
@@ -105,7 +105,7 @@ function noteDeSortie(releases, langue, today, etat = {}, vod = null) {
   }
   // Estimation déjà passée : regardable, comme l'affiche (en couleur) ; pas de date qu'on ne connaît pas.
   if (date <= today) return "";
-  return `Dispo vers le ${shortDate(date)}`;
+  return `Dispo vers le ${loin(date, today)}`;
 }
 
 /**
@@ -113,6 +113,8 @@ function noteDeSortie(releases, langue, today, etat = {}, vod = null) {
  * janvier 2027 est le mois dernier pour tout le monde, Agenda de Kalyo compris (La Reine des neiges 3, décembre 2027).
  */
 const avecAnnee = (iso, today) => shortDate(iso) + (iso.slice(0, 4) === today.slice(0, 4) && iso <= addDays(today, 300) ? "" : ` ${iso.slice(0, 4)}`);
+/** Sur la fiche : l'année seulement à plus de dix mois (« 5 janv. » lu en décembre se comprend, « 26 déc. » lu en janvier non). */
+const loin = (iso, today) => shortDate(iso) + (iso > addDays(today, 300) ? ` ${iso.slice(0, 4)}` : "");
 
 /**
  * Film pas encore sorti (« Les plus attendus ») : sa sortie au cinéma dans le pays choisi, sinon
