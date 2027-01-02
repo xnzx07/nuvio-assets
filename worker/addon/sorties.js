@@ -123,6 +123,13 @@ export function seulementAuCinema(releases, langue, today, plateforme = false) {
 }
 
 /**
+ * Un film récent que Torrentio n'a pas pu lire, sans aucun avis (pasLu) : sans preuve de VF, la date américaine ne suffit plus
+ * (Games We Play, le 2 janvier 2027 : « Dispo depuis le 4 déc. », jamais lu, sans VF ; 7 films récents lus sur 10 n'en ont
+ * pas). Compté comme des sources sans VF, sauf un film français (sa VO) ou sur une plateforme en France : les dates.
+ */
+export const sansPreuve = (lu, langue, plateforme) => (lu && lu.pasLu && (langue === "fr" || plateforme) ? undefined : lu);
+
+/**
  * Les sources lues, en VF si le film est en abonnement sur une plateforme qui le double (abonnementVf) : la VFF, sans
  * doute VFQ (My Best Friend sur Netflix, « VFQ possible » le 4 novembre 2026 d'après une réponse gardée).
  * auCinema (seulementAuCinema) : pas de VF, quoi que disent les sources.

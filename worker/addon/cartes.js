@@ -5,7 +5,7 @@ import { IMG } from "./constantes.js";
 import { extraInfo } from "./infos.js";
 import { episodeNote } from "./notes-series.js";
 import { sansVfListe, estimationsVff, delaiVffStudio } from "./vod.js";
-import { dispoChezSoi, vffApresVo, seulementAuCinema, avecAbonnement, sansVf, sansNumeroImdb, enVfChezSoi } from "./sorties.js";
+import { dispoChezSoi, vffApresVo, seulementAuCinema, avecAbonnement, sansVf, sansNumeroImdb, sansPreuve, enVfChezSoi } from "./sorties.js";
 import { sourcesVf } from "./avis.js";
 import { filmRecent, releaseNote, cinemaNote, combatNote, avecDispoChezSoi, cinemaHere } from "./notes-films.js";
 import { donneesDuDepot } from "./depot.js";
@@ -59,7 +59,7 @@ export async function toMetas(env, ctx, results, kind, opts, today) {
     const recent = kind === "movie" && filmRecent(infos[i].releases, today);
     const introuvable = recent && infos[i].lu ? sansNumeroImdb(ids[i], infos[i].plateformeFr || infos[i].abonnementVf) : null;
     const joursFr = delaiVffStudio(tableVff, infos[i].societes);
-    const lu = introuvable || (recent ? douteStudio(avecAbonnement(sources.get(ids[i]), infos[i].abonnementVf, it.original_language,
+    const lu = introuvable || (recent ? douteStudio(avecAbonnement(sansPreuve(sources.get(ids[i]), it.original_language, infos[i].plateformeFr), infos[i].abonnementVf, it.original_language,
       kind === "movie" && seulementAuCinema(infos[i].releases, it.original_language, today, infos[i].plateformeFr)), vffApresVo(infos[i].releases || [], today, joursFr),
       { langue: it.original_language, abonnement: infos[i].abonnementVf, societes: infos[i].societes, tableVff }) : null);
     // En VF chez soi aujourd'hui : la date américaine passée, ou les sources (voir enVfChezSoi), comme les affiches.

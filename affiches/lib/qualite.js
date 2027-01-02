@@ -256,18 +256,22 @@ const LANGUES = ["multi", "vf", "vostfr", "vo"];
 /**
  * Le serveur des affiches lit Torrentio pour tout le monde depuis une seule adresse (menagerTorrentio, posé par serveur.js) :
  * une demande tous les `ecartMs`, ses lectures gardées sur le disque, et dix minutes sans rien demander après un refus
- * (403, 429), le double à chaque refus de suite, une heure au plus. Un vieux titre déjà lu n'est relu que s'il reste de la
- * place dans l'heure (VIEUX_PAR_HEURE) : les nouveautés passent d'abord. Ailleurs (la lecture de nuit chez GitHub, les essais) : rien de tout cela, un refus ne coûte que son titre.
+ * (403, 429), le double à chaque refus de suite, une heure au plus. Et PAR_HEURE demandes au plus : le 2 janvier 2027, 5 000
+ * demandes entre 0 h et 8 h, dont 2 700 vieux titres, et plus rien accepté du reste de la journée (Games We Play, jamais lu,
+ * dit « dispo »). Dans l'heure, les vieux titres ont VIEUX_PAR_HEURE places, lus ou non avant, et les dernières (au-delà de
+ * RELUS_PAR_HEURE) sont gardées aux titres récents jamais lus. Ailleurs (la lecture de nuit chez GitHub, les essais) : rien de tout cela, un refus ne coûte que son titre.
  */
 const PAUSE_REFUS_MS = 600 * 1000, FILE_MAX_MS = 60 * 1000;
-const PAUSE_MAX_MS = 3600 * 1000, VIEUX_PAR_HEURE = 200;
-let menage = null, refusJusqua = 0, prochaine = 0, refusDeSuite = 0, vieuxLus = [];
-export const menagerTorrentio = (reglage) => { menage = reglage; refusJusqua = 0; prochaine = 0; refusDeSuite = 0; vieuxLus = []; };
-function placePourUnVieux() {
-  const t = Date.now();
-  vieuxLus = vieuxLus.filter((x) => t - x < 3600 * 1000);
-  if (vieuxLus.length >= (menage.vieuxParHeure ?? VIEUX_PAR_HEURE)) return false;
-  vieuxLus.push(t);
+const PAUSE_MAX_MS = 3600 * 1000, PAR_HEURE = 120, RELUS_PAR_HEURE = 90, VIEUX_PAR_HEURE = 25;
+let menage = null, refusJusqua = 0, prochaine = 0, refusDeSuite = 0, lusDansLHeure = [];
+export const menagerTorrentio = (reglage) => { menage = reglage; refusJusqua = 0; prochaine = 0; refusDeSuite = 0; lusDansLHeure = []; };
+/** Une place pour ce titre dans l'heure (prise si oui). dejaLu : il a une lecture d'avant, qui peut servir. */
+function placeDansLHeure(vieux, dejaLu) {
+  const t = Date.now(), total = menage.parHeure ?? PAR_HEURE;
+  lusDansLHeure = lusDansLHeure.filter((x) => t - x.t < 3600 * 1000);
+  if (lusDansLHeure.length >= (vieux || dejaLu ? Math.min(total, menage.relusParHeure ?? RELUS_PAR_HEURE) : total)) return false;
+  if (vieux && lusDansLHeure.filter((x) => x.vieux).length >= (menage.vieuxParHeure ?? VIEUX_PAR_HEURE)) return false;
+  lusDansLHeure.push({ t, vieux });
   return true;
 }
 /** Un titre que ses dates disent récent (affiche.js) : relu toutes les 3 à 12 heures, jamais compté parmi les vieux. */
@@ -297,8 +301,10 @@ export async function lireTorrentio(video, fetchImpl = fetch) {
   const gardee = menage.disque.lire(video);
   if (gardee) return gardee;
   const avant = menage.disque.ancienne(video);
-  // Vieux titre, l'heure est pleine : sa dernière lecture, sans « ancien » (elle vaut la journée).
-  if (avant && !menage.disque.estRecent(video) && !placePourUnVieux()) return avant;
+  // L'heure est pleine : la dernière lecture ; d'un vieux titre, sans « ancien » (elle vaut la journée) ; d'un récent, avec
+  // (redemandée peu après). Jamais lu : rien pour l'instant.
+  const vieux = !menage.disque.estRecent(video);
+  if (Date.now() >= refusJusqua && !placeDansLHeure(vieux, !!avant)) return avant && !vieux ? { ...avant, ancien: true } : avant;
   const lue = sonTour().then((ok) => (ok ? demanderTorrentio(video, fetchImpl, avant) : null));
   if (!avant) return lue;
   let timer;

@@ -1,6 +1,6 @@
 /** Les rangées « en VF » : candidats, tri, arrivées récentes. */
 import { contentKey } from "../config.js";
-import { CACHE_V, PAGE, CACHE_CATALOG_S } from "./constantes.js";
+import { CACHE_V, PAGE, dureeCatalogue } from "./constantes.js";
 import { addDays } from "./saisons.js";
 import { tmdb } from "./tmdb.js";
 import { estimationsVod, bornesVod } from "./vod.js";
@@ -35,7 +35,7 @@ async function rangeeVf(env, ctx, def, kind, today, opts) {
   const avant = opts.bilan ? opts.bilan.rates : 0;
   const metas = await trierRangeeVf(def, today, await fichesEnLots(env, ctx, await candidatsVf(env, def, kind, today, opts), kind, opts, today));
   if (metas.length && !(opts.bilan && opts.bilan.rates > avant)) {
-    ctx.waitUntil(caches.default.put(cle, new Response(JSON.stringify(metas), { headers: { "Cache-Control": `public, max-age=${CACHE_CATALOG_S}` } })));
+    ctx.waitUntil(caches.default.put(cle, new Response(JSON.stringify(metas), { headers: { "Cache-Control": `public, max-age=${dureeCatalogue(metas)}` } })));
   }
   return metas;
 }
@@ -92,8 +92,9 @@ export async function candidatsVf(env, def, kind, today, opts) {
   // Et avant eux, ceux dont on vient de voir la VFF arriver, d'après les avis gardés : sortis chez soi depuis des mois, ou
   // trop peu populaires, aucune recherche de TMDB ne les ramenait.
   if (!future && !def.vostfr && !opts.filtered) {
-    // Le minimum de votes de la rangée vaut aussi pour eux (téléfilms inconnus, catch).
-    for (const it of (await vffRecentes(env, addDays(today, def.digital[0]), opts.lang)).filter((x) => (x.vote_count || 0) >= (base["vote_count.gte"] || 0))) {
+    // Le minimum de votes de la rangée vaut aussi pour eux (téléfilms inconnus, catch), sauf un film assez populaire : il
+    // était dans « Bientôt dispo » et ne doit pas disparaître le jour où sa VF arrive (Lilo & Scratch, 1er janvier 2027).
+    for (const it of (await vffRecentes(env, addDays(today, def.digital[0]), opts.lang)).filter((x) => (x.vote_count || 0) >= (base["vote_count.gte"] || 0) || (x.popularity || 0) >= POP_A_VENIR)) {
       seen.add(it.id);
       merged.push(it);
     }

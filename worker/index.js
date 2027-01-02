@@ -95,7 +95,7 @@ import { routeCpu } from "./cpu.js";
 import { routeReserve, nettoyerReserve } from "./reserve.js";
 import { aiProfiles, aiEnv } from "./ai.js";
 import {
-  CACHE_V, PAGE, ASSETS, CACHE_CATALOG_S, CACHE_CLIENT_S, CACHE_CLIENT_LONG_S, CACHE_CLIENT_FIXE_S,
+  CACHE_V, PAGE, ASSETS, CACHE_CATALOG_S, dureeCatalogue, CACHE_CLIENT_S, CACHE_CLIENT_LONG_S, CACHE_CLIENT_FIXE_S,
   CACHE_CLIENT_SEARCH_S, CACHE_DEGRADE_S,
 } from "./addon/constantes.js";
 import { parisToday, decorSaison, filmsDeSaison } from "./addon/saisons.js";
@@ -667,7 +667,7 @@ const app = {
     // (son cache disque respecte max-age, voir CACHE_CLIENT_LONG_S), pour voir vite les changements.
     // Page incomplète (TMDB a refusé des fiches) : gardée 5 minutes, pas 3 heures, pour vite retrouver la page entière.
     if (metas.length && !metas.partial) {
-      const garde = json({ metas }, metas.degrade ? CACHE_DEGRADE_S : CACHE_CATALOG_S);
+      const garde = json({ metas }, metas.degrade ? CACHE_DEGRADE_S : dureeCatalogue(metas));
       if (metas.degrade) garde.headers.set("X-Partiel", "1");
       ctx.waitUntil(caches.default.put(cacheKey, garde));
     }

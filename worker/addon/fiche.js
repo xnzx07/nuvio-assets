@@ -13,7 +13,7 @@ import { episodeOf, noteSerie, betweenSeasons } from "./notes-series.js";
 import { sansVfListe, estimationsVod, estimationDe, besoinEstimation, estimationsVff, delaiVffStudio } from "./vod.js";
 import {
   releaseDates, dispoChezSoi, vffApresVo, plateformeFrance, vfSurPlateforme, abonnementVf, seulementAuCinema,
-  avecAbonnement, sansVf, sansNumeroImdb,
+  avecAbonnement, sansVf, sansNumeroImdb, sansPreuve,
 } from "./sorties.js";
 import { sourcesVf, avisDuJour, demanderSansVf } from "./avis.js";
 import { demanderTrackers } from "./tournees.js";
@@ -142,7 +142,7 @@ export async function meta(env, kind, id, cfg, today, ctx, opts = {}) {
     movie && besoinEstimation(releases) ? estimationsVod().then((table) => estimationDe(table, imdb)) : null,
     recent ? estimationsVff() : null,
   ]);
-  const lu = recent ? douteStudio(avecAbonnement(luBrut, abonnementVf(wp, d.original_language, d.keywords), d.original_language,
+  const lu = recent ? douteStudio(avecAbonnement(sansPreuve(luBrut, d.original_language, vfSurPlateforme(wp, d.original_language, d.keywords)), abonnementVf(wp, d.original_language, d.keywords), d.original_language,
     movie && seulementAuCinema(releases, d.original_language, today, vfSurPlateforme(wp, d.original_language, d.keywords))),
     vffApresVo(releases || [], today, delaiVffStudio(tableVff, societes)),
     { langue: d.original_language, abonnement: abonnementVf(wp, d.original_language, d.keywords), societes, tableVff }) : null;

@@ -15,6 +15,10 @@ export const ASSETS = "https://raw.githubusercontent.com/xnzx07/nuvio-assets/mai
 export const NOISE_TV = ["10763", "10764", "10766", "10767"]; // actualité, téléréalité, soap, talk-show
 
 export const CACHE_CATALOG_S = 3 * 3600;  // une page de catalogue reste 3 h dans le cache Cloudflare
+// Une page qui montre un film sorti aujourd'hui, VF pas encore confirmée : 15 min. Sa VF arrive souvent dans la journée, et
+// l'affiche le disait déjà quand l'Agenda de Kalyo disait encore le contraire (Lilo & Scratch, le 1er janvier 2027).
+const CACHE_JOUR_J_S = 900;
+export const dureeCatalogue = (metas) => ((metas || []).some((m) => /^📅 Dispo le [^\n]* · VF pas encore confirmée/u.test(m.description || "")) ? CACHE_JOUR_J_S : CACHE_CATALOG_S);
 export const CACHE_CLIENT_S = 300;        // et 5 min seulement dans le cache de Nuvio (manifest, collections)
 // Rangées d'un lien habituel : 1 h dans Nuvio (qui les relit à chaque expiration). Leur adresse change avec les
 // réglages, rien à attendre pour voir un changement. Celles d'un lien fixe gardent leur adresse quand les réglages

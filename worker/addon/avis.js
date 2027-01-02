@@ -51,11 +51,12 @@ const avisPhotoUtile = (lu) => !(lu && (lu.vff || lu.quebec));
  */
 function avecAvis(lu, a) {
   if (a.vff) {
-    const { vfqPossible, vffImpossible, vffLe, vffVers, quebec, incruste, ...reste } = lu || {};
+    const { vfqPossible, vffImpossible, vffLe, vffVers, quebec, incruste, pasLu, ...reste } = lu || {};
     return { ...reste, vf: true, vff: true, sources: Math.max(1, a.sources || 0), ...(a.vffDepuis ? { vffDepuis: a.vffDepuis } : {}), ...(a.vffVu ? { vffVu: a.vffVu } : {}), ...(a.franche ? { franche: true } : {}) };
   }
   if (lu && lu.quebec) return lu;
-  return douteux({ ...(lu || {}), vf: a.vf, sources: Math.max(1, a.sources || 0) });
+  const { pasLu, ...reste } = lu || {};
+  return douteux({ ...reste, vf: a.vf, sources: Math.max(1, a.sources || 0) });
 }
 /** Un avis appliqué, sans VFF possible d'après les dates (vffImpossible) : « oui » est le doute, « non » le lève. */
 export function douteux(lu) {
@@ -71,7 +72,8 @@ async function avecAvisPhoto(env, kind, lus, lire) {
   if (lire !== lireVf || !lus.size) return lus;
   const avis = await avisPhoto(env, kind);
   for (const [imdb, lu] of lus) {
-    if ((avis[imdb] === 0 || avis[imdb] === 1) && avisPhotoUtile(lu)) lus.set(imdb, douteux({ ...lu, vf: avis[imdb] === 1, sources: Math.max(1, lu.sources || 0) }));
+    const { pasLu, ...reste } = lu || {};
+    if ((avis[imdb] === 0 || avis[imdb] === 1) && avisPhotoUtile(lu)) lus.set(imdb, douteux({ ...reste, vf: avis[imdb] === 1, sources: Math.max(1, lu.sources || 0) }));
   }
   return lus;
 }
@@ -80,6 +82,8 @@ export async function sourcesVf(env, imdbs, lire = lireVf) {
   const ids = [...new Set((imdbs || []).filter((x) => /^tt\d{1,10}$/.test(x || "")))].slice(0, 40);
   if (!ids.length) return new Map();
   const lus = await lire(env, ids.map((i) => "movie/" + i));
+  // Le service a répondu qu'il n'a pas pu lire ce film (Torrentio le refuse) : pas une preuve de VF (pasLu, sansPreuve).
+  for (const cle of lus.pasLus || []) if (!lus.has(cle)) lus.set(cle, { vf: false, sources: 0, pasLu: true });
   // tor : les sources de Torrentio elles-mêmes, gardées sous les avis (un « aucun résultat » de Lumio en compte une)
   if (lire === lireVf) for (const [k, x] of lus) if (x && x.sources > 0) lus.set(k, { ...x, tor: x.sources });
   const vus = await avecAvisPhoto(env, "movie", new Map(ids.map((i) => [i, lus.get("movie/" + i)]).filter(([, x]) => x)), lire);
@@ -495,11 +499,11 @@ export async function joursVffCommuns(env, avisVff) {
  * Le jour d'arrivée d'une VFF, seulement quand on l'a vue arriver. Un film vu sans VFF (pas de VF, ou VF du Québec en
  * vue) est noté dans vff_jours, sans jour ; sa VFF, quand elle vient, prend le jour même (joursVffCommuns), qu'elle
  * soit prouvée par Torrentio ou par un avis. Un film déjà en VFF au premier regard n'a pas de date.
- * lus : Map imdb → lu, complétée de vffDepuis sur place.
+ * Un film pas lu (pasLu) n'a pas été vu sans VFF : rien n'est noté. lus : Map imdb → lu, complétée de vffDepuis sur place.
  */
 export async function arriveesVff(env, lus) {
   if (!env.LIENS || !lus.size) return;
-  const sans = [...lus].filter(([, lu]) => lu && (!lu.vf || lu.quebec || lu.vfqPossible) && !lu.vff);
+  const sans = [...lus].filter(([, lu]) => lu && !lu.pasLu && (!lu.vf || lu.quebec || lu.vfqPossible) && !lu.vff);
   const avec = [...lus].filter(([, lu]) => lu && lu.vf && lu.vff && !lu.vffDepuis).map(([imdb]) => [imdb, {}]);
   try {
     await preparerJours(env);
@@ -844,6 +848,9 @@ export async function lireVf(env, cles) {
       headers: env.RELAIS_KEY ? { "X-Relais-Cle": env.RELAIS_KEY } : {} });
     if (!res.ok) return new Map();
     const d = await res.json();
-    return new Map(cles.map((c) => [c, d && d[c]]).filter(([, x]) => x && typeof x.vf === "boolean"));
+    const lus = new Map(cles.map((c) => [c, d && d[c]]).filter(([, x]) => x && typeof x.vf === "boolean"));
+    // null : le service a essayé, Torrentio n'a pas répondu. Sans la clé du relais (copie de l'addon), il n'essaie pas.
+    lus.pasLus = env.RELAIS_KEY ? cles.filter((c) => d && d[c] === null) : [];
+    return lus;
   } catch { return new Map(); }
 }

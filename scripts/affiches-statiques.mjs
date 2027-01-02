@@ -6,7 +6,7 @@
  *   node scripts/affiches-statiques.mjs tout   en plus, toutes celles déjà publiées (statuts du jour), chaque nuit
  *   node scripts/affiches-statiques.mjs code   seulement le code du Worker (sans lire la base)
  *   node scripts/affiches-statiques.mjs sources   la qualité chez Torrentio des titres des affiches, rangée dans la base :
- *                                                le secours du serveur quand le relais de Vercel ne répond pas (chaque nuit)
+ *                                                le secours du serveur quand le relais de Vercel ne répond pas (deux fois par jour)
  *   … --essai                                    dessine sans rien publier ni écrire (20 affiches au plus)
  * Environnement : CLOUDFLARE_API_TOKEN (Workers Scripts et D1 en écriture), CLOUDFLARE_ACCOUNT_ID, D1_AFFICHES (id
  * de la base), TMDB_API_KEY ; MDBLIST_API_KEY facultatif ; AFFICHES_WORKER (nom du Worker, « affiches » par défaut).
@@ -19,7 +19,7 @@ import { makeTendances } from "../affiches/api/tendances.js";
 import { makeNotes } from "../affiches/api/notes.js";
 import { makeVf } from "../affiches/api/vf.js";
 import { makeQualite } from "../affiches/api/qualite.js";
-import { creerCloudflare, dessinerStatique, dessinerTout, publierEtEnregistrer, lireEtat, cheminValable, chargerListe } from "../affiches/lib/statiques.js";
+import { creerCloudflare, dessinerStatique, dessinerTout, publierEtEnregistrer, lireEtat, cheminValable, chargerListe, ordreSources } from "../affiches/lib/statiques.js";
 import { lireTorrentio } from "../affiches/lib/qualite.js";
 import { titleFacts } from "../affiches/lib/tmdb.js";
 
@@ -49,11 +49,14 @@ if (mode === "sources") {
   const t0 = Date.now(), lus = [];
   let i = 0, rates = 0, deSuite = 0;
   // 2 à la fois, et plus rien après REFUS_MAX échecs de suite : Torrentio en accepte ~1 300, puis refuse (le 31 décembre 2026,
-  // 12 185 demandes refusées à la suite). Chaque nuit commence plus loin : tout le stock passe en une dizaine de nuits.
-  const REFUS_MAX = 15, PAR_NUIT = 1200, debut = (Math.floor(Date.now() / 86400000) * PAR_NUIT) % Math.max(1, titres.length);
+  // 12 185 demandes refusées à la suite). Deux passages par jour, chacun sur une machine neuve : les récents jamais lus
+  // d'abord (le serveur, refusé, les disait « dispo »), puis le stock à tour de rôle (ordreSources).
+  const REFUS_MAX = 15, PAR_PASSAGE = 1200;
+  const deja = new Map((await cf.sql("SELECT video, lu FROM sources")).map((r) => [String(r.video).split(":")[0], r.lu]));
+  const choisis = ordreSources(titres, deja, Math.floor(Date.now() / 43200000), PAR_PASSAGE);
   await Promise.all(Array.from({ length: 2 }, async () => {
-    while (i < Math.min(PAR_NUIT, titres.length) && deSuite < REFUS_MAX) {
-      const t = titres[(debut + i++) % titres.length];
+    while (i < choisis.length && deSuite < REFUS_MAX) {
+      const t = choisis[i++];
       try {
         const f = await titleFacts({ TMDB_API_KEY: E.TMDB_API_KEY }, { type: t.type, id: t.id, imdb: t.id.startsWith("tt") ? t.id : "" });
         if (!f || !f.imdbId) continue;

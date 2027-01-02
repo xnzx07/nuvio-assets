@@ -300,7 +300,8 @@ export function makeHandler({ fetchImpl = fetch, env = process.env } = {}) {
             ? { ...base, ...(garde.vffDepuis ? { vffDepuis: garde.vffDepuis } : {}), ...(garde.franche ? { franche: true } : {}) }
             : base;
         }
-        if (vieilleSerie && q && q.vf) return null;
+        // Pas lue (Torrentio refuse) : pas d'avis non plus, ils prenaient le plafond du jour de Lumio aux nouveautés.
+        if (vieilleSerie && (!q || q.vf)) return null;
         return avisDuJour(env.ADDON_URL || ADDON_URL, videoAvis, env.RELAIS_KEY, fetchImpl, false, vieilleSerie);
       })) : null;
       const lectures = Promise.all([
@@ -386,6 +387,12 @@ export function makeHandler({ fetchImpl = fetch, env = process.env } = {}) {
       // Torrentio en panne sur un film récent : sa qualité et la VFQ en vue manquent, redessinée dans l'heure (pas toutes
       // les 10 minutes : une panne peut durer).
       const sansTorrentio = type === "movie" && !!videoAvis && !qualiteTorrentio && !qualiteEnRetard && !(avisJour && avisJour.vff);
+      // Ni Torrentio, ni avis, ni photo : aucune preuve de VF, la date américaine seule ne suffit plus (Games We Play, le
+      // 2 janvier 2027 : « DISPO » sans VF). Comme des sources sans VF, sauf un film français ou sur une plateforme en
+      // France. La même règle que l'addon (worker/addon/sorties.js, sansPreuve).
+      if (sansTorrentio && !(quality && typeof quality.vf === "boolean") && facts.originalLanguage !== "fr" && !facts.plateformeFrance && !facts.abonnementVf) {
+        quality = { ...SANS_QUALITE, vf: false, sources: 0, langue: null };
+      }
       // Récent sans VF d'après l'avis du jour : « revoir », le serveur la redessine quelques heures plus tard.
       // Aussi sans avis du tout (plafond du jour, addon muet) : l'avis peut arriver dans l'heure par les rangées (Raison et
       // Sentiments, le 27 novembre 2026 : « Au cinéma » sur l'affiche, « VFQ possible » sur la fiche, d'après Lumio).

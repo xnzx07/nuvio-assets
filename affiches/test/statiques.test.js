@@ -250,9 +250,13 @@ test("torrentio_les_nouveautes_avant_les_vieux_titres", async () => {
     const lus = [], f = async (u) => { lus.push(/tt\d+/.exec(u)[0]); return Response.json({ streams: [{ name: "Torrentio\n1080p", title: titre }] }); };
     const lire = async (...ids) => { lus.length = 0; for (const id of ids) await lireTorrentio(`movie/${id}`, f); return [...lus]; };
     const disque = creerTorrentioDisque({ chemin, horloge: () => heure });
-    menagerTorrentio({ ecartMs: 0, disque, vieuxParHeure: 1 });
     const tous = ["tt1", "tt2", "tt3", "tt35000000"];
-    assert.deepEqual(await lire(...tous), tous, "jamais lus : tous demandés");
+    menagerTorrentio({ ecartMs: 0, disque: creerTorrentioDisque({ chemin: chemin + "0", horloge: () => heure }), vieuxParHeure: 1 });
+    assert.deepEqual(await lire(...tous), ["tt1", "tt35000000"], "jamais lus : un seul vieux, et le récent");
+    assert.equal(await lireTorrentio("movie/tt2", f), null);
+    menagerTorrentio({ ecartMs: 0, disque, vieuxParHeure: 9 });
+    assert.deepEqual(await lire(...tous), tous);
+    menagerTorrentio({ ecartMs: 0, disque, vieuxParHeure: 1 });
     noterRecent("movie", "tt3");   // un numéro bas mais un film neuf (Avatar 3)
     heure = 13 * H;
     assert.deepEqual(await lire(...tous), ["tt3", "tt35000000"], "le lendemain : les récents seulement");
@@ -270,6 +274,36 @@ test("torrentio_les_nouveautes_avant_les_vieux_titres", async () => {
     heure += 24 * H; assert.deepEqual(await lire("tt4"), []);
     heure += 24 * H; assert.deepEqual(await lire("tt4"), ["tt4"]);
   } finally { resetMemo(); rmSync(dossier, { recursive: true, force: true }); }
+});
+
+// 2 janvier 2027 : Torrentio refusait tout de 8 h à minuit, Games We Play n'a jamais été lu et passait pour « dispo ».
+test("torrentio_tant_de_demandes_par_heure", async (t) => {
+  const { lireTorrentio, resetMemo, menagerTorrentio } = await import("../lib/qualite.js");
+  t.mock.timers.enable({ apis: ["Date"], now: 1e12 });
+  try {
+    resetMemo();
+    let n = 0;
+    const avant = { vf: false, sources: 1 }, f = async () => { n++; return Response.json({ streams: [{ name: "Torrentio", title: "Film.VFF" }] }); };
+    menagerTorrentio({ ecartMs: 0, parHeure: 3, relusParHeure: 2, disque: { lire: () => null, ancienne: (v) => (v.includes("lu") ? avant : null), ecrire() {}, estRecent: () => true } });
+    await lireTorrentio("movie/lu1", f); await lireTorrentio("movie/lu2", f);
+    assert.deepEqual(await lireTorrentio("movie/lu3", f), { ...avant, ancien: true }, "déjà lu : sa lecture d'avant");
+    assert.equal(n, 2);
+    assert.equal((await lireTorrentio("movie/neuf1", f)).vf, true, "la dernière place est pour un titre jamais lu");
+    assert.equal(await lireTorrentio("movie/neuf2", f), null, "l'heure est pleine");
+    t.mock.timers.setTime(Date.now() + 3600 * 1000);
+    await lireTorrentio("movie/neuf2", f);
+    assert.equal(n, 4);
+  } finally { menagerTorrentio(null); resetMemo(); }
+});
+
+test("sources_les_recents_jamais_lus_d_abord", async () => {
+  const { ordreSources } = await import("../lib/statiques.js");
+  const t = ["tt1", "tt2", "tt3", "1234", "tt38000001", "tt38000002", "tt38000003"].map((id) => ({ type: "movie", id }));
+  const lus = new Map([["movie/tt38000003", "2027-01-02"], ["movie/tt38000001", "2027-01-01"]]);
+  const ids = (passage, max) => ordreSources(t, lus, passage, max).map((x) => x.id);
+  assert.deepEqual(ids(0, 4), ["tt38000002", "tt38000001", "tt1", "tt2"]);
+  assert.deepEqual(ids(1, 4), ["tt38000002", "tt38000001", "tt3", "1234"], "le passage suivant commence plus loin");
+  assert.equal(new Set(ids(5, 100)).size, 7, "chacun une fois");
 });
 
 // Refusé de nouveau à la fin de la pause : la suivante est deux fois plus longue, une heure au plus.

@@ -725,3 +725,14 @@ test("contenu_sous_titres_incrustes", () => {
   // pas encore là (sources sans VF) : pas la mention
   assert.equal(dit(posterContent({ ...faits, originalLanguage: "en" }, { quality: { ...q, vf: false, langue: "vo" } }, "poster", undefined, today)), false);
 });
+
+// Assaut, le 30 décembre 2026 : en VO aux États-Unis depuis le 6 octobre, en VF sur Prime Video ce jour-là.
+test("NOUVEAU EN VFF : un film en abonnement dont la VF arrive bien après la date américaine", () => {
+  const faits = (us) => ({ type: "movie", title: "Assaut", firstAir: null, poster: "/p.jpg", textlessPoster: "/t.jpg", logo: "/l.png", genreIds: [], originalLanguage: "en", year: "2026", abonnementVf: true,
+    releases: [{ iso_3166_1: "US", release_dates: [{ type: 4, release_date: `${us}T00:00:00.000Z` }] }] });
+  const q = { uhd: true, extra: null, vf: true, vff: true, franche: true, sources: 138, langue: "vf", vffDepuis: "2026-12-30" };
+  const statut = (us, jour = "2027-01-02") => posterContent(faits(us), { quality: q }, "poster", undefined, jour).statut;
+  assert.equal(statut("2026-10-06"), "NOUVEAU EN VFF");
+  assert.notEqual(statut("2026-10-06", "2027-01-07"), "NOUVEAU EN VFF");
+  assert.equal(statut("2026-12-29"), "NOUVEAU");   // sorti partout le même jour, VFF lue le lendemain
+});

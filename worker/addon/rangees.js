@@ -8,7 +8,7 @@ import { parisToday, addDays } from "./saisons.js";
 import { tmdb } from "./tmdb.js";
 import { extraInfo } from "./infos.js";
 import { vfSeriesListe, sansVfListe } from "./vod.js";
-import { dispoChezSoi, seulementAuCinema, avecAbonnement, enVfChezSoi } from "./sorties.js";
+import { dispoChezSoi, seulementAuCinema, avecAbonnement, sansPreuve, enVfChezSoi } from "./sorties.js";
 import { avisLu, sourcesVf, sourcesVfSeries, avisFrais, lireAvisGardes, lireVf } from "./avis.js";
 import { lireVfPhoto } from "./tournees.js";
 import { filmRecent } from "./notes-films.js";
@@ -213,7 +213,7 @@ export async function fetchPage(env, ctx, def, kind, page, today, opts) {
         // Sans dates (TMDB muet) : gardé. Une ressortie (Les Diables, 1971) aussi : un vieux film a sa VF, mais il
         // revient au cinéma, sa place est ici.
         if (!info.releases || !filmRecent(info.releases, today)) return true;
-        return !enVfChezSoi(info.releases, it.original_language, today, avecAbonnement(sources.get(info.imdb), info.abonnementVf, it.original_language,
+        return !enVfChezSoi(info.releases, it.original_language, today, avecAbonnement(sansPreuve(sources.get(info.imdb), it.original_language, info.plateformeFr), info.abonnementVf, it.original_language,
           seulementAuCinema(info.releases, it.original_language, today, info.plateformeFr)), info.plateformeFr, info.vod);
       });
     };
@@ -381,7 +381,7 @@ export async function filmsRegardables(env, released, today, max, lire = lireVf)
     if (!recent(it)) return true;
     const info = infos.get(it.id);
     if (sansImdb(info, it)) return false;
-    return enVfChezSoi(info.releases, it.original_language, today, avecAbonnement(sources.get(info.imdb), info.abonnementVf, it.original_language,
+    return enVfChezSoi(info.releases, it.original_language, today, avecAbonnement(sansPreuve(sources.get(info.imdb), it.original_language, info.plateformeFr), info.abonnementVf, it.original_language,
           seulementAuCinema(info.releases, it.original_language, today, info.plateformeFr)), info.plateformeFr, info.vod);
   }).slice(0, max);
   return { picked, infos, sources };
@@ -479,7 +479,7 @@ function avisVf(garde) {
   const vf = {}, q = {}, vfi = {};
   for (const [id, info] of garde.infos) {
     const lu = info && info.imdb ? garde.sources.get(info.imdb) : null;
-    if (lu && typeof lu.vf === "boolean") { vf[id] = lu.vf ? 1 : 0; vfi[info.imdb] = lu.vf ? 1 : 0; }
+    if (lu && !lu.pasLu && typeof lu.vf === "boolean") { vf[id] = lu.vf ? 1 : 0; vfi[info.imdb] = lu.vf ? 1 : 0; }
     if (lu && lu.qualite) q[id] = lu.qualite;
   }
   return { vf, q, vfi };

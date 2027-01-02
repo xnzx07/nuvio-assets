@@ -328,6 +328,20 @@ export async function publierEtEnregistrer(cf, parChemin, nouveaux, { faits = []
 }
 
 /**
+ * Les titres que la machine GitHub lit chez Torrentio à ce passage (scripts/affiches-statiques.mjs sources), max au plus : la
+ * moitié pour les récents (numéro IMDb haut), les jamais lus puis les plus anciennement lus d'abord ; le reste à tour de
+ * rôle. titres : [{ type, id }] ; lus : Map « movie/tt… » ou « series/tt… » → date de lecture ; passage : un numéro qui avance.
+ */
+export function ordreSources(titres, lus, passage, max) {
+  const numero = (t) => Number((/^tt(\d+)$/.exec(t.id) || [])[1]) || 0, lu = (t) => lus.get(`${t.type}/${t.id}`) || "";
+  const recents = titres.filter((t) => numero(t) >= TT_RECENT).sort((a, b) => (lu(a) < lu(b) ? -1 : lu(a) > lu(b) ? 1 : numero(b) - numero(a))).slice(0, Math.floor(max / 2));
+  const pris = new Set(recents), reste = titres.filter((t) => !pris.has(t)), n = max - recents.length;
+  const debut = reste.length ? (passage * n) % reste.length : 0;
+  return [...recents, ...[...reste.slice(debut), ...reste.slice(0, debut)].slice(0, n)];
+}
+const TT_RECENT = 30000000;
+
+/**
  * Ce qui est en ligne ([{ chemin, hash, taille, cree }]) : la plus récente des listes du disque (disque(), ou null) et
  * publiée ; sans aucune, l'ancienne table fichiers (plus écrite depuis le 28 octobre 2026), une seule lecture.
  */

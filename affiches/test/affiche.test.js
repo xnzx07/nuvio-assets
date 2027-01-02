@@ -880,6 +880,21 @@ test("avis_du_jour_de_l_addon_prime", async () => {
   assert.deepEqual([sur.vf, sur.etat, sur.cles], ["true", "complete", []]);
 });
 
+// Games We Play, le 2 janvier 2027 : Torrentio refusait le serveur, aucun avis ; sa date américaine seule le disait dispo.
+test("film_recent_sans_aucune_preuve_de_vf", async () => {
+  const lancer = async (plus = {}, avis = { plafond: true }) => {
+    r4();
+    const base = internet({ detail: json({ ...await avecSorties([4, jour(-20)]).json(), ...plus }), torrentio: () => new Response("", { status: 429 }) });
+    const f = async (url, opts = {}) => (String(url).startsWith("https://addon.test/sf/") ? json(avis) : base(url, opts));
+    const res = await makeHandler({ fetchImpl: f, env: { ...env, RESERVE: "off", STREAMFUSION: "off", RELAIS_KEY: "cle", ADDON_URL: "https://addon.test", AVIS_DU_JOUR: "on" } })(req("type=movie&shape=poster&id=tt15239678"));
+    return `${res.headers.get("X-Affiche-Sortie").split(" ")[0]} ${res.headers.get("X-Affiche-Etat")}`;
+  };
+  assert.equal(await lancer(), "pas-sorti revoir", "redessinée dans l'heure : Torrentio peut répondre");
+  assert.match(await lancer({}, { vf: true, sources: 4 }), /^sorti /, "un avis suffit");
+  assert.match(await lancer({ original_language: "fr" }), /^sorti /, "film français : sa VO");
+  assert.match(await lancer({ original_language: "en", "watch/providers": { results: { FR: { rent: [{ provider_id: 2, provider_name: "Apple TV" }] } } } }), /^sorti /, "plateforme en France");
+});
+
 // Affiche « à revoir » (récente, sans VF d'après l'avis du jour) : une heure au plus en cache (Worker, CDN, Nuvio), et
 // l'avis « pas de VF » redemandé à l'addon une heure plus tard (Heart of the Beast : VF pour l'addon à 23 h, affiche
 // restée grise environ 4 heures). Un avis « VF » reste gardé plus longtemps.

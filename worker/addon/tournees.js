@@ -45,13 +45,15 @@ export async function lireVfPhoto(env, cles) {
   for (const [cle, lu] of tr) if (lu.vff && lu.vfq) tr.set(cle, { ...lu, qualite: lu.vfq });
   const pris = cles.filter((c) => avisUtile(tr.get(c))).slice(0, SF_MAX);
   const avis = pris.length ? (await avisDuJour(env, pris, "photo")).avis : new Map();
-  return new Map([...tr, ...[...avis].map(([c, a]) => {
+  const lus = new Map([...tr, ...[...avis].map(([c, a]) => {
     const lu = tr.get(c) || {};
     if (a.vff) return [c, { ...a, vf: true }];
     // Une VFQ en vue chez Torrentio, sans VFF prouvée chez Lumio ou StreamFusion : Torrentio tel quel (Hope).
     if (lu.quebec) return [c, lu];
     return [c, douteux({ ...a, ...(lu.vffImpossible ? { vffImpossible: true } : {}), ...(lu.vffLe ? { vffLe: lu.vffLe } : {}), ...(lu.vffVers ? { vffVers: true } : {}) })];
   })]);
+  lus.pasLus = tr.pasLus;
+  return lus;
 }
 
 /**

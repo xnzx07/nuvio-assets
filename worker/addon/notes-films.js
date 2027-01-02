@@ -82,6 +82,11 @@ function noteDeSortie(releases, langue, today, etat = {}, vod = null) {
   const vuLe = langue === "fr" ? plusTot(etat.vffDepuis, etat.torDepuis) || etat.vfDepuis : etat.vfDepuis;
   const vuAvant = langue === "fr" && !!vuLe && vuLe < date;
   if ((!connuPasse || vuAvant) && etat.vf && vuLe && vuLe <= today && vuLe >= addDays(today, -60) && filmRecent(releases, today)) return `Dispo depuis le ${shortDate(vuLe)}`;
+  // En abonnement en France (etat.vff y est coupé) : la VFF arrivée bien après la date américaine compte quand même. Assaut,
+  // en VO le 6 octobre 2026, en VF sur Prime Video le 30 décembre : en tête de « Dispo depuis peu », sans date, absent de
+  // l'Agenda. Plus de 7 jours : un film sorti partout le même jour garde sa date, sa VFF est souvent lue le lendemain.
+  if (langue !== "fr" && etat.vf && etat.vffDepuis && etat.vffDepuis <= today && etat.vffDepuis >= addDays(today, -60)
+    && (!connuPasse || etat.vffDepuis > addDays(date, 7)) && filmRecent(releases, today)) return `Dispo en VFF depuis le ${shortDate(etat.vffDepuis)}`;
   if (!connuPasse && etat.vf) return filmRecent(releases, today) ? "Déjà dispo" : "";
   // Le jour même, le fichier peut encore arriver : la date reste, l'Agenda d'AppTV garde le film à aujourd'hui.
   if (etat.vo && !etat.vf && !vers && date === today && langue !== "fr") return `Dispo le ${shortDate(date)} · VF pas encore confirmée`;
@@ -104,12 +109,18 @@ function noteDeSortie(releases, langue, today, etat = {}, vod = null) {
 }
 
 /**
+ * Une date à venir, avec son année si ce n'est pas celle en cours, ou si elle est à plus de dix mois : « 26 déc. » lu le 2
+ * janvier 2027 est le mois dernier pour tout le monde, Agenda de Kalyo compris (La Reine des neiges 3, décembre 2027).
+ */
+const avecAnnee = (iso, today) => shortDate(iso) + (iso.slice(0, 4) === today.slice(0, 4) && iso <= addDays(today, 300) ? "" : ` ${iso.slice(0, 4)}`);
+
+/**
  * Film pas encore sorti (« Les plus attendus ») : sa sortie au cinéma dans le pays choisi, sinon
- * sa première sortie ailleurs. L'année n'est ajoutée que si ce n'est pas l'année en cours.
+ * sa première sortie ailleurs. L'année n'est ajoutée que si elle est utile (avecAnnee).
  *   « Au cinéma le 3 déc. »   « Sort le 12 mars 2027 »   « Date de sortie pas encore annoncée »
  */
 export function cinemaNote(releases, region, date, today) {
-  const withYear = (iso) => shortDate(iso) + (iso.slice(0, 4) === today.slice(0, 4) ? "" : ` ${iso.slice(0, 4)}`);
+  const withYear = (iso) => avecAnnee(iso, today);
   const here = cinemaHere(releases, region, today);
   if (here) return `Au cinéma le ${withYear(here)}`;
   const first = releaseDates(releases, [1, 2, 3, 4]).find((d) => d > today) || (date > today ? date : "");
@@ -121,7 +132,7 @@ export function cinemaNote(releases, region, date, today) {
  */
 export function avecDispoChezSoi(note, chezSoi, today) {
   if (!note || !chezSoi || !(chezSoi.date > today)) return note;
-  const quand = shortDate(chezSoi.date) + (chezSoi.date.slice(0, 4) === today.slice(0, 4) ? "" : ` ${chezSoi.date.slice(0, 4)}`);
+  const quand = avecAnnee(chezSoi.date, today);
   return `${note} · Dispo ${chezSoi.vers ? "vers le" : "le"} ${quand}`;
 }
 /** Rangée « Combats » : « Diffusé le 24 déc. », « En direct aujourd'hui », « En direct le 30 janv. 2027 ». */
