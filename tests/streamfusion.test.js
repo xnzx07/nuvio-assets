@@ -585,7 +585,7 @@ test("vff_depuis_vue_seulement_au_changement", async () => {
   const jour = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(new Date());
   const rangee = { metas: [{ id: "tt961", description: "📅 VFQ possible\nRésumé" }, { id: "tt962", description: "📅 VFQ possible\nRésumé" }] };
   // tt962 : déjà en VFF au premier avis.
-  const premier = await aHeure(LA_NUIT, () => tourneeVfq(e, async () => ({ metas: [rangee.metas[0]] })));
+  const premier = await aHeure(new Date(Date.now() - 86400000).toISOString(), () => tourneeVfq(e, async () => ({ metas: [rangee.metas[0]] })));
   assert.deepEqual(premier.vff, []);
   nom = "Film.2026.MULTi.TRUEFRENCH.1080p.WEB.mkv";
   await tourneeVfq(e, async () => rangee);
@@ -693,12 +693,20 @@ test("jour_d_arrivee_de_la_vff_commun_a_tous_les_centres", async () => {
 test("vff_datee_seulement_si_le_film_a_ete_vu_sans_vff", async () => {
   const env = { LIENS: fakeD1() };
   const jour = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(new Date());
+  // tt1 et tt3 relus la veille, tt4 il y a 18 jours, tt5 jamais par les addons
+  const regard = (cle, jours) => env.LIENS.prepare("INSERT INTO avis_vf").bind(cle, JSON.stringify({ vf: false, sources: 3 }), Date.now() - jours * 86400000, null).run();
+  await regard("movie/tt1", 1); await regard("movie/tt3", 1); await regard("movie/tt4", 18);
   const lire = async (entrees) => { const lus = new Map(entrees); await arriveesVff(env, lus); return lus; };
   await lire([["tt1", { vf: false, sources: 3 }], ["tt3", { vf: true, sources: 3, vfqPossible: true }]]);
   const lus = await lire([["tt1", { vf: true, vff: true, sources: 4 }], ["tt2", { vf: true, vff: true, sources: 9 }], ["tt3", { vf: true, vff: true, sources: 4 }]]);
   assert.equal(lus.get("tt1").vffDepuis, jour, "sans VF, puis VFF : arrivée vue");
   assert.equal(lus.get("tt2").vffDepuis, undefined, "déjà en VFF au premier regard : aucune date");
   assert.equal(lus.get("tt3").vffDepuis, jour, "VFQ possible, puis VFF : arrivée vue");
+  // pas regardé depuis 18 jours : la VFF était peut-être là bien avant, aucun jour ; pareil si on ne sait pas
+  await lire([["tt4", { vf: false, sources: 3 }], ["tt5", { vf: false, sources: 3 }]]);
+  const vieux = await lire([["tt4", { vf: true, vff: true, sources: 4 }], ["tt5", { vf: true, vff: true, sources: 4 }]]);
+  assert.equal(vieux.get("tt4").vffDepuis, undefined);
+  assert.equal(vieux.get("tt5").vffDepuis, undefined);
   // relu plus tard : le même jour, sans rien récrire
   assert.equal((await lire([["tt1", { vf: true, vff: true, sources: 4 }]])).get("tt1").vffDepuis, jour);
   assert.deepEqual(env.LIENS.jours.get("movie/tt1"), { cle: "movie/tt1", vu: jour, depuis: jour });
@@ -709,6 +717,7 @@ test("vff_datee_seulement_si_le_film_a_ete_vu_sans_vff", async () => {
 test("premier_avis_vff_apres_un_film_vu_sans_vf", async () => {
   const env = { LIENS: fakeD1() };
   const jour = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(new Date());
+  await env.LIENS.prepare("INSERT INTO avis_vf").bind("movie/tt1", JSON.stringify({ vf: false, sources: 3 }), Date.now() - 86400000, null).run();
   await arriveesVff(env, new Map([["tt1", { vf: false, sources: 3 }]]));
   const avis = { vf: true, vff: true, vffVu: jour };
   await joursVffCommuns(env, [["movie/tt1", avis]]);

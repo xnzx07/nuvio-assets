@@ -735,4 +735,9 @@ test("NOUVEAU EN VFF : un film en abonnement dont la VF arrive bien après la da
   assert.equal(statut("2026-10-06"), "NOUVEAU EN VFF");
   assert.notEqual(statut("2026-10-06", "2027-01-07"), "NOUVEAU EN VFF");
   assert.equal(statut("2026-12-29"), "NOUVEAU");   // sorti partout le même jour, VFF lue le lendemain
+  // remarquée, pas prouvée ; en VF sur la plateforme depuis le 16 octobre (Sacrifice)
+  const sans = (releases) => posterContent({ ...faits("2026-10-06"), releases: [...faits("2026-10-06").releases, ...releases] }, { quality: { ...q, franche: false } }, "poster", undefined, "2027-01-02").statut;
+  assert.notEqual(sans([]), "NOUVEAU EN VFF");
+  assert.notEqual(sans([{ iso_3166_1: "FR", release_dates: [{ type: 4, release_date: "2026-10-16T00:00:00.000Z" }] }]), "NOUVEAU EN VFF");
+  assert.equal(sans([{ iso_3166_1: "FR", release_dates: [{ type: 4, release_date: "2026-12-30T00:00:00.000Z" }] }]), "NOUVEAU EN VFF");
 });

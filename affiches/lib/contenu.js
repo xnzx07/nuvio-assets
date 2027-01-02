@@ -6,7 +6,7 @@
  */
 import { createHash } from "node:crypto";
 import { DEFAUT_REGLAGES, PALETTE } from "./lien-affiches.js";
-import { etatSortie, suiteSerie, libelleSuite, saisonAVenir, vffApresVo, dispoChezSoi } from "./statut.js";
+import { etatSortie, suiteSerie, libelleSuite, saisonAVenir, vffApresVo, dispoChezSoi, releaseDates } from "./statut.js";
 import { douteStudio } from "./studios-vff.js";
 import { filmRecent, prochaineVff, vffEstimee } from "./qualite.js";
 import { jourParis } from "./jour.js";
@@ -195,13 +195,15 @@ const jourMois = (iso, today) => `${Number(iso.slice(8, 10))} ${MOIS[Number(iso.
 const ilYa = (today, n) => new Date(Date.parse(`${today}T12:00:00Z`) - n * 86400000).toISOString().slice(0, 10);
 
 /** La VFF prouvée arrivée il y a moins de 7 jours (quality.vffDepuis, AAAA-MM-JJ). Film étranger. En abonnement en
- * France : seulement si elle arrive plus de 7 jours après la date américaine (Assaut, en VO le 6 octobre 2026, en VF sur
- * Prime Video le 30 décembre) ; un film sorti partout le même jour reste « NOUVEAU ». La même règle que la fiche (releaseNote). */
+ * France : le jour prouvé (sortie numérique française, ou fichier daté par les trackers, franche), jamais celui où on l'a
+ * remarquée, et seulement plus de 7 jours après la date américaine (Assaut, en VO le 6 octobre 2026, en VF sur Prime Video
+ * le 30 décembre). La même règle que la fiche (vffAbonnement, releaseNote). */
 export function nouveauEnVff(facts, quality, today) {
   if (!quality || !quality.vff || quality.vf === false || !facts || facts.type === "series") return false;
   if (facts.originalLanguage === "fr" || !filmRecent(facts.releases, today)) return false;
-  const d = quality.vffDepuis;
+  let d = quality.vffDepuis;
   if (facts.abonnementVf) {
+    d = [releaseDates(facts.releases, [4], ["FR"]).sort()[0], quality.franche && quality.vffDepuis].filter((j) => j && j <= today).sort()[0];
     const { date, vers } = dispoChezSoi(facts.releases, facts.originalLanguage, facts.vod);
     if (!date || vers || !(ilYa(d || today, 7) > date)) return false;
   }

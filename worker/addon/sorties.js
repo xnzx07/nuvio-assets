@@ -123,6 +123,16 @@ export function seulementAuCinema(releases, langue, today, plateforme = false) {
 }
 
 /**
+ * Film en abonnement en France : le jour où sa VFF est arrivée, seulement s'il est prouvé. Sa sortie numérique en France
+ * annoncée (Assaut, le 30 décembre 2026 sur Prime Video), ou un fichier daté par les trackers (franche) s'il est plus ancien.
+ * Jamais le jour où l'addon l'a remarqué : Sacrifice, en VF sur Netflix le 16 octobre, n'avait été relu que le 13 novembre.
+ */
+export function vffAbonnement(releases, lu, today) {
+  const prouves = [releaseDates(releases || [], [4], ["FR"]).sort()[0], lu && lu.franche && lu.vffDepuis].filter((d) => d && d <= today);
+  return prouves.sort()[0] || "";
+}
+
+/**
  * Un film récent que Torrentio n'a pas pu lire, sans aucun avis (pasLu) : sans preuve de VF, la date américaine ne suffit plus
  * (Games We Play, le 2 janvier 2027 : « Dispo depuis le 4 déc. », jamais lu, sans VF ; 7 films récents lus sur 10 n'en ont
  * pas). Compté comme des sources sans VF, sauf un film français (sa VO) ou sur une plateforme en France : les dates.

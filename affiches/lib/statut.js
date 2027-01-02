@@ -19,7 +19,7 @@ const NOUVEAU_JOURS = 30, SALLE_JOURS = 45;
 
 const ajoute = (iso, n) => new Date(Date.parse(iso) + n * 86400000).toISOString().slice(0, 10);
 
-function releaseDates(releases, types, pays) {
+export function releaseDates(releases, types, pays) {
   return (releases || [])
     .filter((r) => !pays || pays.includes(r.iso_3166_1))
     .flatMap((r) => r.release_dates || [])

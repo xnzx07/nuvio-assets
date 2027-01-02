@@ -4,6 +4,7 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import worker, { oublierInfos, oublierAvis, arriveesVff, candidatsVf } from "../worker/index.js";
 import { cinemaNote, avecDispoChezSoi, releaseNote } from "../worker/addon/notes-films.js";
+import { vffAbonnement } from "../worker/addon/sorties.js";
 import { dureeCatalogue, CACHE_CATALOG_S } from "../worker/addon/constantes.js";
 
 const jour = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
@@ -91,12 +92,17 @@ test("une VF qui vient d'arriver reste dans « Dispo depuis peu », même avec p
 
 // Assaut, le 2 janvier 2027 : en VO aux États-Unis le 6 octobre, en VF sur Prime Video le 30 décembre. En tête de « Dispo
 // depuis peu », sans date sur la fiche, absent de l'Agenda (etat.vff est coupé pour un film en abonnement en France).
-test("un film en abonnement dont la VF arrive tard porte le jour de cette arrivée", () => {
-  const us = (le) => [{ iso_3166_1: "US", release_dates: [{ type: 4, release_date: `${le}T00:00:00.000Z` }] }];
-  const etat = { vf: true, vff: false, vffDepuis: "2026-12-30" };
-  const note = (le, e = etat, t = "2027-01-02") => releaseNote(us(le), "en", t, e);
-  assert.equal(note("2026-10-06"), "Dispo en VFF depuis le 30 déc.");
-  assert.equal(note("2026-10-06", { vf: true, vff: false }), "");
-  assert.equal(note("2026-10-06", etat, "2027-04-01"), "");
-  assert.equal(note("2026-12-29"), "Dispo depuis le 29 déc.");   // sorti partout le même jour, VFF lue le lendemain
+// Et Sacrifice : en VF sur Netflix le 16 octobre, remarqué par l'addon le 13 novembre seulement. Le jour prouvé, ou aucun.
+test("un film en abonnement : le jour prouvé de l'arrivée de sa VF, jamais celui où on l'a remarquée", () => {
+  const sorties = (us, fr) => [["US", us], ["FR", fr]].filter(([, d]) => d).map(([iso_3166_1, d]) => ({ iso_3166_1, release_dates: [{ type: 4, release_date: `${d}T00:00:00.000Z` }] }));
+  const note = (us, fr, lu, t = "2027-01-02") => releaseNote(sorties(us, fr), "en", t,
+    { vf: true, vff: false, abonnement: true, vffDepuis: vffAbonnement(sorties(us, fr), lu, t) });
+  const vu = (vffDepuis, franche) => ({ vf: true, vff: true, vffDepuis, franche });
+  assert.equal(note("2026-10-06", "2026-12-30", vu("2026-12-30", true)), "Dispo en VFF depuis le 30 déc.");
+  assert.equal(note("2026-10-06", "2026-12-30", vu("2026-12-20", true)), "Dispo en VFF depuis le 20 déc.");   // un fichier daté d'avant
+  assert.equal(note("2026-10-06", null, vu("2026-12-30", true)), "Dispo en VFF depuis le 30 déc.");
+  assert.equal(note("2026-10-06", null, vu("2026-12-30")), "");            // remarquée, pas prouvée
+  assert.equal(note("2026-10-16", "2026-10-16", vu("2026-11-13"), "2026-11-20"), "Dispo depuis le 16 oct.");   // Sacrifice
+  assert.equal(note("2026-12-29", null, vu("2026-12-30", true)), "Dispo depuis le 29 déc.");
+  assert.equal(note("2026-10-06", "2026-12-30", vu("2026-12-30", true), "2027-04-01"), "");
 });

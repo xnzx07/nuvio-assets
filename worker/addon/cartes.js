@@ -5,7 +5,7 @@ import { IMG } from "./constantes.js";
 import { extraInfo } from "./infos.js";
 import { episodeNote } from "./notes-series.js";
 import { sansVfListe, estimationsVff, delaiVffStudio } from "./vod.js";
-import { dispoChezSoi, vffApresVo, seulementAuCinema, avecAbonnement, sansVf, sansNumeroImdb, sansPreuve, enVfChezSoi } from "./sorties.js";
+import { dispoChezSoi, vffApresVo, vffAbonnement, seulementAuCinema, avecAbonnement, sansVf, sansNumeroImdb, sansPreuve, enVfChezSoi } from "./sorties.js";
 import { sourcesVf } from "./avis.js";
 import { filmRecent, releaseNote, cinemaNote, combatNote, avecDispoChezSoi, cinemaHere } from "./notes-films.js";
 import { donneesDuDepot } from "./depot.js";
@@ -63,6 +63,8 @@ export async function toMetas(env, ctx, results, kind, opts, today) {
       kind === "movie" && seulementAuCinema(infos[i].releases, it.original_language, today, infos[i].plateformeFr)), vffApresVo(infos[i].releases || [], today, joursFr),
       { langue: it.original_language, abonnement: infos[i].abonnementVf, societes: infos[i].societes, tableVff }) : null);
     // En VF chez soi aujourd'hui : la date américaine passée, ou les sources (voir enVfChezSoi), comme les affiches.
+    // Le jour d'arrivée de la VFF, prouvé pour un film en abonnement (vffAbonnement)
+    const vffDepuis = lu && (infos[i].abonnementVf && it.original_language !== "fr" ? vffAbonnement(infos[i].releases, lu, today) : lu.vffDepuis);
     const chezSoi = kind === "movie" ? dispoChezSoi(infos[i].releases, it.original_language, infos[i].vod, infos[i].abonnementVf) : { date: "", vers: false };
     const vf = kind === "movie" && enVfChezSoi(infos[i].releases, it.original_language, today, lu, infos[i].plateformeFr, infos[i].vod);
     // « Pas encore en VF » : le fichier est sorti (date passée), ses sources n'ont pas la VF. Avant la date, la date.
@@ -79,7 +81,7 @@ export async function toMetas(env, ctx, results, kind, opts, today) {
       : sansVfConnus.has(ids[i]) ? "Sans VF"
       : opts.upcoming ? avecDispoChezSoi(cinemaNote(infos[i].releases, opts.region, date, today), chezSoi, today)
       : releaseNote(infos[i].releases, it.original_language, today,
-        lu ? { vf: lu.vf, vo: sansVf(lu), vfq: !!lu.vfqPossible, vffLe: lu.vffLe, vffVers: !!lu.vffVers, vff: !!(lu.vf && lu.vff && !infos[i].abonnementVf), vffDepuis: lu.vffDepuis, vfDepuis: lu.vfDepuis, torDepuis: lu.torDepuis, vffVu: lu.vffVu, incruste: !!(lu.vf && lu.incruste) } : { vf: infos[i].plateformeFr, surPlateforme: !!infos[i].plateformeVo }, infos[i].vod);
+        lu ? { vf: lu.vf, vo: sansVf(lu), vfq: !!lu.vfqPossible, vffLe: lu.vffLe, vffVers: !!lu.vffVers, vff: !!(lu.vf && lu.vff && !infos[i].abonnementVf), abonnement: infos[i].abonnementVf, vffDepuis, vfDepuis: lu.vfDepuis, torDepuis: lu.torDepuis, vffVu: lu.vffVu, incruste: !!(lu.vf && lu.incruste) } : { vf: infos[i].plateformeFr, surPlateforme: !!infos[i].plateformeVo }, infos[i].vod);
     // Pas encore regardable : la date affichée par Nuvio (carrousel, « date de sortie
     // complète ») devient la date de dispo plutôt que la sortie en salle.
     const dispo = chezSoi.date;
@@ -118,7 +120,7 @@ export async function toMetas(env, ctx, results, kind, opts, today) {
       // VFF prouvée par les noms des sources (TRUEFRENCH, VFF, VF2…) : déjà regardable en VF, même avant la date officielle.
       _vffSur: !!(lu && lu.vf && lu.vff),
       // Le jour où cette VFF est arrivée (vffDepuis) : « Dispo depuis peu » range le film à ce jour-là.
-      _vffDepuis: (lu && lu.vf && lu.vff && lu.vffDepuis) || "",
+      _vffDepuis: (lu && lu.vf && lu.vff && vffDepuis) || "",
       // Le doute VFF ou VFQ : pas dans « Dispo depuis peu », dans « Bientôt dispo » à la date française annoncée.
       _vfq: !!(lu && lu.vfqPossible),
       _vffLe: lu && lu.vfqPossible ? lu.vffLe || "" : "",

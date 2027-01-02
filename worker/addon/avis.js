@@ -464,6 +464,13 @@ export async function lireAvisGardes(env, cles) {
  * (le 29 novembre 2026). La table vff_jours garde le plus ancien jour vu, où qu'il ait été vu. avisVff : [[clé, avis]]
  * avec vff ; leurs dates sont remplacées sur place par les dates communes. Rend les clés dont une date a changé.
  */
+/**
+ * « Arrivée aujourd'hui » seulement si on avait regardé il y a moins de 3 jours : sinon la VFF est peut-être là depuis
+ * longtemps (le 2 janvier 2027, la moitié des avis « pas de VF » avaient plus de 18 jours). Sans ce regard récent, aucun
+ * jour : la tournée des trackers donne le vrai, celui du fichier.
+ */
+const VU_AVANT_MS = 3 * 86400000;
+const regardRecent = (t, now = Date.now()) => t > 0 && now - t <= VU_AVANT_MS;
 let joursPrets = null;
 const preparerJours = (env) => (joursPrets = joursPrets || env.LIENS.prepare("CREATE TABLE IF NOT EXISTS vff_jours (cle TEXT PRIMARY KEY, vu TEXT, depuis TEXT)").run()
   .catch((e) => { joursPrets = null; throw e; }));
@@ -476,11 +483,14 @@ export async function joursVffCommuns(env, avisVff) {
     const lignes = await lignesParCle(env, "SELECT cle, vu, depuis FROM vff_jours", avisVff.map(([cle]) => cle));
     const base = new Map(lignes.map((r) => [r.cle, r]));
     const ecrire = [];
+    const sansJour = lignes.filter((r) => !r.vu && !r.depuis).map((r) => r.cle);
+    const regards = await lireAvisGardes(env, sansJour);
     for (const [cle, a] of avisVff) {
       const r = base.get(cle) || {};
-      // Une ligne sans aucun jour : film vu sans VFF (arriveesVff). La voici : elle arrive aujourd'hui.
+      // Une ligne sans aucun jour : film vu sans VFF (arriveesVff). La voici ; arrivée aujourd'hui si on avait regardé récemment.
       const attendue = r.cle && !r.vu && !r.depuis ? parisToday() : null;
-      const vu = plusTot(r.vu, a.vffVu) || attendue, depuis = plusTot(r.depuis, a.vffDepuis) || attendue;
+      const vu = plusTot(r.vu, a.vffVu) || attendue;
+      const depuis = plusTot(r.depuis, a.vffDepuis) || (attendue && regards.has(cle) && !regards.get(cle).avis.vff && regardRecent(regards.get(cle).t) ? attendue : null);
       // la base n'a pas encore ce jour-là (ou un plus tardif) : on l'y met
       if (vu !== (r.vu || null) || depuis !== (r.depuis || null)) ecrire.push(env.LIENS.prepare(
         "INSERT INTO vff_jours (cle, vu, depuis) VALUES (?1, ?2, ?3) ON CONFLICT(cle) DO UPDATE SET vu = ?2, depuis = ?3").bind(cle, vu, depuis));
@@ -625,14 +635,14 @@ export async function avisDuJour(env, cles, origine = "affiches", opts = {}) {
     // chose (pas de VF, ou une VF sans preuve lue au format 2). Un premier avis, ou un ancien format : on ne sait pas
     // depuis quand (au premier passage, toutes les VFF déjà là auraient été « nouvelles »).
     const vffDepuis = !a.vff ? null : (avant && avant.vffDepuis)
-      || (avant && (avant.vf === false || ((avant.l || 0) >= 2 && !avant.vff)) ? parisToday() : null);
+      || (avant && regardRecent(v.t, now) && (avant.vf === false || ((avant.l || 0) >= 2 && !avant.vff)) ? parisToday() : null);
     // Le premier jour où cette VFF a été vue (vffVu), même au premier avis : la date d'une VFF en avance sur sa date
     // française, pour l'Agenda d'AppTV (releaseNote). Une VFF perdue puis revenue repart de ce jour-là.
     const vffVu = !a.vff ? null : (avant && avant.vff && avant.vffVu) || vffDepuis || parisToday();
     // Le jour où les sources sont devenues regardables (vfDepuis : la VF lue ; torDepuis : une vraie sortie chez Torrentio,
     // la VF d'un film français), seulement quand on l'a vu arriver : « Dispo depuis le … » dans l'Agenda, le même pour tous
     // (l'avis est dans la base commune). Un film français « Déjà dispo » sans date n'entrait jamais dans l'Agenda.
-    const arrive = (ok, okAvant, garde) => (!ok ? null : (avant && garde) || (avant && !okAvant ? parisToday() : null));
+    const arrive = (ok, okAvant, garde) => (!ok ? null : (avant && garde) || (avant && !okAvant && regardRecent(v.t, now) ? parisToday() : null));
     const vfDepuis = arrive(a.vf, avant && avant.vf, avant && avant.vfDepuis);
     const torDepuis = arrive(a.tor > 0, avant && avant.tor > 0, avant && avant.torDepuis);
     return [cle, { avis: { ...a, l: AVIS_FORMAT, ...(vffDepuis ? { vffDepuis } : {}), ...(vfDepuis ? { vfDepuis } : {}), ...(torDepuis ? { torDepuis } : {}), ...(vffVu ? { vffVu } : {}), ...(a.vff && avant && avant.franche ? { franche: true } : {}) }, t: now, depuis: a.vf ? null : (v && v.avis && v.avis.vf === false && v.depuis) || now }];

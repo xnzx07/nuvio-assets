@@ -81,12 +81,12 @@ function noteDeSortie(releases, langue, today, etat = {}, vod = null) {
   // annoncée plus tardive, avant comme après elle (Tombé du ciel, en VFF le 10 : « depuis le 15 déc. », son DVD).
   const vuLe = langue === "fr" ? plusTot(etat.vffDepuis, etat.torDepuis) || etat.vfDepuis : etat.vfDepuis;
   const vuAvant = langue === "fr" && !!vuLe && vuLe < date;
-  if ((!connuPasse || vuAvant) && etat.vf && vuLe && vuLe <= today && vuLe >= addDays(today, -60) && filmRecent(releases, today)) return `Dispo depuis le ${shortDate(vuLe)}`;
-  // En abonnement en France (etat.vff y est coupé) : la VFF arrivée bien après la date américaine compte quand même. Assaut,
-  // en VO le 6 octobre 2026, en VF sur Prime Video le 30 décembre : en tête de « Dispo depuis peu », sans date, absent de
-  // l'Agenda. Plus de 7 jours : un film sorti partout le même jour garde sa date, sa VFF est souvent lue le lendemain.
-  if (langue !== "fr" && etat.vf && etat.vffDepuis && etat.vffDepuis <= today && etat.vffDepuis >= addDays(today, -60)
+  // En abonnement en France (etat.vff y est coupé, vffDepuis vient de vffAbonnement) : la VFF arrivée bien après la date
+  // américaine compte quand même. Assaut, en VO le 6 octobre 2026, en VF sur Prime Video le 30 décembre : en tête de
+  // « Dispo depuis peu », sans date, absent de l'Agenda. Plus de 7 jours : un film sorti partout le même jour garde sa date.
+  if (etat.abonnement && langue !== "fr" && etat.vf && etat.vffDepuis && etat.vffDepuis <= today && etat.vffDepuis >= addDays(today, -60)
     && (!connuPasse || etat.vffDepuis > addDays(date, 7)) && filmRecent(releases, today)) return `Dispo en VFF depuis le ${shortDate(etat.vffDepuis)}`;
+  if ((!connuPasse || vuAvant) && etat.vf && vuLe && vuLe <= today && vuLe >= addDays(today, -60) && filmRecent(releases, today)) return `Dispo depuis le ${shortDate(vuLe)}`;
   if (!connuPasse && etat.vf) return filmRecent(releases, today) ? "Déjà dispo" : "";
   // Le jour même, le fichier peut encore arriver : la date reste, l'Agenda d'AppTV garde le film à aujourd'hui.
   if (etat.vo && !etat.vf && !vers && date === today && langue !== "fr") return `Dispo le ${shortDate(date)} · VF pas encore confirmée`;
